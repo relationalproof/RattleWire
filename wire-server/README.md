@@ -47,6 +47,12 @@ fn main() -> io::Result<()> {
 - `.workers(n)` defaults to one. Zero and values above 64 return
   `InvalidInput`. A shared listener distributes connections round-robin
   unless `.reuse_port(true)` selects one listener per worker.
+- `.receive_capacity(bytes)` selects the native input array for every worker.
+  Choose 8192 (default) or 8256. Other values cause `run` to return
+  `InvalidInput` before binding. The larger size adds 64 bytes per
+  allocated session, including pooled sessions. The HTTP header limit,
+  post-FIN drain budget and WebSocket message limits stay the same.
+  See the [batch measurements](../benchmarks/CAPACITY.md#one-executable).
 - Implement `Default`, `HttpHandler` and `WebSocketHandler` on one type
   with no borrowed configuration (`'static`). A worker constructs the
   handler lazily on the first socket event. HTTP keep-alive and a

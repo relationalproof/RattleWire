@@ -6,6 +6,35 @@ for a second read. We compiled the native server with 8,192, 8,208 and
 8,256 input bytes per session. Only the size of the input array varies.
 Each worker still shares 16 KiB of output scratch across connections.
 
+## One executable
+
+The native CLI and Server API now support 8,192 and 8,256 bytes in the
+same executable. The [recorded trace](../results/native-options.json)
+used `ws_echo` from commit `63e607f` with one worker and 32 persistent
+connections. Each cell counts reads and sends over 512 checked batches.
+The default and explicit 8,192 settings produced the same counts.
+
+| Payload × batch | Default | `--receive-capacity 8192` | `--receive-capacity 8256` |
+| --- | ---: | ---: | ---: |
+| 4 KiB × 1 | 512 / 512 | 512 / 512 | 512 / 512 |
+| 4 KiB × 2 | 1,024 / 1,024 | 1,024 / 1,024 | 512 / 512 |
+| 1 KiB × 8 | 1,024 / 1,024 | 1,024 / 1,024 | 512 / 512 |
+
+```sh
+./bazelw build //:ws_echo //:rattlewire
+python3 -B -m benchmarks.check_capacity --native
+mkdir -p build
+python3 -B -m benchmarks.batching --compare-capacities --out build/native-options.json
+```
+
+Set `STRACE` to the tracer path if needed. The probe checks the first
+data read request on every upgraded connection and bounds later
+requests by the selected capacity. `read_requests` records the requested
+sizes and `read_bytes` records the bytes returned. A null
+`receive_capacity` means the flag was omitted. TCP segmentation can
+change call counts. These traces measure system calls only. The timing
+comparisons below and the [VM study](GUEST.md) used separate builds.
+
 ## Fixed-count exchanges
 
 Each cell below counts reads and sends for 512 batches on 32 persistent

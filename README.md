@@ -85,6 +85,23 @@ websocat "ws://127.0.0.1:$PORT/ws"
 Type a message in websocat and press Enter to see it echoed. Stop the
 server with Ctrl+C.
 
+### Receive capacity
+
+Both native commands, `rattlewire` and `ws_echo`, use 8,192 input bytes
+per session by default. For workloads that often send two 4 KiB or eight
+1 KiB WebSocket messages together, try 8,256 bytes in the same build.
+
+```sh
+bazel-bin/rattlewire 4 round-robin --receive-capacity 8256
+```
+
+Embedded applications can use
+[`Server::new(0).receive_capacity(8256).run::<App>()`](wire-server/README.md#listener-and-lifetime).
+The extra 64 bytes let the masked frames fit in one read when they arrive
+together. [Socket traces](benchmarks/CAPACITY.md#one-executable) show the
+difference. Check single-message performance on your workload before
+enabling it. The C hosts keep their fixed 8,192-byte input.
+
 ## I/O backends
 
 To switch the [stateful example](examples/handlers/README.md) to io_uring,

@@ -70,7 +70,8 @@ not scrub storage. Only the new message's written prefix is visible.
    lazily. Keep it through HTTP keep-alive and upgrade. A hosted worker
    holds a mutex around its Rattle session table during dispatch. Callbacks
    run synchronously and must avoid reentering the host.
-2. Append a successful read to the retained input, up to 8192 bytes.
+2. Append a successful read to the retained input, up to the selected capacity
+   (8,192 bytes on the C hosts).
    Dispatch with exclusive, disjoint input and 16384-byte output buffers.
    Borrowed slices expire on return. Preserve input beyond `used`.
 3. Write `length` bytes from output, or from input starting at a nonzero
@@ -108,7 +109,7 @@ and [proof scope](../README.md#proof-scope).
 
 ## Native buffer ownership
 
-[Buffers and Transfer](src/transfer.rt) separate the 8 KiB input owned
+[Buffers and Transfer](src/transfer.rt) separate the input owned
 by the peer from the 16 KiB scratch shared by its worker. Inline replies
 keep the input until the last byte is accepted. Other replies borrow
 scratch during the callback. A blocked write copies just the remaining
@@ -141,13 +142,17 @@ seen by that table. Closing a connection leaves the initialized prefix
 in place to preserve the retired key. A single high descriptor can
 still grow the table to its full size.
 
-The [receive capacity experiments](../benchmarks/CAPACITY.md) change
-`INPUT_SIZE` in temporary native builds. The default is 8,192 bytes.
+The native server selects the input array at startup. Both the default
+8,192-byte array and the optional 8,256-byte array use the same generic
+session, transfer contracts and pool code. Each worker has a single
+session type, so reusing a buffer always preserves its capacity. The
+[three-size experiment](../benchmarks/CAPACITY.md#reproduce) also tests
+8,208 bytes by changing `DEFAULT_RECEIVE_CAPACITY` in a temporary build.
 The post-FIN discard budget uses its own `DRAIN_LIMIT` of 8,192 bytes.
 The HTTP scanner enforces the same header limit at all three capacities.
 
 The [native buffer layout](../benchmarks/LOCALITY.md) groups connection
-metadata ahead of the 8 KiB input. Payload alignment depends on the
+metadata ahead of the input array. Payload alignment depends on the
 allocator, handler type and frame position. The codec accepts unaligned
 slices and makes no alignment assumption.
 
