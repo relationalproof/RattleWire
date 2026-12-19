@@ -73,6 +73,11 @@ def websocket_cases(addr):
     for first in range(256):
         with connect(addr) as s:
             upgrade(s, frame(first, b"") + frame(137, b"next"))
+            if first in (1, 2):
+                expect(s, 138, b"next")
+                s.sendall(frame(128, b""))
+                expect(s, first + 128, b"")
+                continue
             if first == 136:
                 expect(s, 136, b"")
             elif first in (129, 130, 137, 138):
@@ -94,6 +99,60 @@ def websocket_cases(addr):
             expect(s, 130, payload)
 
 
+def fragmented_cases(addr):
+    # Ping and Pong do not consume data sequence numbers or complete text.
+    with connect(addr) as s, connect(addr) as other:
+        upgrade(s, frame(1, b"\xf0") + frame(137, b"pause"))
+        expect(s, 138, b"pause")
+        upgrade(other, frame(2, b"a") + frame(137, b"other"))
+        expect(other, 138, b"other")
+        s.sendall(frame(0, b"") + frame(138, b"silent") + frame(0, b"\x9f\x91") +
+                  frame(128, b"\x8b") + frame(130, b"next"))
+        expect(s, 129, "👋".encode())
+        expect(s, 130, b"next")
+        other.sendall(frame(128, b"b"))
+        expect(other, 130, b"ab")
+
+    # Each piece has its own mask. Exercise cumulative length and a
+    # following standalone message even when the read buffer wraps.
+    with connect(addr) as s:
+        upgrade(s)
+        data = bytes(range(256)) * 16
+        s.sendall(frame(2, data[:125]) + frame(0, data[125:251]) +
+                  frame(0, data[251:]) + frame(128, b"") + frame(130, data))
+        expect(s, 130, data)
+        expect(s, 130, data)
+        s.sendall(frame(1, b"") + frame(0, b"x") * 4096 + frame(128, b""))
+        expect(s, 129, b"x" * 4096)
+
+    with connect(addr) as s:
+        upgrade(s, frame(2, b"partial") + frame(136, b"\x03\xe8") + frame(128, b"ignored"))
+        expect(s, 136, b"\x03\xe8")
+        assert s.recv(1) == b""
+
+    # Fail as soon as a size or a UTF-8 prefix is known to be invalid,
+    # even before the rest of the offending frame arrives.
+    opening = frame(1, b"a")
+    for wire, code in [
+        (opening + frame(2, b"nested"), 1002),
+        (opening + frame(129, b"nested"), 1002),
+        (opening + frame(130, b"nested"), 1002),
+        (opening + frame(128, b"unmasked", False), 1002),
+        (opening + frame(9, b"ping"), 1002),
+        (opening + b"\x80\xfe\x00\x7d", 1002),
+        (opening + b"\x80\xfe\x10\x00", 1009),
+        (frame(2, b"a" * 4096) + b"\x00\x81", 1009),
+        (frame(1, b"\xf0\x9f") + frame(128, b""), 1007),
+        (frame(1, b"\xe0") + frame(0, b"\x80\x80"), 1007),
+        (frame(1, b"\xf4") + frame(128, b"\x90abc")[:-3], 1007),
+        (frame(1, b"x\xffabc")[:-3], 1007),
+    ]:
+        with connect(addr) as s:
+            upgrade(s, wire)
+            expect(s, 136, code.to_bytes(2, "big"))
+            assert s.recv(1) == b""
+
+
 if __name__ == "__main__":
     node = shutil.which("node")
     if node and subprocess.check_output(
@@ -105,6 +164,7 @@ if __name__ == "__main__":
         with server(binary, workers=mode) as (addr, _):
             http_cases(addr)
             websocket_cases(addr)
+            fragmented_cases(addr)
             if node:
                 subprocess.run([node, "tests/interop.mjs", str(addr[1])], check=True, timeout=10)
             print(binary, mode or "native", "compatibility cases passed", flush=True)

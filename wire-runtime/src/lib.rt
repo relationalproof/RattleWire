@@ -27,7 +27,7 @@ impl Buffers {
     // a slow peer has outstanding output, without dropping partial writes.
     fn ready<H: HttpHandler + WebSocketHandler>(
         &mut self,
-        handler: &mut H,
+        peer: &mut protocol::Peer<H>,
         socket: &mut TcpStream,
         ep: u32,
         fd: u32,
@@ -60,7 +60,7 @@ impl Buffers {
             } else {
                 let mut out = protocol::Output::new(scratch);
                 let (used, start, more) = protocol::dispatch(
-                    handler,
+                    peer,
                     &mut self.mode,
                     &mut self.input[..self.filled],
                     &mut out,
@@ -127,13 +127,13 @@ struct Client<H> {
 // Only storage can survive a disconnect. Drop application state before
 // pooling so resources and data never migrate to another connection.
 struct Session<H> {
-    handler: Option<H>,
+    peer: Option<protocol::Peer<H>>,
     buffers: Buffers,
 }
 
 fn acquire<H: Default>(pool: &mut Vec<Box<Session<H>>>) -> Box<Session<H>> {
     if let Some(mut session) = pool.pop() {
-        session.handler = Some(H::default());
+        session.peer = Some(protocol::Peer::default());
         let b = &mut session.buffers;
         b.mode = Mode::Http;
         b.filled = 0;
@@ -144,7 +144,7 @@ fn acquire<H: Default>(pool: &mut Vec<Box<Session<H>>>) -> Box<Session<H>> {
         return session;
     }
     Box::new(Session {
-        handler: Some(H::default()),
+        peer: Some(protocol::Peer::default()),
         buffers: Buffers {
             mode: Mode::Http,
             input: [0; 8192],
@@ -247,10 +247,10 @@ fn serve<H: HttpHandler + WebSocketHandler + Default>(ep: u32, pending: Option<P
             }
             let session = client.session.as_mut().unwrap();
             if !session.buffers.ready(
-                session.handler.as_mut().unwrap(), &mut client.socket, ep, fd, &mut scratch,
+                session.peer.as_mut().unwrap(), &mut client.socket, ep, fd, &mut scratch,
             ) {
                 if pool.len() < 32 && session.buffers.output.capacity() <= protocol::OUTPUT_SIZE {
-                    session.handler = None;
+                    session.peer = None;
                     pool.push(client.session.take().unwrap());
                 }
                 *slot = None;

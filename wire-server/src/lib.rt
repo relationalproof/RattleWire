@@ -3,9 +3,23 @@
 mod handlers;
 
 pub use handlers::{Action, Echo, HttpHandler, Message, Request, Response, WebSocketHandler};
+use wire_core::fragments::Assembly;
 use wire_core::http;
 use wire_core::websocket::{self, Opcode};
 pub use wire_core::Output;
+
+// Keep the handler and any incomplete message on the same lifetime.
+// No assembly storage is allocated for ordinary single-frame messages.
+pub struct Peer<H> {
+    handler: H,
+    fragments: Option<Box<Assembly>>,
+}
+
+impl<H: Default> Default for Peer<H> {
+    fn default() -> Self {
+        Self { handler: H::default(), fragments: None }
+    }
+}
 
 #[derive(Clone, Copy)]
 pub enum Mode {
@@ -66,12 +80,21 @@ fn close(mode: &mut Mode, out: &mut Output<'_>, code: u16) -> usize {
 
 #[inline(always)]
 fn frame<H: WebSocketHandler>(
-    handler: &mut H,
+    peer: &mut Peer<H>,
     mode: &mut Mode,
     buf: &mut [u8],
     out: &mut Output<'_>,
     inline: &mut bool,
 ) -> usize {
+    // A control opcode is meaningful only at a frame boundary.
+    if let Some(parts) = &peer.fragments {
+        if parts.in_frame() || !matches!(buf[0], 136 | 137 | 138) {
+            return fragment(peer, mode, buf, out);
+        }
+    } else if matches!(buf[0], 1 | 2) {
+        return fragment(peer, mode, buf, out);
+    }
+    let handler = &mut peer.handler;
     if buf[0] == 130 && handler.forward_binary() {
         return match websocket::forward_binary(buf, out) {
             Ok(Some(reply)) => {
@@ -101,6 +124,16 @@ fn frame<H: WebSocketHandler>(
         Opcode::Text => Message::Text(std::str::from_utf8(frame.payload).unwrap()),
         Opcode::Binary => Message::Binary(frame.payload),
     };
+    deliver(handler, mode, message, out, frame.consumed)
+}
+
+fn deliver<H: WebSocketHandler>(
+    handler: &mut H,
+    mode: &mut Mode,
+    message: Message<'_>,
+    out: &mut Output<'_>,
+    consumed: usize,
+) -> usize {
     let sent = match handler.on_message(message) {
         Action::Text(text) => websocket::encode(out, Opcode::Text, text.as_bytes()),
         Action::Binary(bytes) => websocket::encode(out, Opcode::Binary, bytes),
@@ -111,7 +144,41 @@ fn frame<H: WebSocketHandler>(
     if !sent {
         return close(mode, out, 1011);
     }
-    frame.consumed
+    consumed
+}
+
+fn fragment<H: WebSocketHandler>(
+    peer: &mut Peer<H>,
+    mode: &mut Mode,
+    buf: &[u8],
+    out: &mut Output<'_>,
+) -> usize {
+    if peer.fragments.is_none() {
+        peer.fragments = Some(Box::new(Assembly::new()));
+    }
+    let parts = peer.fragments.as_mut().unwrap();
+    let n = match parts.consume(buf) {
+        Ok(n) => n,
+        Err(code) => return close(mode, out, code),
+    };
+    let (op, bytes) = match parts.message() {
+        Some(message) => message,
+        None => return n,
+    };
+    let used = match op {
+        Opcode::Text => {
+            let text = std::str::from_utf8(bytes).unwrap();
+            deliver(&mut peer.handler, mode, Message::Text(text), out, n)
+        }
+        Opcode::Binary if peer.handler.forward_binary() => {
+            if websocket::encode(out, Opcode::Binary, bytes) { n }
+            else { close(mode, out, 1011) }
+        }
+        Opcode::Binary => deliver(&mut peer.handler, mode, Message::Binary(bytes), out, n),
+        _ => return close(mode, out, 1002),
+    };
+    peer.fragments = None;
+    used
 }
 
 // Reserve enough room for one maximum response and headers. When the
@@ -121,7 +188,7 @@ const RESPONSE_ROOM: usize = 4096 + 256;
 
 #[inline(always)]
 pub fn dispatch<H: HttpHandler + WebSocketHandler>(
-    handler: &mut H,
+    peer: &mut Peer<H>,
     mode: &mut Mode,
     buf: &mut [u8],
     out: &mut Output<'_>,
@@ -133,8 +200,8 @@ pub fn dispatch<H: HttpHandler + WebSocketHandler>(
             return (used, None, true);
         }
         let n = match *mode {
-            Mode::Http => http_request(handler, mode, &buf[used..], out),
-            Mode::Open => frame(handler, mode, &mut buf[used..], out, &mut inline),
+            Mode::Http => http_request(&mut peer.handler, mode, &buf[used..], out),
+            Mode::Open => frame(peer, mode, &mut buf[used..], out, &mut inline),
             Mode::Closing => break,
         };
         if out.overflowed() {

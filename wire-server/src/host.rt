@@ -1,6 +1,6 @@
 // Synchronous boundary for a foreign event loop. No input or output
 // reference survives a call. Handler storage stays entirely in Rattle.
-use wire_echo::{self, HttpHandler, Mode, Output, WebSocketHandler};
+use wire_echo::{self, HttpHandler, Mode, Output, Peer, WebSocketHandler};
 use std::sync::Mutex;
 
 #[repr(C)]
@@ -13,7 +13,7 @@ pub struct Reply {
 }
 
 pub struct Sessions<H> {
-    slots: Mutex<Vec<Option<Box<H>>>>,
+    slots: Mutex<Vec<Option<Box<Peer<H>>>>>,
 }
 
 impl<H: HttpHandler + WebSocketHandler + Default> Sessions<H> {
@@ -42,12 +42,12 @@ impl<H: HttpHandler + WebSocketHandler + Default> Sessions<H> {
             slots.push(None);
         }
         if slots[fd].is_none() {
-            slots[fd] = Some(Box::new(H::default()));
+            slots[fd] = Some(Box::new(Peer::default()));
         }
-        let handler = slots[fd].as_mut().unwrap();
+        let peer = slots[fd].as_mut().unwrap();
         let mut queue = Output::new(output);
         let (used, inline, more) = wire_echo::dispatch(
-            &mut **handler, &mut mode, input, &mut queue,
+            &mut **peer, &mut mode, input, &mut queue,
         );
         let next = match mode {
             Mode::Http => 0,

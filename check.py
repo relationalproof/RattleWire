@@ -145,7 +145,7 @@ def check(addr):
                        (frame(136, b"\x03\xe8\xff"), 1007), (b"\x82\xff", 1009),
                        (frame(136, struct.pack(">H", 1005)), 1002),
                        (frame(136, struct.pack(">H", 5000)), 1002),
-                       (frame(2, b"x"), 1002), (b"\x82\xfe\x00\x01", 1002),
+                       (frame(128, b"x"), 1002), (b"\x82\xfe\x00\x01", 1002),
                        (b"\x82\xfe\x10\x01", 1009), (frame(136, b"x"), 1002)]:
         with connect() as s:
             upgrade(s)
