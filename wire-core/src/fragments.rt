@@ -71,6 +71,9 @@ fn piece(buf: &[u8], kind: u8, used: usize) -> Result<Option<Piece>, u16>
         (p : _) → result ≡ Ok (Some p) →
         ((p.head ≡ 6) × (p.next.end - used ≤ 125)) ⊎ ((p.head ≡ 8) × (126 ≤ p.next.end - used))
     }
+    ensures declared {
+        (p : _) → result ≡ Ok (Some p) → specs.Declared buf.now p.head (p.next.end - used)
+    }
     ensures wire_key {
         (p : _) → result ≡ Ok (Some p) → p.key ≡ take 4 (drop (p.head - 4) buf.now)
     }

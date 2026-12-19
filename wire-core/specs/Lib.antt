@@ -1,8 +1,7 @@
 from native.Bool use eqb
-from std.Bool use false
-from std.Bool use Bool, cond
+from std.Bool use Bool, cond, false
 from native.List use get_or
-from RattleGenerated.Prelude use bit_xor, ◌%◌, ◌+◌
+from RattleGenerated.Prelude use bit_and, bit_xor, ◌%◌, ◌+◌
 from RattleGenerated.Prelude use List, Some, drop, take, ◌<◌, ◌≢◌, length, ℕ, ◌++◌, ◌-◌, ◌≡◌, ◌≤◌, [], ◌∷◌, ◌⊎◌
 from Rattle.core.specs.Numbers.Bits use big_endian
 from Rattle.core.specs.Text.Utf8 use IsUtf8
@@ -28,7 +27,6 @@ close_payload bytes =
     (1000 ≤ code) × (code ≢ 1004) × (code ≢ 1005) × (code ≢ 1006) ×
     ((code ≤ 1014) ⊎ (3000 ≤ code)) × (code < 5000) × IsUtf8 (drop 2 bytes))
 
-
 -- The checked prefix leaves the window only after a chunk becomes ready.
 abbrev pub pending : Bool → ℕ → ℕ → List ℕ → List ℕ
 pending ready checked used bytes = drop (cond ready checked 0) (take used bytes)
@@ -43,6 +41,17 @@ Payload prior window input key next n =
     get_or window (length prior + j) 0 ≡ bit_xor (get_or input j 0) (get_or key (j % 4) 0)) ×
   ((i : ℕ) → i < 4 → get_or next i 0 ≡ get_or key ((n + i) % 4) 0)
 
+-- The declaration uses only bytes in the consumed header.
+abbrev pub Declared : List ℕ → ℕ → ℕ → Type 0
+Declared input head size =
+  let tag = bit_and (get_or input 1 0) 127
+  in (128 ≤ get_or input 1 0) ×
+    (((head ≡ 6) × (tag ≡ size) × (size ≤ 125)) ⊎
+     ((head ≡ 8) × (tag ≡ 126) × (126 ≤ size) × (size ≤ 65535) ×
+        (big_endian 2 size ≡ take 2 (drop 2 input))) ⊎
+     ((head ≡ 14) × (tag ≡ 127) × (65536 ≤ size) × (size < 9223372036854775808) ×
+        (big_endian 8 size ≡ take 8 (drop 2 input))))
+
 -- Each positive read either resumes the previous key or consumes exactly
 -- one fresh header with its own key. The rest of the read is all payload.
 abbrev pub Read : List ℕ → List ℕ → List ℕ → List ℕ → List ℕ → ℕ → ℕ → ℕ → Type 0
@@ -50,7 +59,8 @@ Read prior window input old_key next remaining left consumed =
   (head : ℕ) × (key : List ℕ) × (head ≤ consumed) × (consumed ≤ length input) ×
   (((0 < remaining) × (head ≡ 0) × (key ≡ old_key) × (remaining ≡ left + consumed)) ⊎
    ((remaining ≡ 0) × ((head ≡ 6) ⊎ (head ≡ 8) ⊎ (head ≡ 14)) ×
-     (key ≡ take 4 (drop (head - 4) input)))) ×
+     (key ≡ take 4 (drop (head - 4) input)) ×
+     Declared input head (left + (consumed - head)))) ×
   Payload prior window (drop head input) key next (consumed - head)
 
 abbrev pub unread : ℕ → ℕ → ℕ → ℕ → ℕ
