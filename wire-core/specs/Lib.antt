@@ -344,3 +344,11 @@ abbrev pub Accepts : List ℕ → Type 0
 Accepts bytes =
   (end : ℕ) × terminator bytes end × ((j : ℕ) → terminator bytes j → end ≤ j) ×
   ValidHeader (take end bytes)
+
+-- A complete but invalid first request cannot be rescued by any suffix.
+-- Without a terminator in budget, reject only once the budget is full.
+abbrev pub Rejects : List ℕ → Type 0
+Rejects bytes =
+  ((end : ℕ) × terminator bytes end × ((j : ℕ) → terminator bytes j → end ≤ j) ×
+    (¬ ValidHeader (take end bytes))) ⊎
+  ((8192 ≤ length bytes) × ((j : ℕ) → ¬ terminator bytes j))

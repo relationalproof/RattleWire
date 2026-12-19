@@ -48,6 +48,7 @@ pub fn parse(bytes: &[u8]) -> Result<Option<Request<'_>>, ()>
         req.consumed ≤ end
     }
     ensures exact { ((req : _) × (result ≡ Ok (Some req))) ↔ specs.Accepts bytes.now }
+    ensures rejected { result ≡ Err tt ↔ specs.Rejects bytes.now }
     ensures wait {
         result ≡ Ok None ↔ (length bytes.now < 8192) ×
           ((end : ℕ) → ¬ (specs.terminator bytes.now end))
