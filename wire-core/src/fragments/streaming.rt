@@ -34,6 +34,9 @@ fn header(buf: &[u8], kind: u8, total: u64, limit: u64) -> Result<Option<Header>
     ensures masked {
         (h : _) (b : ℕ) → result ≡ Ok (Some h) → at_byte buf.now 1 ≡ Some b → 128 ≤ b
     }
+    ensures wire_key {
+        (h : _) → result ≡ Ok (Some h) → h.key ≡ take 4 (drop (h.head - 4) buf.now)
+    }
     ensures key {
         (h : _) (a b c d : ℕ) → result ≡ Ok (Some h) →
         at_byte buf.now (h.head - 4) ≡ Some a → at_byte buf.now (h.head - 3) ≡ Some b →

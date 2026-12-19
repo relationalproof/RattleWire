@@ -71,6 +71,9 @@ fn piece(buf: &[u8], kind: u8, used: usize) -> Result<Option<Piece>, u16>
         (p : _) → result ≡ Ok (Some p) →
         ((p.head ≡ 6) × (p.next.end - used ≤ 125)) ⊎ ((p.head ≡ 8) × (126 ≤ p.next.end - used))
     }
+    ensures wire_key {
+        (p : _) → result ≡ Ok (Some p) → p.key ≡ take 4 (drop (p.head - 4) buf.now)
+    }
     ensures key {
         (p : _) (a b c d : ℕ) → result ≡ Ok (Some p) →
         at_byte buf.now (p.head - 4) ≡ Some a → at_byte buf.now (p.head - 3) ≡ Some b →
@@ -244,6 +247,11 @@ impl Assembly {
     pub fn consume(&mut self, buf: &[u8]) -> Result<usize, u16>
         ensures fits { (n : ℕ) → result ≡ Ok n → n ≤ length buf.now }
         ensures wait { result ≡ Ok 0 → self.new ≡ self.old }
+        ensures read {
+            (n : ℕ) → result ≡ Ok n → 0 < n →
+            specs.Read (take self.old.used self.old.bytes) (take self.new.used self.new.bytes)
+                buf.now self.old.key self.new.key (self.old.end - self.old.used) (self.new.end - self.new.used) n
+        }
         ensures promote { result ≡ Err 1009 → self.new ≡ self.old }
         ensures bound {
             (n : ℕ) → result ≡ Ok n →
