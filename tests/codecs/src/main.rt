@@ -32,6 +32,90 @@ fn requests() {
     assert!(output.overflowed() && output.length() == 0);
 }
 
+fn request_lines() {
+    // Every byte except the second path byte is fixed in this fixture.
+    let fixture = *b"GET /a HTTP/1.1\r\nHost: x\r\n\r\n";
+    for pos in 0..b"GET /a HTTP/1.1\r\n".len() {
+        for n in 0..256 {
+            let b = n as u8;
+            let mut input = fixture;
+            input[pos] = b;
+            let allowed = if pos == 5 { 32 < b && b < 127 } else { b == fixture[pos] };
+            match http::parse(&input) {
+                Ok(Some(req)) => {
+                    assert!(allowed && req.consumed == input.len());
+                    assert!(req.target.as_bytes() == &input[4..6]);
+                }
+                Err(()) => assert!(!allowed),
+                Ok(None) => panic!("complete request asked for more bytes"),
+            }
+        }
+    }
+
+    // Split within multibyte scalars and at both sides of each CRLF.
+    let first = "GET /茶/☕?name=雪&path=%2F HTTP/1.1\r\nHost: x\r\nX: 🦀\r\n\r\n";
+    let second = b"GET /next HTTP/1.1\r\nHost: y\r\nConnection: close\r\n\r\n";
+    let mut buf = [0u8; 256];
+    buf[..first.len()].copy_from_slice(first.as_bytes());
+    buf[first.len()..first.len() + second.len()].copy_from_slice(second);
+    for cut in 0..first.len() {
+        assert!(http::parse(&buf[..cut]).unwrap().is_none());
+    }
+    let req = http::parse(&buf).unwrap().unwrap();
+    assert!(req.target == "/茶/☕?name=雪&path=%2F" && req.consumed == first.len() && !req.close);
+    let next = http::parse(&buf[req.consumed..]).unwrap().unwrap();
+    assert!(next.target == "/next" && next.close && next.consumed == second.len());
+}
+
+// All subsets and cyclic orders. The expected decision uses the chosen
+// fields directly, independently of the byte parser and insertion order.
+fn header_states() {
+    let start = b"GET /ws?q=1 HTTP/1.1\r\n";
+    let fields: [&[u8]; 10] = [
+        b"Host: local\r\n", b"Upgrade: Other, WebSocket\r\n", b"Connection: upgrade\r\n",
+        b"Connection: close\r\n", b"Sec-WebSocket-Version: 13\r\n",
+        b"Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n",
+        b"HOST: other\r\n", b"sec-websocket-version: 12\r\n",
+        b"sec-websocket-key: invalid\r\n", b"Connection: keep-alive\r\n",
+    ];
+    let mut buf = [0u8; 512];
+    buf[..start.len()].copy_from_slice(start);
+    for mask in 0usize..1024 {
+        let host = mask & 1 != 0;
+        let upgrade = mask & 2 != 0;
+        let connection = mask & 4 != 0;
+        let close = mask & 8 != 0;
+        let version = mask & 16 != 0;
+        let key = mask & 32 != 0;
+        let other_host = mask & 64 != 0;
+        let other_version = mask & 128 != 0;
+        let other_key = mask & 256 != 0;
+        let candidate = upgrade && connection && !close && version;
+        let rejected = host == other_host || (version && other_version)
+            || (key && other_key) || (candidate && !key);
+        for rotation in 0..fields.len() {
+            let mut end = start.len();
+            for offset in 0..fields.len() {
+                let i = (rotation + offset) % fields.len();
+                if mask & (1usize << i) != 0 {
+                    let field = fields[i];
+                    buf[end..end + field.len()].copy_from_slice(field);
+                    end += field.len();
+                }
+            }
+            buf[end..end + 2].copy_from_slice(b"\r\n");
+            match http::parse(&buf[..end + 2]) {
+                Ok(Some(req)) => {
+                    assert!(!rejected && req.consumed == end + 2 && req.target == "/ws?q=1");
+                    assert!(req.close == close && req.accept.is_some() == candidate);
+                }
+                Err(()) => assert!(rejected),
+                Ok(None) => panic!("complete field block asked for more bytes"),
+            }
+        }
+    }
+}
+
 fn check_field(input: &[u8], allowed: bool) {
     match http::parse(input) {
         Ok(Some(req)) => assert!(allowed && req.consumed == input.len()),
@@ -258,6 +342,8 @@ fn main() {
     streamed();
     every_stream_cut();
     requests();
+    request_lines();
+    header_states();
     field_syntax();
     opening_handshake();
     frames();
