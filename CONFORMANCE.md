@@ -445,12 +445,13 @@ on accept. A delayed readiness event, worker handoff or timer has to
 match that key before it can borrow or remove a client. The same key
 survives switches between read and write interest.
 
-The [checked implementation](wire-runtime/src/lifecycle.rt) covers four
+The [checked implementation](wire-runtime/src/lifecycle.rt) covers five
 parts of the lifecycle.
 
 | Operation | Guarantee |
 | --- | --- |
 | Issue and encode | The key increases with each successful issue by one acceptor. Its low twelve bits recover the slot index. The eight data bytes preserve the key and the mask selects read or write. Decoding reads only the selected event in the 64-entry array. |
+| Grow the slot table | For a valid descriptor the new length is the larger of the old length and the descriptor plus one. The entire old prefix is unchanged. Every appended slot is vacant with key zero. An out-of-range descriptor leaves the table unchanged. |
 | Claim and retire | Insert requires an empty slot and a strictly newer key. A mismatch leaves the slot unchanged. A matching removal returns its previous contents and leaves the key recorded in an empty slot. |
 | Acquire and recycle | Detach returns the previous peer and leaves no handler in the session. Fresh allocation and reattachment both install the supplied handler with no assembly, zero discard count, HTTP mode, no visible input, no pending write or resume and no TCP drain. |
 | Wait and expire | A peer Close wait or TCP drain requires drained output. Continued waiting keeps the original deadline. An early timeout check returns exactly the remaining milliseconds without modifying the slot. At 500 ms or later only a matching key can claim a client for shutdown. |
@@ -472,7 +473,8 @@ The C host has its own completion and descriptor lifetime rules.
 
 The [slot tests](tests/transfer/src/lifecycle.rt) cover all 4,096 indices,
 all 64 event positions, key exhaustion, 1,024 reuses of one descriptor
-and the expiry boundary. The [native socket test](check_handlers.py)
+and the expiry boundary. The growth test jumps from eight slots to
+4,096 with both live and retired keys and then checks every appended slot. The [native socket test](check_handlers.py)
 observes the registration data in Linux fdinfo. It checks a cancelled
 Close wait, a new client surviving the old deadline, an actual timeout
 and a disconnect during assembly on the same numeric descriptor.
@@ -519,7 +521,7 @@ rechecked in a separate build. Increase concurrency only if memory allows.
 
 For a focused run, select modules by their names in the mutation list.
 For example, the following command runs 33 boundary, masking and codec
-checks. Omitting `--modules` runs all 200 cases.
+checks. Omitting `--modules` runs all 203 cases.
 
 ```sh
 python3 -B check_proof.py --jobs 4 --modules limits scan framing codec decoding websocket masking
@@ -546,7 +548,7 @@ These 20 changes target native buffer transitions and the finite-chain proof.
 python3 -B check_proof.py --jobs 4 --modules transfer proofs/Drain.antt
 ```
 
-The lifecycle group has 19 changes, including a stale grant in the
+The lifecycle group has 22 changes, including a stale grant in the
 inductive proof. Peer initialization is checked by the handoff group.
 
 ```sh

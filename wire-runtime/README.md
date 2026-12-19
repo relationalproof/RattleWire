@@ -135,5 +135,16 @@ error before the next registration can wrap. The descriptor limit
 remains 4,096. An empty slot remembers its last key. Both timer expiry
 and worker handoff take ownership only when the key matches.
 
+Both the worker and the shared handoff inbox reserve space for 4,096
+slots. They initialize only the prefix through the largest descriptor
+seen by that table. Closing a connection leaves the initialized prefix
+in place to preserve the retired key. A single high descriptor can
+still grow the table to its full size.
+
+The [native buffer layout](../benchmarks/LOCALITY.md) groups connection
+metadata ahead of the 8 KiB input. Payload alignment depends on the
+allocator, handler type and frame position. The codec accepts unaligned
+slices and makes no alignment assumption.
+
 See [native connection lifetime](../CONFORMANCE.md#native-connection-lifetime)
 for the proof and its assumptions.
