@@ -1,11 +1,14 @@
-"""Check that targeted changes to the implementation and delivery model fail the expected proof."""
+"""Reject targeted implementation and model changes with specific proof or type diagnostics."""
 import shutil
 import subprocess
 import tempfile
 from pathlib import Path
 
-# File, original source, incorrect replacement, expected proof diagnostic.
+# File, original source, incorrect replacement, expected diagnostic.
 MUTATIONS = [
+    ("batch", "used..len, 0", "0..len, 0", "get_or (take n known.args.buf.new) i 0 ≡ get_or (drop known.args.used known.args.buf.old) i 0"),
+    ("batch", "queued > OUTPUT_SIZE", "queued >= OUTPUT_SIZE", "clause-resume"),
+    ("proofs/Stream.antt", "take e.consumed e.input ++ wire es", "take 0 e.input ++ wire es", "wire (e ∷ es) ++ suffix ≡ input"),
     ("fragments/streaming/dispatch", "Ok(0) => return Ok(None),", "Ok(0) => 0,", "clause-event"),
     ("fragments/streaming/dispatch", "*cursor += n;", "*cursor += 0;", "clause-wait"),
     ("fragments/streaming/dispatch", "Some(data) => Ok(Some(Delivery { data, streamed: true })),",
