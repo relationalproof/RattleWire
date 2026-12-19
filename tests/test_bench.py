@@ -86,3 +86,21 @@ class ComparisonTests(unittest.TestCase):
             snapshot = matrix["memory_kib"][row["backend"]]
             self.assertEqual(snapshot["connections"], 512)
             self.assertGreater(snapshot["after_batch"]["Rss"], 0)
+
+    def test_streaming_memory_and_throughput_use_same_servers(self):
+        memory = json.loads(Path("results/stream-memory.json").read_text())
+        rates = json.loads(Path("results/stream-64k.json").read_text())
+        control = json.loads(Path("results/stream-direct.json").read_text())
+        self.assertEqual(rates["cases"], [[65536, 32]])
+        self.assertEqual(len(rates["rows"]), 16)
+        self.assertEqual(len(summarize(rates)), 4)
+        for binary in ("ws_echo", "ws_ring"):
+            digest = memory["sha256"][binary]
+            self.assertEqual(rates["sha256"][f"bazel-bin/{binary}"], digest)
+            self.assertEqual(control["sha256"]["after"][binary], digest)
+        self.assertEqual(set(memory["memory_kib"]), {"native", "epoll", "uring"})
+        for run in memory["memory_kib"].values():
+            self.assertEqual(run["connections"], 512)
+            for stage in ("upgraded", "after_batch", "assembling", "streaming", "completed"):
+                self.assertGreaterEqual(run[stage]["Rss"], run[stage]["Private_Dirty"])
+                self.assertGreater(run[stage]["Private_Dirty"], 0)

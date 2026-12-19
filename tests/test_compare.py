@@ -182,3 +182,18 @@ class ProfileTests(unittest.TestCase):
         for binary in ("ws_echo", "ws_ring"):
             self.assertEqual(control["before"][binary], regular["before"][binary])
             self.assertEqual(control["after"][binary], initial["after"][binary])
+
+    def test_stream_controls_reuse_identical_baseline_and_client(self):
+        previous = json.loads(Path("results/fragment-regular.json").read_text())["sha256"]["after"]
+        hashes = {}
+        for name, rounds in (("fast", 6), ("direct", 6), ("repeat", 4)):
+            data = json.loads(Path(f"results/stream-{name}.json").read_text())
+            self.assertEqual(data["rounds"], rounds)
+            self.assertEqual(len(data["rows"]), rounds * 6)
+            self.assertEqual(len(summarize(data)), 6)
+            self.assertFalse(data["fragment_after"] or data["fragment_both"])
+            self.assertEqual(data["sha256"]["before"], previous)
+            hashes[name] = data["sha256"]["after"]
+            self.assertEqual(hashes[name]["load"], previous["load"])
+        self.assertEqual(hashes["direct"], hashes["repeat"])
+        self.assertNotEqual(hashes["direct"]["ws_echo"], hashes["fast"]["ws_echo"])

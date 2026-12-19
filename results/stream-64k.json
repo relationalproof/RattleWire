@@ -1,0 +1,370 @@
+{
+  "kernel": "7.2.15-1-omarchy",
+  "cpu": 10,
+  "clients": "11-15",
+  "seconds": 2.0,
+  "rounds": 4,
+  "cases": [
+    [
+      65536,
+      32
+    ]
+  ],
+  "rows": [
+    {
+      "batch": 1,
+      "batches": 27669,
+      "count": 27669,
+      "elapsed": 2.000362611,
+      "fragmented": false,
+      "p50_us": 1606.786,
+      "p95_us": 6600.258,
+      "p99_us": 10970.882,
+      "rps": 13831.992183741131,
+      "warmup_count": 4163,
+      "cpu_ns": 1060691656,
+      "runqueue_ns": 603237736,
+      "backend": "rattle",
+      "trial": 1,
+      "size": 65536,
+      "connections": 32
+    },
+    {
+      "batch": 1,
+      "batches": 32085,
+      "count": 32085,
+      "elapsed": 2.00074156,
+      "fragmented": false,
+      "p50_us": 1177.019,
+      "p95_us": 6650.473,
+      "p99_us": 10711.095,
+      "rps": 16036.553966520296,
+      "warmup_count": 3025,
+      "cpu_ns": 1028987233,
+      "runqueue_ns": 458120466,
+      "backend": "epoll",
+      "trial": 1,
+      "size": 65536,
+      "connections": 32
+    },
+    {
+      "batch": 1,
+      "batches": 29577,
+      "count": 29577,
+      "elapsed": 2.001154241,
+      "fragmented": false,
+      "p50_us": 1442.107,
+      "p95_us": 6493.979,
+      "p99_us": 10077.044,
+      "rps": 14779.970176221914,
+      "warmup_count": 4546,
+      "cpu_ns": 1213891755,
+      "runqueue_ns": 509949862,
+      "backend": "ring1",
+      "trial": 1,
+      "size": 65536,
+      "connections": 32
+    },
+    {
+      "batch": 1,
+      "batches": 68117,
+      "count": 68117,
+      "elapsed": 2.000464183,
+      "fragmented": false,
+      "p50_us": 858.151,
+      "p95_us": 1664.855,
+      "p99_us": 3154.621,
+      "rps": 34050.59714583253,
+      "warmup_count": 8057,
+      "cpu_ns": 1559556239,
+      "runqueue_ns": 56024142,
+      "backend": "ring64",
+      "trial": 1,
+      "size": 65536,
+      "connections": 32
+    },
+    {
+      "batch": 1,
+      "batches": 55526,
+      "count": 55526,
+      "elapsed": 2.000492423,
+      "fragmented": false,
+      "p50_us": 972.075,
+      "p95_us": 2841.844,
+      "p99_us": 4987.822,
+      "rps": 27756.166112707142,
+      "warmup_count": 9499,
+      "cpu_ns": 1425893572,
+      "runqueue_ns": 172061788,
+      "backend": "epoll",
+      "trial": 2,
+      "size": 65536,
+      "connections": 32
+    },
+    {
+      "batch": 1,
+      "batches": 32434,
+      "count": 32434,
+      "elapsed": 2.000730948,
+      "fragmented": false,
+      "p50_us": 1160.248,
+      "p95_us": 6248.268,
+      "p99_us": 11936.314,
+      "rps": 16211.0752734755,
+      "warmup_count": 4780,
+      "cpu_ns": 1086596222,
+      "runqueue_ns": 596570214,
+      "backend": "ring1",
+      "trial": 2,
+      "size": 65536,
+      "connections": 32
+    },
+    {
+      "batch": 1,
+      "batches": 54528,
+      "count": 54528,
+      "elapsed": 2.001294052,
+      "fragmented": false,
+      "p50_us": 852.831,
+      "p95_us": 2999.44,
+      "p99_us": 6379.775,
+      "rps": 27246.370889628768,
+      "warmup_count": 11830,
+      "cpu_ns": 1398465714,
+      "runqueue_ns": 210968988,
+      "backend": "ring64",
+      "trial": 2,
+      "size": 65536,
+      "connections": 32
+    },
+    {
+      "batch": 1,
+      "batches": 43467,
+      "count": 43467,
+      "elapsed": 2.001376794,
+      "fragmented": false,
+      "p50_us": 989.076,
+      "p95_us": 4424.945,
+      "p99_us": 7501.34,
+      "rps": 21718.549016013025,
+      "warmup_count": 8778,
+      "cpu_ns": 1201734995,
+      "runqueue_ns": 435127886,
+      "backend": "rattle",
+      "trial": 2,
+      "size": 65536,
+      "connections": 32
+    },
+    {
+      "batch": 1,
+      "batches": 33480,
+      "count": 33480,
+      "elapsed": 2.001372082,
+      "fragmented": false,
+      "p50_us": 1292.406,
+      "p95_us": 5372.153,
+      "p99_us": 8564.225,
+      "rps": 16728.523546977307,
+      "warmup_count": 7652,
+      "cpu_ns": 1211565554,
+      "runqueue_ns": 458915834,
+      "backend": "ring1",
+      "trial": 3,
+      "size": 65536,
+      "connections": 32
+    },
+    {
+      "batch": 1,
+      "batches": 31401,
+      "count": 31401,
+      "elapsed": 2.000340243,
+      "fragmented": false,
+      "p50_us": 1356.786,
+      "p95_us": 5686.833,
+      "p99_us": 8933.037,
+      "rps": 15697.829461705229,
+      "warmup_count": 7074,
+      "cpu_ns": 1276116195,
+      "runqueue_ns": 364212056,
+      "backend": "ring64",
+      "trial": 3,
+      "size": 65536,
+      "connections": 32
+    },
+    {
+      "batch": 1,
+      "batches": 24127,
+      "count": 24127,
+      "elapsed": 2.000922594,
+      "fragmented": false,
+      "p50_us": 1725.108,
+      "p95_us": 8461.531,
+      "p99_us": 12525.97,
+      "rps": 12057.937709508416,
+      "warmup_count": 4071,
+      "cpu_ns": 837987879,
+      "runqueue_ns": 649373255,
+      "backend": "rattle",
+      "trial": 3,
+      "size": 65536,
+      "connections": 32
+    },
+    {
+      "batch": 1,
+      "batches": 26784,
+      "count": 26784,
+      "elapsed": 2.000478728,
+      "fragmented": false,
+      "p50_us": 1628.627,
+      "p95_us": 7048.159,
+      "p99_us": 11652.311,
+      "rps": 13388.795204424689,
+      "warmup_count": 5462,
+      "cpu_ns": 1029853248,
+      "runqueue_ns": 663867246,
+      "backend": "epoll",
+      "trial": 3,
+      "size": 65536,
+      "connections": 32
+    },
+    {
+      "batch": 1,
+      "batches": 23050,
+      "count": 23050,
+      "elapsed": 2.001396247,
+      "fragmented": false,
+      "p50_us": 2293.214,
+      "p95_us": 6892.196,
+      "p99_us": 10348.043,
+      "rps": 11516.959739757121,
+      "warmup_count": 2466,
+      "cpu_ns": 887819489,
+      "runqueue_ns": 981945159,
+      "backend": "ring64",
+      "trial": 4,
+      "size": 65536,
+      "connections": 32
+    },
+    {
+      "batch": 1,
+      "batches": 20188,
+      "count": 20188,
+      "elapsed": 2.003459687,
+      "fragmented": false,
+      "p50_us": 2461.8,
+      "p95_us": 8516.385,
+      "p99_us": 12672.656,
+      "rps": 10076.569112418583,
+      "warmup_count": 4439,
+      "cpu_ns": 697677641,
+      "runqueue_ns": 1165107297,
+      "backend": "rattle",
+      "trial": 4,
+      "size": 65536,
+      "connections": 32
+    },
+    {
+      "batch": 1,
+      "batches": 14380,
+      "count": 14380,
+      "elapsed": 2.008195112,
+      "fragmented": false,
+      "p50_us": 3616.578,
+      "p95_us": 11346.597,
+      "p99_us": 17579.747,
+      "rps": 7160.658799571861,
+      "warmup_count": 2867,
+      "cpu_ns": 682458665,
+      "runqueue_ns": 1293117144,
+      "backend": "epoll",
+      "trial": 4,
+      "size": 65536,
+      "connections": 32
+    },
+    {
+      "batch": 1,
+      "batches": 22303,
+      "count": 22303,
+      "elapsed": 2.000473166,
+      "fragmented": false,
+      "p50_us": 2269.069,
+      "p95_us": 7413.996,
+      "p99_us": 11089.825,
+      "rps": 11148.862368694228,
+      "warmup_count": 3727,
+      "cpu_ns": 791065014,
+      "runqueue_ns": 1075159520,
+      "backend": "ring1",
+      "trial": 4,
+      "size": 65536,
+      "connections": 32
+    }
+  ],
+  "sha256": {
+    "bazel-bin/ws_echo": "d3b97364b450dbbf5b26450f6291c871f2b7a1013d02102883826dc7c7dac305",
+    "bazel-bin/ws_ring": "414e00aa03889940b043ce41a4f634f6f6cb9087135bf5afedbfef0d5006d148",
+    "build/load": "74e1a3ec14147a22b55752b83a1cf856bf7e9ad4dbc841d491de9b9415943c04"
+  },
+  "memory_kib": {
+    "rattle": {
+      "connections": 512,
+      "start": {
+        "Rss": 704,
+        "Private_Dirty": 328
+      },
+      "upgraded": {
+        "Rss": 5844,
+        "Private_Dirty": 5468
+      },
+      "after_batch": {
+        "Rss": 5844,
+        "Private_Dirty": 5468
+      }
+    },
+    "epoll": {
+      "connections": 512,
+      "start": {
+        "Rss": 1992,
+        "Private_Dirty": 124
+      },
+      "upgraded": {
+        "Rss": 13776,
+        "Private_Dirty": 11820
+      },
+      "after_batch": {
+        "Rss": 13816,
+        "Private_Dirty": 11860
+      }
+    },
+    "ring1": {
+      "connections": 512,
+      "start": {
+        "Rss": 2468,
+        "Private_Dirty": 132
+      },
+      "upgraded": {
+        "Rss": 14240,
+        "Private_Dirty": 11956
+      },
+      "after_batch": {
+        "Rss": 14280,
+        "Private_Dirty": 12060
+      }
+    },
+    "ring64": {
+      "connections": 512,
+      "start": {
+        "Rss": 2484,
+        "Private_Dirty": 128
+      },
+      "upgraded": {
+        "Rss": 14232,
+        "Private_Dirty": 11956
+      },
+      "after_batch": {
+        "Rss": 14272,
+        "Private_Dirty": 12060
+      }
+    }
+  }
+}
