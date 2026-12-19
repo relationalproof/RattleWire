@@ -1,0 +1,109 @@
+#![dialect(Rust)]
+
+use wire_core::connection::{Mode, Step};
+use wire_runtime::transfer::{Attempt, Transfer};
+
+fn split_writes() {
+    let mut tx = Transfer::new();
+    let mut scratch = [0u8; 16384];
+    for i in 0..scratch.len() {
+        scratch[i] = (i % 251) as u8;
+    }
+    let mut input = [0u8; 4];
+    // Every prefix, including a block before the first byte and a
+    // successful single write. Later callbacks lose the worker scratch.
+    for split in 0..=scratch.len() {
+        input = *b"abcd";
+        assert!(tx.begin(Mode::Open, &mut input, 2, None, scratch.len(), true) == Some(2));
+        assert!(&input[..2] == b"cd");
+        if split > 0 {
+            assert!(matches!(tx.write(&input, &scratch, |b| {
+                assert!(b == &scratch[..]);
+                Attempt::Wrote(split)
+            }), Some(Attempt::Wrote(_))));
+        }
+        if split < scratch.len() {
+            assert!(matches!(tx.next(Mode::Open), Step::Write));
+            assert!(matches!(tx.write(&input, &scratch, |b| {
+                assert!(b == &scratch[split..]);
+                Attempt::Retry
+            }), Some(Attempt::Retry)));
+            assert!(matches!(tx.write(&input, &scratch, |_| Attempt::Blocked), Some(Attempt::Blocked)));
+            assert!(matches!(tx.write(&input, b"other", |b| {
+                assert!(b == &scratch[split..]);
+                Attempt::Blocked
+            }), Some(Attempt::Blocked)));
+            assert!(matches!(tx.write(&input, &[], |b| {
+                assert!(b == &scratch[split..]);
+                Attempt::Wrote(b.len())
+            }), Some(Attempt::Wrote(_))));
+        }
+        assert!(!tx.pending());
+        assert!(matches!(tx.next(Mode::Open), Step::Frame));
+        assert!(matches!(tx.next(Mode::Open), Step::Read));
+    }
+}
+
+fn inline_close() {
+    let mut tx = Transfer::new();
+    let mut input = *b"abCDE";
+    assert!(tx.begin(Mode::Closing, &mut input, 5, Some(2), 0, false) == Some(0));
+    for i in 2..5 {
+        assert!(matches!(tx.next(Mode::Closing), Step::Write));
+        assert!(matches!(tx.write(&input, &[], |_| Attempt::Blocked), Some(Attempt::Blocked)));
+        assert!(tx.capacity() == 0);
+        assert!(matches!(tx.write(&input, &[], |b| {
+            assert!(b == &input[i..]);
+            Attempt::Wrote(1)
+        }), Some(Attempt::Wrote(1))));
+    }
+    assert!(matches!(tx.next(Mode::Closing), Step::Disconnect));
+}
+
+fn invalid_and_reset() {
+    let mut tx = Transfer::new();
+    let mut filled = 2;
+    let mut input = *b"abcd";
+    assert!(!tx.received(Mode::Closing, &mut filled, 4, 1));
+    assert!(!tx.received(Mode::Http, &mut filled, 4, 0));
+    assert!(!tx.received(Mode::Http, &mut filled, 4, 3));
+    assert!(!tx.received(Mode::Http, &mut filled, 1, 1));
+    assert!(filled == 2 && tx.received(Mode::Http, &mut filled, 4, 2));
+    assert!(filled == 4 && !tx.received(Mode::Http, &mut filled, 8, 1));
+    assert!(tx.begin(Mode::Http, &mut input, 1, None, 3, true).is_none());
+    assert!(matches!(tx.next(Mode::Http), Step::Request));
+    assert!(tx.begin(Mode::Open, &mut input, 0, None, 3, true).is_none());
+    assert!(tx.begin(Mode::Open, &mut input, 4, None, 3, true).is_none());
+    assert!(tx.begin(Mode::Open, &mut input, 2, None, 0, true).is_none());
+    assert!(tx.begin(Mode::AwaitClose, &mut input, 2, None, 3, true).is_none());
+    assert!(tx.begin(Mode::Open, &mut input, 4, Some(4), 0, false).is_none());
+    assert!(tx.begin(Mode::Open, &mut input, 3, Some(1), 0, false).is_none());
+    assert!(tx.begin(Mode::Open, &mut input, 4, Some(1), 2, false).is_none());
+    assert!(tx.begin(Mode::Open, &mut input, 5, None, 0, false).is_none());
+    assert!(tx.begin(Mode::Open, &mut input, 4, None, 16385, false).is_none());
+    assert!(&input == b"abcd");
+    assert!(tx.begin(Mode::Open, &mut input, 2, None, 3, true) == Some(2));
+    assert!(tx.begin(Mode::Open, &mut input, 2, None, 1, true).is_none());
+    assert!(!tx.received(Mode::Open, &mut filled, 8, 1));
+    assert!(tx.write(&input, b"ab", |_| panic!()).is_none());
+    assert!(tx.write(&input, b"abc", |_| Attempt::Wrote(0)).is_none());
+    assert!(tx.write(&input, b"abc", |_| Attempt::Wrote(4)).is_none());
+    assert!(matches!(tx.write(&input, b"abc", |_| Attempt::Failed), Some(Attempt::Failed)));
+    assert!(matches!(tx.write(&input, b"abc", |b| {
+        assert!(b == b"abc");
+        Attempt::Blocked
+    }), Some(Attempt::Blocked)));
+    tx.reset();
+    assert!(matches!(tx.next(Mode::Http), Step::Read));
+    assert!(tx.write(&input, b"abc", |_| panic!()).is_none());
+    filled = 0;
+    assert!(tx.received(Mode::AwaitClose, &mut filled, 4, 1));
+    assert!(matches!(tx.next(Mode::AwaitClose), Step::PeerClose));
+    assert!(matches!(tx.next(Mode::AwaitClose), Step::Read));
+}
+
+fn main() {
+    split_writes();
+    inline_close();
+    invalid_and_reset();
+}

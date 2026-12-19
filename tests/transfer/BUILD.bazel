@@ -1,0 +1,8 @@
+load("@rattle//bazel:rules.bzl", "rattle_binary")
+
+rattle_binary(
+    name = "transfer_checks",
+    fallback = False,
+    o3 = True,
+    deps = ["//wire-runtime:wire_runtime", "//wire-core:wire_core", "@rattle//library/std"],
+)
