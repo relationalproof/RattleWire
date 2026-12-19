@@ -16,3 +16,28 @@ pub fn apply(data: &mut [u8], key: [u8; 4]) {
         i += 1;
     }
 }
+
+// Multiple replies must be contiguous. Decode once into the final slice
+// instead of changing the input and then copying the decoded payload.
+#[inline]
+pub fn decode_into(src: &[u8], dst: &mut [u8], key: [u8; 4]) {
+    let pattern = Simd::<u32, 8>::splat(u32::from_le_bytes(key)).to_le_bytes();
+    let mut i = 0;
+    while src.len() - i >= 32 {
+        let lanes = Simd::<u8, 32>::from_slice(&src[i..i + 32]);
+        (lanes ^ pattern).copy_to_slice(&mut dst[i..i + 32]);
+        i += 32;
+    }
+    // A 126-byte payload has a 30-byte tail. Finish full mask
+    // repetitions a word at a time before handling 0–3 bytes.
+    let word = u32::from_le_bytes(key);
+    while src.len() - i >= 4 {
+        let value = u32::from_le_bytes([src[i], src[i + 1], src[i + 2], src[i + 3]]);
+        dst[i..i + 4].copy_from_slice(&(value ^ word).to_le_bytes());
+        i += 4;
+    }
+    while i < src.len() {
+        dst[i] = src[i] ^ key[i & 3];
+        i += 1;
+    }
+}

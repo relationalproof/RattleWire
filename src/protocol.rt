@@ -165,10 +165,10 @@ fn frame(mode: &mut Mode, buf: &mut [u8], out: &mut Output<'_>, inline: &mut boo
     let start = end - size;
     let mask = start - 4;
     let key = [buf[mask], buf[mask + 1], buf[mask + 2], buf[mask + 3]];
-    crate::mask::apply(&mut buf[start..end], key);
     // For a final binary frame with no earlier replies, reuse the four
     // bytes freed by the mask. The new header always starts at offset 4.
     if op == 130 && buf.len() == end && out.len == 0 {
+        crate::mask::apply(&mut buf[start..end], key);
         buf[4] = op;
         buf[5] = tag;
         if tag == 126 {
@@ -178,6 +178,24 @@ fn frame(mode: &mut Mode, buf: &mut [u8], out: &mut Output<'_>, inline: &mut boo
         *inline = true;
         return end;
     }
+    if op == 130 {
+        let length = end - 4;
+        if length > out.bytes.len() - out.len {
+            out.overflow = true;
+            return 0;
+        }
+        let dst = &mut out.bytes[out.len..out.len + length];
+        dst[0] = op;
+        dst[1] = tag;
+        if tag == 126 {
+            dst[2] = buf[2];
+            dst[3] = buf[3];
+        }
+        crate::mask::decode_into(&buf[start..end], &mut dst[start - 4..], key);
+        out.len += length;
+        return end;
+    }
+    crate::mask::apply(&mut buf[start..end], key);
     let data = &buf[start..end];
     if op == 129 && std::str::from_utf8(data).is_err() {
         return close(mode, out, 1007);
