@@ -247,3 +247,57 @@ wait reached 76.0% and peak sibling activity reached 100%. The host
 reported no isolated CPUs for this placement. Strict preflight exited
 2 before starting any trials. The observed differences cannot establish
 a throughput gain or rule out a regression. Keep the 8,192-byte default.
+
+### Two-core pilot
+
+A second shared Linux host used one physical core for the worker
+(CPU 1) and one for the Go client (CPU 2, `GOMAXPROCS=1`). Their SMT
+siblings were CPUs 9 and 10. All four logical CPUs remained available
+to other tasks. The [control](../results/options-2core-aa.json) and
+[comparison](../results/options-2core-ab.json) used the same server and
+load generator hashes as the preceding experiment. Hardware and client
+placement differed between hosts, so compare rates within pairs on the
+same host.
+
+Run the [custom paired commands](#custom-paired-runs) with
+`export GOMAXPROCS=1`, `--first-cpu 1` and `--clients 2` on a matching
+topology. The measurement scripts came from `968d291`. Each of the
+three workloads ran for six pairs per stage with 32 connections and
+two timed seconds per trial. All 72 trials are retained. Replay with
+
+```sh
+python3 -B compare.py --report results/options-2core-aa.json
+python3 -B compare.py --report results/options-2core-ab.json
+```
+
+The rate columns use the median of the six paired throughput ratios.
+CPU time is the median worker time per message including warmup.
+Latency is the median trial p99 for the whole batch. Both columns
+show 8,192 followed by 8,256 bytes during A/B.
+
+| Payload × batch | A/A rate change | A/B rate change | A/B wins | A/B worker ns/message | A/B p99 µs |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 4 KiB × 1 | -0.02% | +0.29% | 4/6 | 5,052.7 → 5,085.0 | 591.9 → 587.4 |
+| 4 KiB × 2 | +0.87% | +24.34% | 6/6 | 4,502.7 → 3,018.3 | 961.1 → 770.3 |
+| 1 KiB × 8 | +1.91% | +25.87% | 6/6 | 1,146.0 → 762.9 | 980.3 → 777.7 |
+
+Each count below is the number of trials exceeding 5% for that
+metric. A single trial can exceed more than one limit.
+
+| Stage | Worker runnable wait | CPU 9 busy | CPU 10 busy | Either sibling busy |
+| --- | ---: | ---: | ---: | ---: |
+| A/A | 0/36 | 2/36 | 13/36 | 15/36 |
+| A/B | 0/36 | 12/36 | 6/36 | 16/36 |
+
+Worker runnable wait peaked at 0.58% across all 72 trials. In 31 trials
+at least one sibling exceeded 5% busy time. CPU 10 peaked at 29.1% in
+the control. All three controls exceeded the sibling limit, and the
+single-message control also exceeded the 3% relative MAD limit (4.6%).
+All three comparisons exceeded the sibling limit too.
+
+The larger array won all twelve batch pairs. Median worker CPU time
+per message fell by 33.0% and 33.4% for the two batch cases. Single
+4 KiB messages changed little in this run. Treat these as observations.
+The next test should reserve both physical cores including their
+siblings for one [strict run](#confirm-on-reserved-cpus) before deciding
+on a permanent reservation. Keep the 8,192-byte default.
