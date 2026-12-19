@@ -217,10 +217,12 @@ def check_callback_trace(addr):
         upgrade(s)
         for forward in (False, True, False):
             s.sendall(frame(129, b"trace-forward" if forward else b"trace") +
+                      frame(129, b"single") + frame(130, b"raw") +
                       frame(1, b"") + frame(128, b"") +
                       frame(2, b"p") + frame(128, b"q") +
                       frame(1, prefix + scalar[:1]) + frame(137, b"held"))
             if forward:
+                expect(s, 130, b"raw")
                 expect(s, 130, b"pq")
             expect(s, 138, b"held")
             # Promote with a partial scalar. An empty continuation and
@@ -231,7 +233,8 @@ def check_callback_trace(addr):
             s.sendall(frame(0, b"b" * 4092 + b"c") + frame(128, b"") +
                       frame(130, binary) + frame(1, b"en") + frame(128, b"d") +
                       frame(129, b"report"))
-            expected = (entry(0x10, b"") + (b"" if forward else entry(0x20, b"pq")) +
+            expected = (entry(0x10, b"single") + (b"" if forward else entry(0x20, b"raw")) +
+                        entry(0x10, b"") + (b"" if forward else entry(0x20, b"pq")) +
                         entry(0x16, prefix) + entry(0x14, second) + entry(0x15, b"c") +
                         entry(0x26, binary[:4096]) + entry(0x24, binary[4096:8192]) +
                         entry(0x25, b"z") + entry(0x10, b"end"))

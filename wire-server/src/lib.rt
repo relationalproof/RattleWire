@@ -4,7 +4,7 @@ mod handlers;
 mod handoff;
 
 pub use handlers::{Action, Chunk, ChunkAction, Echo, HttpHandler, Message, Request, Response, WebSocketHandler};
-use handoff::Outcome;
+use handoff::{Final, Outcome};
 use wire_core::fragments::streaming::{Stream, Chunk as Window};
 use wire_core::http;
 use wire_core::websocket::{self, Opcode};
@@ -97,27 +97,22 @@ fn ordinary<H: WebSocketHandler>(
     } else if matches!(buf[*used], 1 | 2) {
         return fragment(peer, spare, mode, buf, used, out);
     }
-    let frame = match websocket::decode(&mut buf[*used..]) {
+    let (payload, action) = match handoff::ordinary(buf, used, &mut peer.handler, H::on_message) {
         Err(1009) => return fragment(peer, spare, mode, buf, used, out),
-        Ok(Some(frame)) => frame,
+        Ok(Some(step)) => step,
         Ok(None) => return,
         Err(code) => return close(mode, out, code),
     };
-    *used += frame.consumed;
-    let message = match frame.opcode {
-        Opcode::Ping => {
-            websocket::encode(out, Opcode::Pong, frame.payload);
-            return;
+    match action {
+        Final::Ping => {
+            websocket::encode(out, Opcode::Pong, payload);
         }
-        Opcode::Pong => return,
-        Opcode::Close => {
-            finish(mode, out, frame.payload);
-            return;
+        Final::Pong => {}
+        Final::Close => {
+            finish(mode, out, payload);
         }
-        Opcode::Text => Message::Text(std::str::from_utf8(frame.payload).unwrap()),
-        Opcode::Binary => Message::Binary(frame.payload),
-    };
-    respond(peer.handler.on_message(message), mode, out)
+        Final::Reply(reply) => respond(reply, mode, out),
+    }
 }
 
 fn respond(action: Action<'_>, mode: &mut Mode, out: &mut Output<'_>) {

@@ -207,3 +207,87 @@ where
     };
     Ok(Some((window, outcome)))
 }
+
+ghost { from Rattle.wire_core.specs use Body, ValidFrame, Waiting, FrameError };
+ghost { from native.List use get_elem? as at_byte };
+
+// The ordinary decoder handles final bounded frames, including controls
+// between fragments. Binary forwarding is selected before this path.
+pub enum Final<'a> {
+    Reply(Action<'a>),
+    Ping,
+    Pong,
+    Close,
+}
+
+#[inline(always)]
+#[total]
+pub fn ordinary<'a, H, M>(
+    input: &'a mut [u8],
+    cursor: &mut usize,
+    handler: &'a mut H,
+    message: M,
+) -> Result<Option<(&'a [u8], Final<'a>)>, u16>
+where
+    M: FnOnce(&'a mut H, Message<'a>) -> Action<'a> + Unconditional + Drop,
+    ensures exact {
+        cursor.old ≤ length input.old →
+        (((r : _) × (result ≡ Ok (Some r))) ↔ ValidFrame (drop cursor.old input.old))
+    }
+    ensures wait {
+        cursor.old ≤ length input.old → (result ≡ Ok None ↔ Waiting (drop cursor.old input.old))
+    }
+    ensures error {
+        (c : ℕ) → cursor.old ≤ length input.old → (result ≡ Err c ↔ FrameError (drop cursor.old input.old) c)
+    }
+    ensures skipped {
+        (result ≡ Ok None) ⊎ ((c : ℕ) × (result ≡ Err c)) →
+        (cursor.new ≡ cursor.old) × (handler.new ≡ handler.old) × M-Drop.dropped message
+    }
+    ensures retry { (result ≡ Ok None) ⊎ (result ≡ Err 1009) → input.new ≡ input.old }
+    ensures suffix {
+        (r : _) → result ≡ Ok (Some r) → drop cursor.new input.new ≡ drop cursor.new input.old
+    }
+    ensures consumed {
+        (r : _) → result ≡ Ok (Some r) →
+        (cursor.old < cursor.new) × (cursor.new ≤ length input.old) ×
+        Body (drop cursor.old input.old) (cursor.new - cursor.old) r.0.now
+    }
+    ensures text {
+        (r : _) → result ≡ Ok (Some r) → at_byte (drop cursor.old input.old) 0 ≡ Some 129 →
+        IsUtf8 r.0.now × ((a : _) × (r.1 ≡ types.Reply a) × M-FnOnce.post message (handler, types.Text r.0) a)
+    }
+    ensures binary {
+        (r : _) → result ≡ Ok (Some r) → at_byte (drop cursor.old input.old) 0 ≡ Some 130 →
+        (a : _) × (r.1 ≡ types.Reply a) × M-FnOnce.post message (handler, types.Binary r.0) a
+    }
+    ensures control {
+        (r : _) → result ≡ Ok (Some r) →
+        let op = at_byte (drop cursor.old input.old) 0 in
+        (op ≢ Some 129 → op ≢ Some 130 → (handler.new ≡ handler.old) × M-Drop.dropped message) ×
+        (op ≡ Some 136 ↔ r.1 ≡ types.Close) ×
+        (op ≡ Some 137 ↔ r.1 ≡ types.Ping) ×
+        (op ≡ Some 138 ↔ r.1 ≡ types.Pong)
+    }
+{
+    if *cursor > input.len() {
+        return Err(1011);
+    }
+    let frame = match wire_core::websocket::decode(&mut input[*cursor..])? {
+        Some(frame) => frame,
+        None => return Ok(None),
+    };
+    *cursor += frame.consumed;
+    let bytes = frame.payload;
+    let action = match frame.opcode {
+        Opcode::Text => {
+            let text = std::str::from_utf8(bytes).unwrap();
+            Final::Reply(message(handler, Message::Text(text)))
+        }
+        Opcode::Binary => Final::Reply(message(handler, Message::Binary(bytes))),
+        Opcode::Ping => Final::Ping,
+        Opcode::Pong => Final::Pong,
+        Opcode::Close => Final::Close,
+    };
+    Ok(Some((bytes, action)))
+}

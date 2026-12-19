@@ -1,1 +1,13 @@
-pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+from Rattle.core.specs.Lemmas.Auto use auto
+from native.List use drop-append, drop-drop, lengths, take-append-drop, drop_of_length-le
+from RattleGenerated.Prelude use List, ℕ, drop, take, length, ◌++◌, ◌+◌, ◌≤◌, ◌≡◌
+
+-- The decoder updates a suffix borrowed at the current batch cursor.
+pub tail : (xs ys : List ℕ) (i n : ℕ) → i ≤ length xs →
+  drop n ys ≡ drop n (drop i xs) →
+  drop (i + n) (take i xs ++ ys) ≡ drop (i + n) xs
+tail xs ys i n next same =
+  grind (lengths, drop-drop n i xs, drop-append (i + n) (take i xs) ys,
+    drop_of_length-le (take i xs) {i = i + n})
+
+pub ruleset default_tactic = (auto, lengths, take-append-drop, tail)
