@@ -41,9 +41,10 @@ pub fn parse(bytes: &[u8]) -> Result<Option<Request<'_>>, ()> {
 }
 
 fn request(bytes: &[u8]) -> Option<Request<'_>> {
-    let header = std::str::from_utf8(bytes).ok()?.strip_suffix("\r\n\r\n")?;
-    let mut lines = header.split("\r\n");
-    let path = lines.next()?;
+    // Split on LF, then require the corresponding CR on every line.
+    let header = std::str::from_utf8(bytes).ok()?.strip_suffix("\r\n")?;
+    let mut lines = header.split_terminator('\n');
+    let path = lines.next()?.strip_suffix('\r')?;
     let target = path.strip_prefix("GET ")?.strip_suffix(" HTTP/1.1")?;
     if !target.starts_with('/') || target.as_bytes().iter().any(|b| *b <= 32 || *b == 127) {
         return None;
@@ -55,14 +56,17 @@ fn request(bytes: &[u8]) -> Option<Request<'_>> {
     let mut host = false;
     let mut key = None;
     for line in lines {
-        let (name, raw) = line.split_once(':')?;
-        if name.is_empty() || !name.as_bytes().iter().all(|b| field_byte(*b))
-            || raw.as_bytes().iter().any(|b| (*b < 32 && *b != 9) || *b == 127)
-        {
+        let (name, raw) = line.strip_suffix('\r')?.split_once(':')?;
+        if raw.as_bytes().iter().any(|b| (*b < 32 && *b != 9) || *b == 127) {
             return None;
         }
         let value = raw.trim_ascii();
-        if name.eq_ignore_ascii_case("Upgrade") {
+        if name.eq_ignore_ascii_case("Host") {
+            if host || value.is_empty() {
+                return None;
+            }
+            host = true;
+        } else if name.eq_ignore_ascii_case("Upgrade") {
             upgrade = upgrade || has_token(value, "websocket");
         } else if name.eq_ignore_ascii_case("Connection") {
             connection = connection || has_token(value, "upgrade");
@@ -77,13 +81,10 @@ fn request(bytes: &[u8]) -> Option<Request<'_>> {
                 return None;
             }
             key = Some(value);
-        } else if name.eq_ignore_ascii_case("Host") {
-            if host || value.is_empty() {
-                return None;
-            }
-            host = true;
         } else if name.eq_ignore_ascii_case("Transfer-Encoding")
             || name.eq_ignore_ascii_case("Content-Length")
+            || name.is_empty()
+            || !name.as_bytes().iter().all(|b| field_byte(*b))
         {
             return None;
         }
