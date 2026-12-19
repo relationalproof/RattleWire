@@ -129,12 +129,19 @@ pub struct Chunk<'a> {
 
 impl Stream {
     #[total]
-    pub fn new() -> Self {
+    pub fn new() -> Self
+        ensures idle {
+            (result.total ≡ 0) × (result.remaining ≡ 0) × (result.first ≡ true) ×
+            (result.ready ≡ false) × (result.parts.used ≡ 0) × (result.parts.end ≡ 0) ×
+            (result.parts.kind ≡ 0) × (result.parts.last ≡ false)
+        }
+    {
         Self { parts: Assembly::new(), total: 0, remaining: 0, first: true, ready: false }
     }
 
     #[total]
     pub fn reset(&mut self)
+        ensures boundary { (self.new.parts.end ≡ 0) × (self.new.parts.last ≡ false) }
         ensures clear {
             (self.new.total ≡ 0) × (self.new.remaining ≡ 0) × (self.new.first ≡ true) ×
             (self.new.ready ≡ false) × (self.new.parts.used ≡ 0) × (self.new.parts.kind ≡ 0)
@@ -148,7 +155,16 @@ impl Stream {
     }
 
     #[total]
-    pub fn in_frame(&self) -> bool {
+    pub fn in_frame(&self) -> bool
+        ensures active {
+            result ≡ true →
+            0 < specs.unread self.now.total self.now.remaining self.now.parts.end self.now.parts.used
+        }
+        ensures boundary {
+            result ≡ false →
+            specs.unread self.now.total self.now.remaining self.now.parts.end self.now.parts.used ≡ 0
+        }
+    {
         if self.total == 0 { self.parts.in_frame() } else { self.remaining != 0 }
     }
 
@@ -157,6 +173,29 @@ impl Stream {
     #[total]
     pub fn consume(&mut self, buf: &[u8], limit: u64) -> Result<usize, u16>
         ensures fits { (n : ℕ) → result ≡ Ok n → n ≤ length buf.now }
+        ensures cursors {
+            (n : ℕ) → result ≡ Ok n →
+            specs.cursors self.old.total self.old.remaining self.old.ready
+                self.old.parts.kind self.old.parts.end self.old.parts.used →
+            specs.cursors self.new.total self.new.remaining self.new.ready
+                self.new.parts.kind self.new.parts.end self.new.parts.used
+        }
+        ensures read {
+            (n : ℕ) → result ≡ Ok n → 0 < n →
+            specs.cursors self.old.total self.old.remaining self.old.ready
+                self.old.parts.kind self.old.parts.end self.old.parts.used →
+            specs.Read
+                (specs.pending self.old.ready self.old.parts.checked self.old.parts.used self.old.parts.bytes)
+                (take self.new.parts.used self.new.parts.bytes)
+                buf.now self.old.parts.key self.new.parts.key
+                (specs.unread self.old.total self.old.remaining self.old.parts.end self.old.parts.used)
+                (specs.unread self.new.total self.new.remaining self.new.parts.end self.new.parts.used) n
+        }
+        ensures final_window {
+            (n : ℕ) → result ≡ Ok n → 0 < n → self.new.total ≢ 0 →
+            self.new.parts.last ≡ true → self.new.remaining ≡ 0 →
+            (self.new.ready ≡ true) × (self.new.parts.checked ≡ self.new.parts.used)
+        }
         ensures wait { result ≡ Ok 0 → self.new ≡ self.old }
         ensures bound {
             (n : ℕ) → result ≡ Ok n → (self.new.total ≤ limit) × (self.new.parts.used ≤ 4096)

@@ -1,3 +1,5 @@
+from native.Bool use eqb
+from std.Bool use false
 from std.Bool use Bool, cond
 from native.List use get_or
 from RattleGenerated.Prelude use bit_xor, ◌%◌, ◌+◌
@@ -50,3 +52,12 @@ Read prior window input old_key next remaining left consumed =
    ((remaining ≡ 0) × ((head ≡ 6) ⊎ (head ≡ 8) ⊎ (head ≡ 14)) ×
      (key ≡ take 4 (drop (head - 4) input)))) ×
   Payload prior window (drop head input) key next (consumed - head)
+
+abbrev pub unread : ℕ → ℕ → ℕ → ℕ → ℕ
+unread total remaining end used = cond (eqb total 0) (end - used) remaining
+
+-- Before promotion only Assembly owns the cursor. A fresh stream cannot
+-- have a partial frame with an unknown kind.
+abbrev pub cursors : ℕ → ℕ → Bool → ℕ → ℕ → ℕ → Type 0
+cursors total remaining ready kind end used =
+  total ≡ 0 → (remaining ≡ 0) × (ready ≡ false) × (kind ≡ 0 → end ≡ used)

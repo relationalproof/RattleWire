@@ -253,6 +253,7 @@ impl Assembly {
                 buf.now self.old.key self.new.key (self.old.end - self.old.used) (self.new.end - self.new.used) n
         }
         ensures promote { result ≡ Err 1009 → self.new ≡ self.old }
+        ensures boundary { result ≡ Err 1009 → self.old.used ≡ self.old.end }
         ensures bound {
             (n : ℕ) → result ≡ Ok n →
             (self.old.used ≤ self.new.used) × (self.new.used ≤ self.new.end) ×
