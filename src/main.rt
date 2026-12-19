@@ -27,8 +27,9 @@ struct Buffers {
 impl Buffers {
     // Level triggering allows one input batch per turn. Pause reads while
     // a slow peer has outstanding output, without dropping partial writes.
-    fn ready(&mut self, socket: &mut TcpStream, ep: u32, fd: u32) -> bool {
+    fn ready(&mut self, socket: &mut TcpStream, ep: u32, fd: u32, scratch: &mut [u8]) -> bool {
         let writing = self.inline_end != 0 || !self.output.is_empty();
+        let mut length = 0;
         if !writing {
             match socket.read(&mut self.input[self.filled..]) {
                 Ok(0) => return false,
@@ -38,11 +39,13 @@ impl Buffers {
                         || e.kind() == io::ErrorKind::Interrupted;
                 }
             }
+            let mut out = protocol::Output::new(scratch);
             let (used, inline) = protocol::consume(
                 &mut self.mode,
                 &mut self.input[..self.filled],
-                &mut self.output,
+                &mut out,
             );
+            length = out.length();
             if let Some(start) = inline {
                 self.sent = start;
                 self.inline_end = used;
@@ -55,8 +58,10 @@ impl Buffers {
         // Reads are disabled until even a partial in-place reply drains.
         let bytes = if self.inline_end != 0 {
             &self.input[..self.inline_end]
-        } else {
+        } else if writing {
             self.output.as_slice()
+        } else {
+            &scratch[..length]
         };
         while self.sent < bytes.len() {
             match socket.write(&bytes[self.sent..]) {
@@ -66,8 +71,16 @@ impl Buffers {
                     if e.kind() == io::ErrorKind::Interrupted {
                         continue;
                     }
-                    return e.kind() == io::ErrorKind::WouldBlock
-                        && (writing || poller::watch(ep, fd, false, true));
+                    if e.kind() != io::ErrorKind::WouldBlock {
+                        return false;
+                    }
+                    // The next client reuses scratch. Only a blocked write
+                    // needs a private copy of its remaining queued bytes.
+                    if !writing && self.inline_end == 0 {
+                        self.output.extend_from_slice(&scratch[self.sent..length]);
+                        self.sent = 0;
+                    }
+                    return writing || poller::watch(ep, fd, false, true);
                 }
             }
         }
@@ -162,6 +175,9 @@ fn serve(ep: u32, pending: Option<Pending>, mut acceptor: Option<Acceptor>) -> i
     for _ in 0..LIMIT {
         slots.push(None);
     }
+    // Same capacity as the C host. Binary frames shrink, and even the
+    // shortest health request expands by less than two times.
+    let mut scratch = [0u8; 16384];
     let mut events = [0u8; 768];
     loop {
         let count = poller::wait(ep, &mut events);
@@ -192,7 +208,7 @@ fn serve(ep: u32, pending: Option<Pending>, mut acceptor: Option<Acceptor>) -> i
                 client.buffers = Some(acquire(&mut pool));
             }
             let state = client.buffers.as_mut().unwrap();
-            if !state.ready(&mut client.socket, ep, fd) {
+            if !state.ready(&mut client.socket, ep, fd, &mut scratch) {
                 // Avoid retaining large queues or an unbounded high-water mark.
                 if pool.len() < 32 && state.output.capacity() <= 16384 {
                     pool.push(client.buffers.take().unwrap());

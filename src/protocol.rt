@@ -7,6 +7,35 @@ pub enum Mode {
     Closing,
 }
 
+// Each call writes into storage owned by the caller. On overflow, discard
+// the entire response and close instead of sending a partial frame.
+pub struct Output<'a> {
+    bytes: &'a mut [u8],
+    len: usize,
+    overflow: bool,
+}
+
+impl<'a> Output<'a> {
+    pub fn new(bytes: &'a mut [u8]) -> Self {
+        Self { bytes, len: 0, overflow: false }
+    }
+
+    pub fn length(&self) -> usize {
+        if self.overflow { 0 } else { self.len }
+    }
+
+    #[inline]
+    fn extend_from_slice(&mut self, data: &[u8]) {
+        if data.len() > self.bytes.len() - self.len {
+            self.overflow = true;
+            return;
+        }
+        let end = self.len + data.len();
+        self.bytes[self.len..end].copy_from_slice(data);
+        self.len = end;
+    }
+}
+
 fn has_token(value: &str, token: &str) -> bool {
     for part in value.split(',') {
         if part.trim().eq_ignore_ascii_case(token) {
@@ -16,7 +45,7 @@ fn has_token(value: &str, token: &str) -> bool {
     false
 }
 
-fn request(bytes: &[u8], out: &mut Vec<u8>) -> Option<Mode> {
+fn request(bytes: &[u8], out: &mut Output<'_>) -> Option<Mode> {
     let mut lines = std::str::from_utf8(bytes).ok()?.lines();
     let path = lines.next()?;
     let mut upgrade = false;
@@ -69,14 +98,14 @@ fn request(bytes: &[u8], out: &mut Vec<u8>) -> Option<Mode> {
     None
 }
 
-fn bad_request(mode: &mut Mode, out: &mut Vec<u8>) {
+fn bad_request(mode: &mut Mode, out: &mut Output<'_>) {
     out.extend_from_slice(
         b"HTTP/1.1 400 Bad Request\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
     );
     *mode = Mode::Closing;
 }
 
-fn http(mode: &mut Mode, buf: &[u8], out: &mut Vec<u8>) -> usize {
+fn http(mode: &mut Mode, buf: &[u8], out: &mut Output<'_>) -> usize {
     for end in 4..=buf.len() {
         if &buf[end - 4..end] == b"\r\n\r\n" {
             match request(&buf[..end], out) {
@@ -92,14 +121,14 @@ fn http(mode: &mut Mode, buf: &[u8], out: &mut Vec<u8>) -> usize {
     0
 }
 
-fn close(mode: &mut Mode, out: &mut Vec<u8>, code: u16) -> usize {
+fn close(mode: &mut Mode, out: &mut Output<'_>, code: u16) -> usize {
     out.extend_from_slice(&[136, 2]);
     out.extend_from_slice(&code.to_be_bytes());
     *mode = Mode::Closing;
     0
 }
 
-fn frame(mode: &mut Mode, buf: &mut [u8], out: &mut Vec<u8>, inline: &mut bool) -> usize {
+fn frame(mode: &mut Mode, buf: &mut [u8], out: &mut Output<'_>, inline: &mut bool) -> usize {
     if buf.len() < 2 {
         return 0;
     }
@@ -139,7 +168,7 @@ fn frame(mode: &mut Mode, buf: &mut [u8], out: &mut Vec<u8>, inline: &mut bool) 
     crate::mask::apply(&mut buf[start..end], key);
     // For a final binary frame with no earlier replies, reuse the four
     // bytes freed by the mask. The new header always starts at offset 4.
-    if op == 130 && buf.len() == end && out.is_empty() {
+    if op == 130 && buf.len() == end && out.len == 0 {
         buf[4] = op;
         buf[5] = tag;
         if tag == 126 {
@@ -169,8 +198,7 @@ fn frame(mode: &mut Mode, buf: &mut [u8], out: &mut Vec<u8>, inline: &mut bool) 
         }
         *mode = Mode::Closing;
     }
-    out.push(if op == 137 { 138 } else { op });
-    out.push(tag);
+    out.extend_from_slice(&[if op == 137 { 138 } else { op }, tag]);
     if tag == 126 {
         out.extend_from_slice(&buf[2..4]);
     }
@@ -180,7 +208,7 @@ fn frame(mode: &mut Mode, buf: &mut [u8], out: &mut Vec<u8>, inline: &mut bool) 
 
 // Process coalesced requests. Leave an incomplete suffix for the next read.
 // Return the number consumed and, for an in-place reply, its start offset.
-pub fn consume(mode: &mut Mode, buf: &mut [u8], out: &mut Vec<u8>) -> (usize, Option<usize>) {
+pub fn consume(mode: &mut Mode, buf: &mut [u8], out: &mut Output<'_>) -> (usize, Option<usize>) {
     let mut inline = false;
     let mut used = 0;
     while used < buf.len() {
@@ -189,6 +217,10 @@ pub fn consume(mode: &mut Mode, buf: &mut [u8], out: &mut Vec<u8>) -> (usize, Op
             Mode::Open => frame(mode, &mut buf[used..], out, &mut inline),
             Mode::Closing => break,
         };
+        if out.overflow {
+            *mode = Mode::Closing;
+            break;
+        }
         if inline {
             return (buf.len(), Some(used + 4));
         }

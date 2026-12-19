@@ -28,7 +28,7 @@ pub extern "C" fn ws_consume(state: usize, input: &mut [u8], output: &mut [u8]) 
         1 => Mode::Open,
         _ => Mode::Closing,
     };
-    let mut queue = Vec::new();
+    let mut queue = protocol::Output::new(output);
     let (used, inline) = protocol::consume(&mut mode, input, &mut queue);
     let next = match mode {
         Mode::Http => 0,
@@ -43,20 +43,10 @@ pub extern "C" fn ws_consume(state: usize, input: &mut [u8], output: &mut [u8]) 
             mode: next,
         };
     }
-    let len = queue.len();
-    if len > output.len() {
-        return Reply {
-            used,
-            offset: 0,
-            length: 0,
-            mode: 2,
-        };
-    }
-    output[..len].copy_from_slice(&queue);
     Reply {
         used,
         offset: 0,
-        length: len,
+        length: queue.length(),
         mode: next,
     }
 }
