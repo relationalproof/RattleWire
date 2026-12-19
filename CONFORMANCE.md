@@ -61,6 +61,20 @@ every prefix of a Unicode request and parse the following request from
 the same buffer. [Handler tests](check_handlers.py) distinguish unknown
 routes from malformed requests at the header size limit.
 
+To compare two builds of the native reference server, run the
+[differential test](check_http_diff.py) with their executable paths.
+
+```sh
+python3 -B check_http_diff.py build/before/ws_echo bazel-bin/ws_echo --seed 9112 --cases 5000
+```
+
+It changes request lines, shuffles and duplicates fields, and edits
+individual bytes before appending CRLF CRLF. Each input uses a fresh
+connection. The first replies from `bec356d` and `b98258a` matched byte
+for byte across 412 health responses, 632 upgrades and 3,956 rejections.
+This checks compatibility with the previous build. Both builds could
+still share a bug.
+
 ## HTTP field parsing
 
 The [field parser](wire-core/src/fields.rt) works on the bytes between
