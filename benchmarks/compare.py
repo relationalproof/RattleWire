@@ -73,7 +73,8 @@ def measure(path, load, case, args, fragmented=False, extra_args=()):
         if workers == 1:
             add_cpu(row, start, schedstat(proc.pid))
         if plan:
-            row["sibling_busy"] = isolation.sibling_busy(initial, isolation.snapshot(plan))
+            activity = isolation.sibling_activity(initial, isolation.snapshot(plan))
+            row.update(sibling_activity=activity, sibling_busy=max(activity.values(), default=0))
             if (os.sched_getaffinity(proc.pid) != {args.first_cpu} or
                     isolation.placement(args.first_cpu, args.clients, args.isolation) != plan):
                 raise ValueError("CPU placement changed during comparison")
@@ -127,6 +128,8 @@ def validate_capacities(data):
 
 def summarize(data):
     validate_capacities(data)
+    if "isolation" in data:
+        isolation.validate_activity(data["rows"], data["isolation"]["siblings"])
     if data.get("fragment_both") and data.get("fragment_after"):
         raise ValueError("ambiguous fragmentation mode")
     if data.get("cache") and not data["perf"]:

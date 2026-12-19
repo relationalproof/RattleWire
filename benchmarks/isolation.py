@@ -61,16 +61,33 @@ def snapshot(plan):
     return ticks
 
 
-def sibling_busy(start, end):
+def sibling_activity(start, end):
     if start.keys() != end.keys():
         raise ValueError("SMT topology changed")
-    peak = 0
+    activity = {}
     for cpu, (busy, idle) in end.items():
         active, rest = busy - start[cpu][0], idle - start[cpu][1]
         if min(active, rest) < 0 or active + rest == 0:
             raise ValueError("invalid sibling time delta")
-        peak = max(peak, active / (active + rest))
-    return peak
+        activity[str(cpu)] = active / (active + rest)
+    return activity
+
+
+def sibling_busy(start, end):
+    return max(sibling_activity(start, end).values(), default=0)
+
+
+def validate_activity(rows, siblings):
+    # Older archives recorded only the maximum across all siblings.
+    if not any("sibling_activity" in row for row in rows):
+        return
+    expected = {str(cpu) for cpu in siblings}
+    for row in rows:
+        activity = row.get("sibling_activity")
+        if (not isinstance(activity, dict) or set(activity) != expected
+                or any(type(v) not in (float, int) or not 0 <= v <= 1 for v in activity.values())
+                or max(activity.values(), default=0) != row["sibling_busy"]):
+            raise ValueError("inconsistent per-CPU sibling activity")
 
 
 class PairedStats(NamedTuple):
@@ -157,8 +174,8 @@ def background(plan, samples):
     for _ in range(samples):
         time.sleep(2)
         end = snapshot(target)
-        for cpu in cpuset:
-            history[cpu].append(sibling_busy({cpu: start[cpu]}, {cpu: end[cpu]}))
+        for cpu, busy in sibling_activity(start, end).items():
+            history[int(cpu)].append(busy)
         start = end
     return {cpu: dict(mean=sum(values) / samples, peak=max(values),
                       above_limit=sum(value > .05 for value in values))

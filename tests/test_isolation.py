@@ -223,3 +223,20 @@ class BackgroundTests(unittest.TestCase):
                 else:
                     isolation.main()
                 self.assertEqual(json.loads(out.getvalue())["placement"], plan)
+
+
+class SiblingActivityTests(unittest.TestCase):
+    def test_per_cpu_deltas_survive_json_and_preserve_the_gate_peak(self):
+        a, b = {9: (8, 3), 10: (5, 10)}, {9: (9, 22), 10: (8, 27)}
+        activity = isolation.sibling_activity(a, b)
+        self.assertEqual(activity, {"9": .05, "10": .15})
+        row = dict(sibling_busy=isolation.sibling_busy(a, b), sibling_activity=activity)
+        self.assertEqual(row["sibling_busy"], .15)
+        isolation.validate_activity(json.loads(json.dumps([row])), [9, 10])
+        isolation.validate_activity([dict(sibling_busy=0, sibling_activity={})], [])
+        for bad in (dict(sibling_busy=.15), dict(row, sibling_busy=0),
+                    dict(row, sibling_activity={"10": .15}),
+                    dict(row, sibling_activity={"9": -.01, "10": .15}),
+                    dict(row, sibling_activity={"9": float("nan"), "10": .15})):
+            with self.assertRaisesRegex(ValueError, "per-CPU"):
+                isolation.validate_activity([row, bad], [9, 10])
