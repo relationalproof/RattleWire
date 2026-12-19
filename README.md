@@ -2,20 +2,19 @@
 
 [![Transport and benchmark tests](https://github.com/relationalproof/RattleWire/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/relationalproof/RattleWire/actions/workflows/ci.yml)
 
-**An HTTP/1.1 and WebSocket echo server written in [Rattle](https://github.com/anthropics/rattle).**
-RattleWire runs on x86-64 Linux and compares a pure Rattle epoll server
-with an experimental io_uring host. Both use the [same protocol parser](wire-core/src/websocket.rt).
-The load generator checks every reply.
+**RattleWire is a high-performance HTTP and WebSocket library for Rattle, built with formal verification in mind.**
 
-[Quick start](#quick-start) · [Tests](#tests) · [Buffer and scaling results](BUFFERS.md) · [Backend results](RESULTS.md) · [Proof scope](#proof-scope)
+Use [wire-core](wire-core/README.md) to parse requests and decode frames
+in caller-owned buffers. The library leaves routing, connection handling
+and I/O to your application. The bundled echo server demonstrates the
+same codecs on pure Rattle epoll and an experimental io_uring host.
 
-| Endpoint | Behavior |
-| --- | --- |
-| `GET /health` | Returns `200 OK` with the body `ok`. Supports keep-alive. |
-| `GET /ws` | Upgrades to WebSocket. Echoes complete, masked text and binary frames up to 4,096 bytes and handles Ping, Pong and Close. |
+**v0.1 scope** · Bodyless HTTP/1.1 GET, WebSocket upgrades and complete
+client frames. The [frame-size contract](wire-core/src/limits.rt) is
+checked. Protocol verification is partial. The [roadmap](ROADMAP.md)
+tracks the planned Handler API, backend abstraction and conformance work.
 
-This is a **loopback-only research prototype**. It binds to `127.0.0.1`
-and lacks TLS, authentication, fragmented messages and connection timeouts.
+[Quick start](#quick-start) · [Embedded example](examples/embedded/README.md) · [Tests](#tests) · [Benchmarks](#benchmark-findings) · [Proof scope](#proof-scope)
 
 ## Quick start
 
@@ -31,8 +30,30 @@ when available, or you can set `BAZEL` to a Bazel executable.
 
 ```sh
 export RATTLE_ROOT=/absolute/path/to/rattle/rattle
-./bazelw build //:ws_echo
-bazel-bin/ws_echo
+./bazelw build //wire-core:wire_core //examples/embedded:embedded
+bazel-bin/examples/embedded/embedded
+```
+
+The [example](examples/embedded/src/main.rt) handles a custom route and
+answers a WebSocket message without starting a listener. To embed it in
+another Bazel module, add `@rattlewire//wire-core:wire_core` to your
+Rattle target's dependencies and follow the
+[standalone build instructions](examples/embedded/README.md).
+
+## Run the reference server
+
+| Endpoint | Behavior |
+| --- | --- |
+| `GET /health` | Returns `200 OK` with the body `ok`. Supports keep-alive. |
+| `GET /ws` | Upgrades to WebSocket. Echoes complete, masked text and binary frames up to 4,096 bytes and handles Ping, Pong and Close. |
+
+The **reference server** binds to `127.0.0.1`
+and lacks TLS, authentication, fragmented messages and connection timeouts.
+
+```sh
+./bazelw build //:rattlewire
+bazel-bin/rattlewire --help
+bazel-bin/rattlewire
 ```
 
 The server prints its port and keeps running. In a second terminal, set
@@ -77,7 +98,7 @@ one operation in flight per descriptor so buffers stay live through
 
 ## Proof scope
 
-The O3 `ws_echo` build checks Rattle proofs with fallback disabled. The
+The O3 `rattlewire` and `ws_echo` builds check Rattle proofs with fallback disabled. The
 [frame length contract](wire-core/src/limits.rt) specifies the header and mask
 overhead, rejects out-of-range or non-minimal lengths, and bounds the
 input frame size at 4,104 bytes. Protocol conformance, progress under
@@ -108,7 +129,7 @@ Only the full suite builds the Rattle targets, checks the proofs and
 exercises the actual epoll and io_uring servers. It includes the fast
 checks above.
 
-Run `python3 -B check_workers.py bazel-bin/ws_echo` after the quick start
+Run `python3 -B check_workers.py bazel-bin/rattlewire` after building the reference server
 to test just the pure Rattle server. For the full suite, install the
 experimental backend dependencies above, Go 1.22+, Python 3.10+ and GCC
 with gcov. The tests also use Linux procfs.
@@ -119,6 +140,7 @@ with gcov. The tests also use Linux procfs.
 
 | Test | What it checks |
 | --- | --- |
+| [Core API checks](tests/codecs/src/main.rt) | Exercises partial input, custom targets, upgrades, decoding, encoding and output capacity without a socket. |
 | [Transport unit tests](tests/stream_test.c) | Partial writes, in-place replies, leftover input and invalid parser results. Requires 100% line and branch coverage of **`stream.c` only**. |
 | [Parser boundary tests](tests/wire_test.c) | Calls the exported Rattle parser with exact and undersized buffers at every binary payload length. Checks sentinels, an incomplete suffix and in-place replies. |
 | [Proof regression](check_proof.py) | Changing the extended frame overhead from eight bytes to seven in an isolated copy must fail the proof. |
@@ -131,7 +153,7 @@ backend fails the full suite.
 
 ## Benchmark findings
 
-The [reply buffer comparison](BUFFERS.md) measures user-mode CPU costs,
+The reports below measure earlier builds. The [reply buffer comparison](BUFFERS.md) measures user-mode CPU costs,
 memory use and throughput with 1, 4 and 8 workers. With 512 WebSockets
 still open after batched traffic, the pure Rattle server used **5,752 KiB**
 of resident memory, down from **10,972 KiB** in the previous build.
@@ -163,7 +185,7 @@ The report compares each backend's median rate with pure Rattle epoll
 and counts how often it was faster in the same round. It rejects missing
 or duplicate trials, inconsistent rates and out-of-order percentiles.
 
-To drive the running server from the quick start, build the Go client.
+To drive the running reference server, build the Go client.
 Use `-size 0` for HTTP or a positive payload size for WebSocket.
 
 ```sh
