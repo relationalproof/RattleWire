@@ -1,0 +1,30 @@
+{
+  "before": {
+    "cpuset.cpus.isolated": "",
+    "cpuset.cpus.effective": "0-15",
+    "system.slice/cpuset.cpus.effective": "0-15",
+    "user.slice/cpuset.cpus.effective": "0-15",
+    "cgroup.subtree_control": "cpuset cpu io memory hugetlb pids rdma misc dmem"
+  },
+  "start": {
+    "cpuset.cpus.isolated": "1-2,9-10",
+    "cpuset.cpus.effective": "0,3-8,11-15",
+    "system.slice/cpuset.cpus.effective": "0,3-8,11-15",
+    "user.slice/cpuset.cpus.effective": "0,3-8,11-15",
+    "cgroup.subtree_control": "cpuset cpu io memory hugetlb pids rdma misc dmem"
+  },
+  "end": {
+    "cpuset.cpus.isolated": "1-2,9-10",
+    "cpuset.cpus.effective": "0,3-8,11-15",
+    "system.slice/cpuset.cpus.effective": "0,3-8,11-15",
+    "user.slice/cpuset.cpus.effective": "0,3-8,11-15",
+    "cgroup.subtree_control": "cpuset cpu io memory hugetlb pids rdma misc dmem"
+  },
+  "restored": {
+    "cpuset.cpus.isolated": "",
+    "cpuset.cpus.effective": "0-15",
+    "system.slice/cpuset.cpus.effective": "0-15",
+    "user.slice/cpuset.cpus.effective": "0-15",
+    "cgroup.subtree_control": "cpuset cpu io memory hugetlb pids rdma misc dmem"
+  }
+}

@@ -1,4 +1,4 @@
-"""Exercise the capacity decision using synthetic rows, never CI timing."""
+"""Exercise the capacity decision using synthetic and archived rows, never CI timing."""
 import json
 import unittest
 from contextlib import redirect_stdout
@@ -8,6 +8,7 @@ from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 from benchmarks.confirm_capacity import PHASES, confirm
+from benchmarks.isolation import paired_stats
 
 
 class ConfirmationTests(unittest.TestCase):
@@ -148,3 +149,34 @@ class ConfirmationTests(unittest.TestCase):
         with redirect_stdout(StringIO()), self.assertRaises(SystemExit) as status:
             confirm(self.path)
         self.assertEqual(status.exception.code, 3)
+
+
+class IsolatedPilotTests(unittest.TestCase):
+    def test_replay_stops_at_single_control_only_on_scatter(self):
+        root = Path("results/options-2core-isolated")
+        self.assertEqual({p.name for p in root.glob("*.json")},
+                         {"hashes.json", "partition.json", "single-control.json"})
+        data = json.loads((root / "single-control.json").read_text())
+        pilot = json.loads(Path("results/options-2core-aa.json").read_text())
+        for key in ("sha256", "kernel", "first_cpu", "clients", "receive_capacities"):
+            self.assertEqual(data[key], pilot[key])
+        self.assertEqual(data["isolation"], dict(pilot["isolation"], mode="require", unisolated=[]))
+        with redirect_stdout(StringIO()), self.assertRaises(SystemExit) as result:
+            confirm(root)
+        self.assertEqual(result.exception.code, 3)
+
+        stats = paired_stats(data["rows"], data["rounds"])
+        self.assertAlmostEqual(stats.scatter, .0333, places=4)
+        self.assertFalse(stats.stable_control())
+        self.assertTrue(stats._replace(scatter=.03).stable_control())
+        self.assertTrue(all(set(row["sibling_activity"]) == {"9", "10"} for row in data["rows"]))
+
+    def test_partition_returned_to_the_initial_cpu_sets(self):
+        states = json.loads(Path("results/options-2core-isolated/partition.json").read_text())
+        self.assertEqual(states["before"], states["restored"])
+        self.assertEqual(states["start"], states["end"])
+        self.assertEqual(states["before"]["cpuset.cpus.isolated"], "")
+        self.assertEqual(states["start"]["cpuset.cpus.isolated"], "1-2,9-10")
+        for scope in ("", "system.slice/", "user.slice/"):
+            self.assertEqual(states["before"][scope + "cpuset.cpus.effective"], "0-15")
+            self.assertEqual(states["start"][scope + "cpuset.cpus.effective"], "0,3-8,11-15")
