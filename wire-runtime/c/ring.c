@@ -20,6 +20,9 @@ static void fail(const char *operation) {
 }
 
 static void discard(int fd) {
+    // Send FIN after the last queued reply, even with unread peer data.
+    if (clients[fd]->mode == CLOSING && !clients[fd]->pending)
+        shutdown(fd, SHUT_WR);
     ws_disconnect(fd);
     close(fd);
     free(clients[fd]);

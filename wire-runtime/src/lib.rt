@@ -124,7 +124,12 @@ impl Buffers {
             match after {
                 Step::Request | Step::Frame => continue,
                 Step::Read => return !writable || poller::watch(ep, fd, false, false),
-                Step::Disconnect | Step::Write => return false,
+                Step::Disconnect => {
+                    // Half-close only after all queued replies were accepted.
+                    std::os::linux::shutdown(fd, 1); // SHUT_WR
+                    return false;
+                }
+                Step::Write => return false,
             }
         }
     }

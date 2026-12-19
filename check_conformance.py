@@ -94,13 +94,16 @@ def websocket_cases(addr):
 
     # Preserve earlier replies when the next frame has RSV1 set.
     # No control frame or application data after the error may be dispatched.
-    with connect(addr) as s:
-        upgrade(s)
-        text = b"Hello, world!"
-        s.sendall(frame(129, text) + frame(193, text) + frame(137, b"ignored"))
-        expect(s, 129, text)
-        expect(s, 136, (1002).to_bytes(2, "big"))
-        assert s.recv(1) == b""
+    # The larger trailer leaves unread bytes beyond the 8 KiB receive
+    # buffer. Require the same orderly end to the reply stream.
+    for trailer in (frame(137, b"ignored"), frame(130, b"x" * 16000)):
+        with connect(addr) as s:
+            upgrade(s)
+            text = b"Hello, world!"
+            s.sendall(frame(129, text) + frame(193, text) + trailer)
+            expect(s, 129, text)
+            expect(s, 136, (1002).to_bytes(2, "big"))
+            assert s.recv(1) == b""
 
     # RFC 6455 section 5.7 and a mixed run across all SIMD tail widths.
     with connect(addr) as s:
