@@ -22,6 +22,8 @@ pub struct Frame<'a> {
 
 #[total]
 pub fn validate(op: u8, data: &[u8]) -> Result<(), u16>
+    ensures valid { result ≡ Ok tt ↔ specs.ValidContent op data.now }
+    ensures error { (c : ℕ) → result ≡ Err c ↔ specs.ContentError op data.now c }
     ensures text { op ≡ 129 → result ≡ Ok tt → IsUtf8 data.now }
     ensures bad_text { op ≡ 129 → ¬ (IsUtf8 data.now) → result ≡ Err 1007 }
     ensures close { op ≡ 136 → result ≡ Ok tt → specs.close_payload data.now }

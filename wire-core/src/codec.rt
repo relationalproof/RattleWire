@@ -9,6 +9,12 @@ ghost { from native.List use get_or, get_elem? as at_byte };
 #[total]
 #[inline(always)]
 pub fn decode_payload(buf: &mut [u8]) -> Result<Option<Header>, u16>
+    ensures sized {
+        (h : _) → result ≡ Ok (Some h) → specs.Sized buf.old h.start h.end
+    }
+    ensures whole { ((h : _) × (result ≡ Ok (Some h))) ↔ specs.Whole buf.old }
+    ensures wait { result ≡ Ok None ↔ specs.Waiting buf.old }
+    ensures error { (c : ℕ) → result ≡ Err c ↔ specs.HeaderError buf.old c }
     ensures partial { result ≡ Ok None → buf.new ≡ buf.old }
     ensures rejected { (c : ℕ) → result ≡ Err c → buf.new ≡ buf.old }
     ensures range {

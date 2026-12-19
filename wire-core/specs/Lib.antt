@@ -76,6 +76,24 @@ close_payload bytes =
     (1000 ≤ code) × (code ≢ 1004) × (code ≢ 1005) × (code ≢ 1006) ×
     ((code ≤ 1014) ⊎ (3000 ≤ code)) × (code < 5000) × IsUtf8 (drop 2 bytes))
 
+-- A status error takes precedence over a malformed UTF-8 reason.
+abbrev pub CloseStatus : List ℕ → Type 0
+CloseStatus payload =
+  let code = word16 payload 0 in
+  (2 ≤ length payload) × (1000 ≤ code) × (code ≢ 1004) × (code ≢ 1005) × (code ≢ 1006) ×
+  ((code ≤ 1014) ⊎ (3000 ≤ code)) × (code < 5000)
+
+abbrev pub ValidContent : ℕ → List ℕ → Type 0
+ValidContent op payload =
+  (op ≡ 129 → IsUtf8 payload) × (op ≡ 136 → close_payload payload)
+
+abbrev pub ContentError : ℕ → List ℕ → ℕ → Type 0
+ContentError op payload code =
+  ((code ≡ 1002) × (op ≡ 136) × (0 < length payload) × (¬ CloseStatus payload)) ⊎
+  ((code ≡ 1007) ×
+   (((op ≡ 129) × (¬ IsUtf8 payload)) ⊎
+    ((op ≡ 136) × CloseStatus payload × (¬ IsUtf8 (drop 2 payload)))))
+
 -- The checked prefix leaves the window only after a chunk becomes ready.
 abbrev pub pending : Bool → ℕ → ℕ → List ℕ → List ℕ
 pending ready checked used bytes = drop (cond ready checked 0) (take used bytes)
