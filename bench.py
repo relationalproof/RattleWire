@@ -18,6 +18,14 @@ MODES = {
 CASES = [(64, 1), (64, 32), (4096, 32), (0, 32)]
 
 
+def valid_sample(row, batch):
+    return (batch > 0 and row["batch"] == batch and row["count"] > 0
+            and row["count"] == batch * row["batches"]
+            and 0 < row["elapsed"] < math.inf
+            and math.isclose(row["rps"], row["count"] / row["elapsed"])
+            and 0 < row["p50_us"] <= row["p95_us"] <= row["p99_us"] < math.inf)
+
+
 def summarize(data):
     """Reject incomplete or inconsistent comparisons before reporting any rates."""
     groups = {}
@@ -31,10 +39,7 @@ def summarize(data):
         if (name not in trials or type(trial) is not int or trial in trials[name]
                 or not 1 <= trial <= rounds):
             raise ValueError(f"invalid or duplicate trial for {case} {name} #{trial}")
-        if (row["batch"] != 1 or row["count"] != row["batches"] or row["count"] <= 0
-                or not 0 < row["elapsed"] < math.inf
-                or not math.isclose(row["rps"], row["count"] / row["elapsed"])
-                or not 0 < row["p50_us"] <= row["p95_us"] <= row["p99_us"] < math.inf):
+        if not valid_sample(row, 1):
             raise ValueError(f"inconsistent sample for {case} {name} #{trial}")
         trials[name][trial] = row
 
