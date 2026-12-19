@@ -54,6 +54,19 @@ pub fn validate(op: u8, data: &[u8]) -> Result<(), u16>
 /// untouched. A protocol error returns a close code and is terminal.
 #[total]
 pub fn decode(buf: &mut [u8]) -> Result<Option<Frame<'_>>, u16>
+    ensures exact { ((f : _) × (result ≡ Ok (Some f))) ↔ specs.ValidFrame buf.old }
+    ensures wait { result ≡ Ok None ↔ specs.Waiting buf.old }
+    ensures error { (c : ℕ) → result ≡ Err c ↔ specs.FrameError buf.old c }
+    ensures body {
+        (f : _) → result ≡ Ok (Some f) → specs.Body buf.old f.consumed f.payload.now
+    }
+    ensures header_error {
+        (c : ℕ) → specs.HeaderError buf.old c → buf.new ≡ buf.old
+    }
+    ensures isolated {
+        (s e : ℕ) → specs.Sized buf.old s e →
+        (take s buf.new ≡ take s buf.old) × (drop e buf.new ≡ drop e buf.old)
+    }
     ensures partial { result ≡ Ok None → buf.new ≡ buf.old }
     ensures range {
         (f : _) → result ≡ Ok (Some f) →

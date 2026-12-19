@@ -94,6 +94,24 @@ ContentError op payload code =
    (((op ≡ 129) × (¬ IsUtf8 payload)) ⊎
     ((op ≡ 136) × CloseStatus payload × (¬ IsUtf8 (drop 2 payload)))))
 
+-- A witness refers to the original masked wire bytes. The four key
+-- bytes immediately precede the payload and the suffix is unconstrained.
+abbrev pub Body : List ℕ → ℕ → List ℕ → Type 0
+Body xs end payload =
+  (start : ℕ) × Sized xs start end × (end ≤ length xs) ×
+  (length payload ≡ end - start) ×
+  ((j : ℕ) → j < length payload →
+   get_or payload j 0 ≡ bit_xor (get_or xs (start + j) 0) (get_or xs (start - 4 + j % 4) 0))
+
+abbrev pub ValidFrame : List ℕ → Type 0
+ValidFrame xs =
+  (end : ℕ) × (payload : List ℕ) × Body xs end payload × ValidContent (opByte xs) payload
+
+abbrev pub FrameError : List ℕ → ℕ → Type 0
+FrameError xs code =
+  HeaderError xs code ⊎
+  ((end : ℕ) × (payload : List ℕ) × Body xs end payload × ContentError (opByte xs) payload code)
+
 -- The checked prefix leaves the window only after a chunk becomes ready.
 abbrev pub pending : Bool → ℕ → ℕ → List ℕ → List ℕ
 pending ready checked used bytes = drop (cond ready checked 0) (take used bytes)

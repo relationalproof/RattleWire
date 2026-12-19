@@ -1,6 +1,10 @@
 from RattleGenerated.Prelude use ThisTarget
 mod proofs ⦃this_target : ThisTarget⦄ where
 
+from Rattle.wire_core.specs use Body, opByte
+from Rattle.wire_core.crate.needs use codec-decode_payload-returns-clause-body-goal,
+    decoding-decode-returns-in-Err-2-clause-exact-goal, decoding-decode-returns-in-Err-2-clause-error-goal,
+    decoding-decode-returns-clause-error-goal
 from Rattle.wire_core.crate.needs use framing-header-returns-in_0-clause-wait-goal, framing-header-returns-clause-whole-goal
 from Rattle.wire_core.crate.needs use http-incoming-decide-returns-in_err-select-clause-exact-goal,
     http-incoming-decide-returns-clause-exact-goal, http-incoming-complete-returns-clause-exact-goal
@@ -492,3 +496,56 @@ framing-header-returns-in_0-clause-wait known =
 pub framing-header-returns-clause-whole {𝓁} : framing-header-returns-clause-whole-goal {𝓁}
 framing-header-returns-clause-whole known =
   ((λ ok. (known.start.result, known.in-Ok.field-0, grind (auto, byte_at), grind auto)), grind)
+
+pub codec-decode_payload-returns-clause-body {𝓁} : codec-decode_payload-returns-clause-body-goal {𝓁}
+codec-decode_payload-returns-clause-body known h ok =
+  let src = known.args.buf.old
+  in let progress = known.header.ensures.progress h (grind_qf)
+  in let ordered = known.header.ensures.ordered h (grind_qf)
+  in let fits = known.header.ensures.fits h (grind_qf)
+  in let key = known.header.ensures.mask h
+        (get_or src (h.start - 4) 0) (get_or src (h.start - 3) 0)
+        (get_or src (h.start - 2) 0) (get_or src (h.start - 1) 0) (grind_qf)
+        (byte_at src _ (omega)) (byte_at src _ (omega))
+        (byte_at src _ (omega)) (byte_at src _ (omega))
+  in (h.start, known.header.ensures.sized h (grind_qf), fits, grind lengths,
+    λ j inside. grind (lengths, elements, known.apply.ensures.unmasked j))
+
+-- The length tag fixes both endpoints. Pointwise XOR then fixes every
+-- payload byte, even for two separately supplied specification witnesses.
+body_unique : {xs a b : List ℕ} {e f : ℕ} →
+  Body xs e a → Body xs f b → (e ≡ f) × (a ≡ b)
+body_unique {xs} {a} {b} {e} {f} x y =
+  let start : x.0 ≡ y.0 = grind only (x.1, y.1)
+  in let stop : e ≡ f = grind only (x.1, y.1)
+  in (stop, ext_get_or 0 _ _ (grind_qf) (λ j inside. grind (x.4 j, y.4 j)))
+
+pub decoding-decode-returns-in-Err-2-clause-exact {𝓁} : decoding-decode-returns-in-Err-2-clause-exact-goal {𝓁}
+decoding-decode-returns-in-Err-2-clause-exact known =
+  let h = known.in-Some.field-0
+  in let body = known.decode_payload.ensures.body h (grind_qf)
+  in (grind_qf, λ candidate.
+    let same = body_unique body candidate.2
+    in grind (byte_at, known.validate.ensures.valid))
+
+pub decoding-decode-returns-in-Err-2-clause-error {𝓁} : decoding-decode-returns-in-Err-2-clause-error-goal {𝓁}
+decoding-decode-returns-in-Err-2-clause-error known c =
+  let h = known.in-Some.field-0
+  in let body = known.decode_payload.ensures.body h (grind_qf)
+  in let problem = known.validate.ensures.error c
+  in let slice : known.index-payload.result.now ≡ take (h.end - h.start) (drop h.start known.borrow-decode_payload.new) =
+       grind (drop-take h.start h.end known.borrow-decode_payload.new)
+  in ((λ failed. inr (h.end, known.index-payload.result.now, rw slice body, grind byte_at)),
+    λ err. elim err [
+      | inl bad ↦ grind (known.decode_payload.ensures.error c)
+      | inr bad ↦ grind (byte_at, body_unique body bad.2)
+    ])
+
+pub decoding-decode-returns-clause-error {𝓁} : decoding-decode-returns-clause-error-goal {𝓁}
+decoding-decode-returns-clause-error known c =
+  let body = known.decode_payload.ensures.body known.in-Some.field-0 (grind_qf)
+  in let problem = known.validate.ensures.error c
+  in (grind_qf, λ err. elim err [
+      | inl bad ↦ grind (known.decode_payload.ensures.error c)
+      | inr bad ↦ grind (byte_at, body_unique body bad.2)
+    ])
