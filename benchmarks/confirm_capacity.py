@@ -15,14 +15,22 @@ BATCHES = [(4096, 2), (1024, 8), (64, 64), (64, 118)]
 PHASES = [("single", SINGLE), ("batches", BATCHES)]
 
 
-def verify_workload(data, cases, hashes, control):
+def verify_workload(data, cases, hashes, control, *, long_run=False):
     """Reject mismatched or partial input before replaying the strict checks."""
     expected = [["ws_echo", 1, size, batch] for size, batch in cases]
     before = "8256" if control else "8192"
     if (data["cases"] != expected or data.get("cache")
-            or data["connections"] != 32 or data["seconds"] != 2 or data["rounds"] != 6
+            or data["connections"] != 32 or data["seconds"] != (10 if long_run else 2) or data["rounds"] != 6
             or data["fragment_after"] or data["fragment_both"] or data["perf"]):
         raise ValueError("incorrect capacity test configuration")
+    if long_run:
+        previous = 0
+        for row in data["rows"]:
+            start, end = row.get("launch_ns"), row.get("finish_ns")
+            if (type(start) is not int or type(end) is not int or start <= previous
+                    or not 10 <= row["elapsed"] <= (end - start) / 1e9 - .35):
+                raise ValueError("invalid ten-second client interval")
+            previous = end
     if "ws_echo" in hashes:
         if (set(hashes) != {"ws_echo", "load"}
                 or data.get("receive_capacities") != dict(before=int(before), after=8256)):
@@ -45,7 +53,7 @@ def verify_workload(data, cases, hashes, control):
         raise ValueError("incorrect run order")
 
 
-def confirm(directory, worker=None, clients=None, *, same_binary=False):
+def confirm(directory, worker=None, clients=None, *, same_binary=False, long_run=False):
     replay = worker is None
     if same_binary:
         paths = {"ws_echo": Path("bazel-bin/ws_echo")}
@@ -69,7 +77,9 @@ def confirm(directory, worker=None, clients=None, *, same_binary=False):
                 cmd = [sys.executable, "-B", "compare.py", "--isolation", "require",
                        "--first-cpu", str(worker),
                        "--clients", clients, "--connections", "32", "--rounds", "6",
-                       "--seconds", "2", "--out", str(dest)]
+                       "--seconds", "10" if long_run else "2", "--out", str(dest)]
+                if long_run:
+                    cmd.append("--timestamps")
                 before = "8256" if control else "8192"
                 if same_binary:
                     cmd.extend(["--candidate", str(paths["ws_echo"].parent),
@@ -89,7 +99,7 @@ def confirm(directory, worker=None, clients=None, *, same_binary=False):
                 raise ValueError("kernel or CPU placement changed between phases")
             if data["isolation"]["mode"] != "require":
                 raise ValueError("capacity confirmation requires isolated CPUs")
-            verify_workload(data, cases, hashes, control)
+            verify_workload(data, cases, hashes, control, long_run=long_run)
             if replay:
                 report(data)
     print("All four stages passed.")
@@ -99,13 +109,15 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--worker", type=int)
     parser.add_argument("--clients")
+    parser.add_argument("--long", action="store_true",
+                        help="run or replay ten-second trials with monotonic client timestamps")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--report", type=Path)
     mode.add_argument("--same-binary", action="store_true",
                       help="run both capacities on bazel-bin/ws_echo")
     args = parser.parse_args()
     if args.report:
-        confirm(args.report)
+        confirm(args.report, long_run=args.long)
     else:
         if args.worker is None or not args.clients:
             parser.error("provide --worker and --clients or --report")
@@ -119,7 +131,7 @@ def main():
         ROOT.mkdir(parents=True, exist_ok=True)
         directory = Path(tempfile.mkdtemp(prefix="confirm-", dir=ROOT))
         print("Capacity results", directory, flush=True)
-        confirm(directory, args.worker, args.clients, same_binary=args.same_binary)
+        confirm(directory, args.worker, args.clients, same_binary=args.same_binary, long_run=args.long)
 
 
 if __name__ == "__main__":

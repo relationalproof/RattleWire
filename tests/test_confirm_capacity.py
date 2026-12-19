@@ -137,6 +137,42 @@ class ConfirmationTests(unittest.TestCase):
                 confirm(self.path)
             path.write_text(original)
 
+    def test_long_run_requires_matching_duration_and_disjoint_client_intervals(self):
+        hashes = self.single_binary_fixture()
+        with redirect_stdout(StringIO()), self.assertRaisesRegex(ValueError, "configuration"):
+            confirm(self.path, long_run=True)
+        for path in self.path.glob("*-*.json"):
+            data = json.loads(path.read_text())
+            data["seconds"] = 10
+            for i, row in enumerate(data["rows"], 1):
+                start = i * 11_000_000_000
+                row.update(launch_ns=start, finish_ns=start + 10_500_000_000, elapsed=10,
+                           batches=5000, count=5000 * row["batch"])
+            path.write_text(json.dumps(data))
+        with patch("benchmarks.confirm_capacity.binary_hashes", return_value=hashes), \
+                patch("benchmarks.confirm_capacity.check_binaries"), \
+                patch("benchmarks.confirm_capacity.subprocess.run") as run, redirect_stdout(StringIO()):
+            run.return_value.returncode = 0
+            confirm(self.path, 2, "3", same_binary=True, long_run=True)
+            self.assertEqual(run.call_count, 4)
+            for call in run.call_args_list:
+                cmd = call.args[0]
+                self.assertIn("--timestamps", cmd)
+                self.assertEqual(cmd[cmd.index("--seconds") + 1], "10")
+            confirm(self.path, long_run=True)
+            with self.assertRaisesRegex(ValueError, "configuration"):
+                confirm(self.path)
+        path = self.path / "single-control.json"
+        original = path.read_text()
+        for change in (lambda r: r.pop("launch_ns"), lambda r: r.update(launch_ns=1),
+                       lambda r: r.update(finish_ns=r["launch_ns"] + 10_000_000_000),
+                       lambda r: r.update(elapsed=2)):
+            data = json.loads(original)
+            change(data["rows"][1])
+            path.write_text(json.dumps(data))
+            with redirect_stdout(StringIO()), self.assertRaisesRegex(ValueError, "client interval"):
+                confirm(self.path, long_run=True)
+
     def test_same_binary_control_drift_blocks_a_comparison(self):
         self.single_binary_fixture()
         path = self.path / "single-control.json"

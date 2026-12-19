@@ -4,6 +4,7 @@ import json
 import os
 import platform
 import subprocess
+import time
 from pathlib import Path
 from statistics import median
 
@@ -65,11 +66,18 @@ def measure(path, load, case, args, fragmented=False, extra_args=()):
             initial = isolation.snapshot(plan)
         if workers == 1:
             start = schedstat(proc.pid)
+        timed = getattr(args, "timestamps", False)
+        if timed:
+            launch = time.monotonic_ns()
         result = subprocess.run(cmd, capture_output=True, text=True, timeout=args.seconds + 30,
                                 env=dict(os.environ, LC_ALL="C"))
+        if timed:
+            finish = time.monotonic_ns()
         if result.returncode:
             raise RuntimeError(result.stderr)
         row = json.loads(result.stdout)
+        if timed:
+            row.update(launch_ns=launch, finish_ns=finish)
         if workers == 1:
             add_cpu(row, start, schedstat(proc.pid))
         if plan:
@@ -226,6 +234,8 @@ def main():
                            help="send two equal fragments per message on both builds")
     fragments.add_argument("--fragment-after", action="store_true",
                            help="send two equal fragments per message on the candidate only")
+    parser.add_argument("--timestamps", action="store_true",
+                        help="record monotonic client process bounds for external sensor sampling")
     parser.add_argument("--perf", action="store_true")
     parser.add_argument("--cache", action="store_true",
                         help="include L1 data, dTLB and cache counters (implies --perf)")
