@@ -31,16 +31,25 @@ server's 64 KiB limit. Cases 7.13.1 and 7.13.2 send Close codes 5000 and
 
 ## Case 3.4 during dispatcher testing
 
-In one run, the native client report recorded `NON-STRICT` for messages
-and `OK` for closure. The client sent the input one byte at a time and
-did not observe the first echo before disconnect. The cause remains
-unknown. Twenty isolated repeats per backend and a full rerun matched
-the archived results. The comparison still requires a strict pass.
+Case 3.4 sends a valid text message, an invalid RSV1 frame and a Ping
+one byte at a time. The strict result requires the initial echo. In a
+[100-repeat run per backend](results/autobahn-3-4.json), native epoll
+had 99 strict passes and one `NON-STRICT` message verdict with an `OK`
+close verdict. Both hosted loops passed all 100 repetitions. A separate
+20-run experiment with fresh server processes also saw one non-strict
+io_uring result. In both non-strict reports the client recorded no
+WebSocket frames before disconnect. The cause remains open. The runner
+still fails on any non-strict result.
 
-The [socket regression](check_conformance.py) also sends the valid text,
-the invalid RSV1 frame and a Ping in one write. It requires the echo
-followed by Close 1002 and EOF. This checks reply ordering separately
-from the one-byte writes in Autobahn.
+The [socket regression](check_conformance.py) isolates a different
+failure. It queues the valid echo and invalid frame in one write, with
+a 16,000-byte trailer that exceeds the receive buffer. Before the
+[write shutdown change](https://github.com/relationalproof/RattleWire/commit/414d797),
+the client observed echo and Close 1002 followed by a TCP reset in 50
+of 50 attempts on each backend. With `shutdown(SHUT_WR)` after the last
+write, all 150 attempts ended with EOF. This test checks the end of the
+reply stream. It does not establish why the one-byte test can miss the
+echo entirely.
 
 ## Reproduce on Linux
 
@@ -50,6 +59,14 @@ optional Docker check from the repository root.
 ```sh
 ./bazelw build //:ws_echo //:ws_wire //:ws_ring
 python3 -B check_autobahn.py
+```
+
+To stress case 3.4 separately, run the following command. Each backend
+uses one server process and a new connection per repetition. Each
+connection gets a separate report and both verdicts are checked.
+
+```sh
+python3 -B check_autobahn.py --repeat-3-4 100
 ```
 
 The [runner](check_autobahn.py) starts fresh loopback servers and uses
