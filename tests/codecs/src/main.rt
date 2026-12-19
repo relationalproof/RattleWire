@@ -32,6 +32,45 @@ fn requests() {
     assert!(output.overflowed() && output.length() == 0);
 }
 
+fn check_field(input: &[u8], allowed: bool) {
+    match http::parse(input) {
+        Ok(Some(req)) => assert!(allowed && req.consumed == input.len()),
+        Err(()) => assert!(!allowed),
+        Ok(None) => panic!("complete field block requested more bytes"),
+    }
+}
+
+fn field_syntax() {
+    // Test through the public byte parser, including UTF-8 validation.
+    // A single non-ASCII byte here cannot form a valid UTF-8 sequence.
+    let fixture = *b"GET / HTTP/1.1\r\nHost: local\r\nX: y\r\n\r\n";
+    let x = fixture.len() - 8;
+    let y = fixture.len() - 5;
+    let punctuation = b"!#$%&'*+-.^_`|~";
+    for n in 0..256 {
+        let b = n as u8;
+        let mut name = fixture;
+        name[x] = b;
+        let allowed = b.is_ascii_alphanumeric() || punctuation.contains(&b);
+        check_field(&name, allowed);
+
+        let mut value = fixture;
+        value[y] = b;
+        let allowed = b == 9 || (32 <= b && b < 127);
+        check_field(&value, allowed);
+    }
+    let unicode = "GET / HTTP/1.1\r\nHost: [::1]:80\r\nX: 一:二\t三\r\n\r\n";
+    assert!(http::parse(unicode.as_bytes()).unwrap().is_some());
+
+    // Repeated list fields accumulate. Similar tokens do not count.
+    let request = b"GET / HTTP/1.1\r\nHost: x\r\nConnection: ,upGRADE,\r\nConnection: closed\r\nUpgrade: WebSocket\r\nUpgrade: other\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\r\n";
+    let req = http::parse(request).unwrap().unwrap();
+    assert!(req.accept.is_some() && !req.close);
+    let closing = b"GET / HTTP/1.1\r\nConnection: \t, CLOSE ,\r\nHost: x\r\nConnection: Upgrade\r\nUpgrade: WebSocket\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\r\n";
+    let req = http::parse(closing).unwrap().unwrap();
+    assert!(req.close && req.accept.is_none());
+}
+
 fn opening_handshake() {
     use wire_core::connection::Mode;
 
@@ -219,6 +258,7 @@ fn main() {
     streamed();
     every_stream_cut();
     requests();
+    field_syntax();
     opening_handshake();
     frames();
     all_binary_frames();
