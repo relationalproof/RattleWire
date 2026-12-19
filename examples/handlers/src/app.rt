@@ -1,0 +1,35 @@
+use wire_server::{Action, HttpHandler, Message, Request, Response, WebSocketHandler};
+
+#[derive(Default)]
+pub struct App {
+    visited: bool,
+}
+
+impl HttpHandler for App {
+    fn on_request<'a>(&'a mut self, req: &'a Request<'_>) -> Response<'a> {
+        match req.target {
+            "/hello" => Response::Ok(b"Hello, RattleWire!"),
+            "/visit" => {
+                let previous = self.visited;
+                self.visited = true;
+                Response::Ok(if previous { b"again" } else { b"first" })
+            }
+            "/chat" => Response::Upgrade,
+            _ => Response::NotFound,
+        }
+    }
+}
+
+impl WebSocketHandler for App {
+    fn on_message<'a>(&'a mut self, message: Message<'a>) -> Action<'a> {
+        match message {
+            Message::Text("visit") => {
+                if self.visited { Action::Text("returning") } else { Action::Text("new") }
+            }
+            Message::Text("quiet") => Action::Ignore,
+            Message::Text("bye") => Action::Close(1000),
+            Message::Text(_) => Action::Text("welcome"),
+            Message::Binary(bytes) => Action::Binary(bytes),
+        }
+    }
+}
