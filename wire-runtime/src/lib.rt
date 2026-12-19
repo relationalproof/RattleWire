@@ -3,7 +3,7 @@
 mod poller;
 
 use wire_echo as protocol;
-use wire_echo::Mode;
+use wire_echo::{HttpHandler, Mode, WebSocketHandler};
 use std::io::{self, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::os::fd::AsRawFd;
@@ -19,15 +19,22 @@ struct Buffers {
     output: Vec<u8>,
     sent: usize,
     inline_end: usize,
+    more: bool,
 }
 
 impl Buffers {
     // Level triggering allows one input batch per turn. Pause reads while
     // a slow peer has outstanding output, without dropping partial writes.
-    fn ready(&mut self, socket: &mut TcpStream, ep: u32, fd: u32, scratch: &mut [u8]) -> bool {
-        let writing = self.inline_end != 0 || !self.output.is_empty();
-        let mut length = 0;
-        if !writing {
+    fn ready<H: HttpHandler + WebSocketHandler>(
+        &mut self,
+        handler: &mut H,
+        socket: &mut TcpStream,
+        ep: u32,
+        fd: u32,
+        scratch: &mut [u8],
+    ) -> bool {
+        let writable = self.inline_end != 0 || !self.output.is_empty();
+        if !writable {
             match socket.read(&mut self.input[self.filled..]) {
                 Ok(0) => return false,
                 Ok(n) => self.filled += n,
@@ -36,81 +43,108 @@ impl Buffers {
                         || e.kind() == io::ErrorKind::Interrupted;
                 }
             }
-            let mut out = protocol::Output::new(scratch);
-            let (used, inline) = protocol::consume(
-                &mut self.mode,
-                &mut self.input[..self.filled],
-                &mut out,
-            );
-            length = out.length();
-            if let Some(start) = inline {
-                self.sent = start;
-                self.inline_end = used;
-            }
-            if used > 0 && used < self.filled {
-                self.input.copy_within(used..self.filled, 0);
-            }
-            self.filled -= used;
         }
-        // Reads are disabled until even a partial in-place reply drains.
-        let bytes = if self.inline_end != 0 {
-            &self.input[..self.inline_end]
-        } else if writing {
-            self.output.as_slice()
-        } else {
-            &scratch[..length]
-        };
-        while self.sent < bytes.len() {
-            match socket.write(&bytes[self.sent..]) {
-                Ok(0) => return false,
-                Ok(n) => self.sent += n,
-                Err(e) => {
-                    if e.kind() == io::ErrorKind::Interrupted {
-                        continue;
+
+        // A short write resumes before any handler is called. A large
+        // pipeline can fill scratch repeatedly without another read event.
+        let mut pending = writable;
+        loop {
+            let mut length = 0;
+            if !pending {
+                let mut out = protocol::Output::new(scratch);
+                let (used, inline, more) = protocol::dispatch(
+                    handler,
+                    &mut self.mode,
+                    &mut self.input[..self.filled],
+                    &mut out,
+                    true,
+                );
+                length = out.length();
+                self.more = more;
+                if let Some(start) = inline {
+                    self.sent = start;
+                    self.inline_end = used;
+                }
+                if used > 0 && used < self.filled {
+                    self.input.copy_within(used..self.filled, 0);
+                }
+                self.filled -= used;
+            }
+            let bytes = if self.inline_end != 0 {
+                &self.input[..self.inline_end]
+            } else if pending {
+                self.output.as_slice()
+            } else {
+                &scratch[..length]
+            };
+            while self.sent < bytes.len() {
+                match socket.write(&bytes[self.sent..]) {
+                    Ok(0) => return false,
+                    Ok(n) => self.sent += n,
+                    Err(e) => {
+                        if e.kind() == io::ErrorKind::Interrupted {
+                            continue;
+                        }
+                        if e.kind() != io::ErrorKind::WouldBlock {
+                            return false;
+                        }
+                        if !pending && self.inline_end == 0 {
+                            self.output.extend_from_slice(&scratch[self.sent..length]);
+                            self.sent = 0;
+                        }
+                        return writable || poller::watch(ep, fd, false, true);
                     }
-                    if e.kind() != io::ErrorKind::WouldBlock {
-                        return false;
-                    }
-                    // The next client reuses scratch. Only a blocked write
-                    // needs a private copy of its remaining queued bytes.
-                    if !writing && self.inline_end == 0 {
-                        self.output.extend_from_slice(&scratch[self.sent..length]);
-                        self.sent = 0;
-                    }
-                    return writing || poller::watch(ep, fd, false, true);
                 }
             }
+            self.output.clear();
+            self.sent = 0;
+            self.inline_end = 0;
+            if !self.more {
+                return !matches!(self.mode, Mode::Closing)
+                    && (!writable || poller::watch(ep, fd, false, false));
+            }
+            pending = false;
         }
-        self.output.clear();
-        self.sent = 0;
-        self.inline_end = 0;
-        !matches!(self.mode, Mode::Closing) && (!writing || poller::watch(ep, fd, false, false))
     }
 }
 
 // The descriptor never enters the pool. Idle sockets wait until the first
 // event before allocating buffers. Only bytes below filled can be parsed.
-struct Client {
+struct Client<H> {
     socket: TcpStream,
-    buffers: Option<Box<Buffers>>,
+    session: Option<Box<Session<H>>>,
 }
 
-fn acquire(pool: &mut Vec<Box<Buffers>>) -> Box<Buffers> {
-    if let Some(mut b) = pool.pop() {
+// Only storage can survive a disconnect. Drop application state before
+// pooling so resources and data never migrate to another connection.
+struct Session<H> {
+    handler: Option<H>,
+    buffers: Buffers,
+}
+
+fn acquire<H: Default>(pool: &mut Vec<Box<Session<H>>>) -> Box<Session<H>> {
+    if let Some(mut session) = pool.pop() {
+        session.handler = Some(H::default());
+        let b = &mut session.buffers;
         b.mode = Mode::Http;
         b.filled = 0;
         b.output.clear();
         b.sent = 0;
         b.inline_end = 0;
-        return b;
+        b.more = false;
+        return session;
     }
-    Box::new(Buffers {
-        mode: Mode::Http,
-        input: [0; 8192],
-        filled: 0,
-        output: Vec::new(),
-        sent: 0,
-        inline_end: 0,
+    Box::new(Session {
+        handler: Some(H::default()),
+        buffers: Buffers {
+            mode: Mode::Http,
+            input: [0; 8192],
+            filled: 0,
+            output: Vec::new(),
+            sent: 0,
+            inline_end: 0,
+            more: false,
+        },
     })
 }
 
@@ -121,11 +155,11 @@ struct Acceptor {
 }
 
 impl Acceptor {
-    fn accept(
+    fn accept<H>(
         &mut self,
         ep: u32,
         pending: &Option<Pending>,
-        slots: &mut [Option<Client>],
+        slots: &mut [Option<Client<H>>],
     ) -> io::Result<()> {
         for _ in 0..64 {
             match poller::accept(&self.listener) {
@@ -146,7 +180,7 @@ impl Acceptor {
                     } else if poller::watch(ep, fd as u32, true, false) {
                         slots[fd] = Some(Client {
                             socket,
-                            buffers: None,
+                            session: None,
                         });
                     }
                 }
@@ -166,15 +200,13 @@ impl Acceptor {
     }
 }
 
-fn serve(ep: u32, pending: Option<Pending>, mut acceptor: Option<Acceptor>) -> io::Result<()> {
-    let mut slots: Vec<Option<Client>> = Vec::new();
+fn serve<H: HttpHandler + WebSocketHandler + Default>(ep: u32, pending: Option<Pending>, mut acceptor: Option<Acceptor>) -> io::Result<()> {
+    let mut slots: Vec<Option<Client<H>>> = Vec::new();
     let mut pool = Vec::new();
     for _ in 0..LIMIT {
         slots.push(None);
     }
-    // Same capacity as the C host. Binary frames shrink, and even the
-    // shortest health request expands by less than two times.
-    let mut scratch = [0u8; 16384];
+    let mut scratch = [0u8; protocol::OUTPUT_SIZE];
     let mut events = [0u8; 768];
     loop {
         let count = poller::wait(ep, &mut events);
@@ -197,18 +229,20 @@ fn serve(ep: u32, pending: Option<Pending>, mut acceptor: Option<Acceptor>) -> i
                 let socket = inbox.lock().unwrap()[fd as usize].take().unwrap();
                 *slot = Some(Client {
                     socket,
-                    buffers: None,
+                    session: None,
                 });
             }
             let client = slot.as_mut().unwrap();
-            if client.buffers.is_none() {
-                client.buffers = Some(acquire(&mut pool));
+            if client.session.is_none() {
+                client.session = Some(acquire(&mut pool));
             }
-            let state = client.buffers.as_mut().unwrap();
-            if !state.ready(&mut client.socket, ep, fd, &mut scratch) {
-                // Avoid retaining large queues or an unbounded high-water mark.
-                if pool.len() < 32 && state.output.capacity() <= 16384 {
-                    pool.push(client.buffers.take().unwrap());
+            let session = client.session.as_mut().unwrap();
+            if !session.buffers.ready(
+                session.handler.as_mut().unwrap(), &mut client.socket, ep, fd, &mut scratch,
+            ) {
+                if pool.len() < 32 && session.buffers.output.capacity() <= protocol::OUTPUT_SIZE {
+                    session.handler = None;
+                    pool.push(client.session.take().unwrap());
                 }
                 *slot = None;
             }
@@ -225,12 +259,18 @@ fn watch_listener(ep: u32, listener: TcpListener, workers: Vec<u32>) -> Acceptor
     }
 }
 
-pub fn run_echo(count: usize, reuse: bool) -> io::Result<()> {
-    assert!(count >= 1 && count <= 64);
+pub fn run<H: HttpHandler + WebSocketHandler + Default + 'static>(
+    port: u16,
+    count: usize,
+    reuse: bool,
+) -> io::Result<()> {
+    if count < 1 || count > 64 {
+        return Err(io::Error::from(io::ErrorKind::InvalidInput));
+    }
     let listener = if reuse {
-        poller::shared_port(0)?
+        poller::shared_port(port)?
     } else {
-        let socket = TcpListener::bind("127.0.0.1:0")?;
+        let socket = TcpListener::bind(("127.0.0.1", port))?;
         socket.set_nonblocking(true)?;
         socket
     };
@@ -257,12 +297,12 @@ pub fn run_echo(count: usize, reuse: bool) -> io::Result<()> {
                 None
             };
             let inbox = pending.clone();
-            drop(std::thread::spawn(move || serve(ep, inbox, local).unwrap()));
+            drop(std::thread::spawn(move || serve::<H>(ep, inbox, local).unwrap()));
         }
     }
     let ep = workers[0];
     let first = watch_listener(ep, listener, workers);
     println!("{}", port);
     io::stdout().flush()?;
-    serve(ep, pending, Some(first))
+    serve::<H>(ep, pending, Some(first))
 }

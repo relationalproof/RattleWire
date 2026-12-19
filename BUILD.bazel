@@ -5,7 +5,7 @@ rattle_binary(
     name = "rattlewire",
     fallback = False,
     o3 = True,
-    deps = ["//wire-runtime:wire_runtime", "@rattle//library/std"],
+    deps = ["//wire-server:wire_server", "@rattle//library/std"],
 )
 
 # Keep the original executable path for benchmarks and existing users.
@@ -13,7 +13,7 @@ rattle_binary(
     name = "ws_echo",
     fallback = False,
     o3 = True,
-    deps = ["//wire-runtime:wire_runtime", "@rattle//library/std"],
+    deps = ["//wire-server:wire_server", "@rattle//library/std"],
 )
 
 # Check the protocol library before linking to an external I/O host.

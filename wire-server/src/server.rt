@@ -1,0 +1,33 @@
+#![dialect(Rust)]
+
+use std::io;
+
+pub use wire_echo::{Action, Echo, HttpHandler, Message, Request, Response, WebSocketHandler};
+
+/// A blocking loopback server. Port zero requests an available port.
+pub struct Server {
+    port: u16,
+    workers: usize,
+    reuse: bool,
+}
+
+impl Server {
+    pub fn new(port: u16) -> Self {
+        Self { port, workers: 1, reuse: false }
+    }
+
+    pub fn workers(mut self, count: usize) -> Self {
+        self.workers = count;
+        self
+    }
+
+    pub fn reuse_port(mut self, enabled: bool) -> Self {
+        self.reuse = enabled;
+        self
+    }
+
+    /// Each connection gets a fresh H. A successful upgrade retains it.
+    pub fn run<H: HttpHandler + WebSocketHandler + Default + 'static>(self) -> io::Result<()> {
+        wire_runtime::run::<H>(self.port, self.workers, self.reuse)
+    }
+}

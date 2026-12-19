@@ -1,6 +1,7 @@
 #![dialect(Rust)]
 
 use std::io;
+use wire_server::{Echo, Server};
 
 fn main() -> io::Result<()> {
     let mut args = std::env::args();
@@ -25,5 +26,5 @@ fn main() -> io::Result<()> {
         None => false,
     };
     assert!(args.next().is_none());
-    wire_runtime::run_echo(count, reuse)
+    Server::new(0).workers(count).reuse_port(reuse).run::<Echo>()
 }

@@ -3,7 +3,7 @@ load("@rattle//bazel:rules.bzl", "rattle_library")
 # Internal epoll runtime for the reference server.
 rattle_library(
     name = "wire_runtime",
-    visibility = ["//:__pkg__"],
+    visibility = ["//wire-server:__pkg__"],
     deps = ["//wire-server:wire_echo", "@rattle//library/std"],
 )
 

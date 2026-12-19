@@ -5,3 +5,10 @@ rattle_library(
     name = "wire_echo",
     deps = ["//wire-core:wire_core", "@rattle//library/std"],
 )
+
+rattle_library(
+    name = "wire_server",
+    root = "src/server.rt",
+    visibility = ["//visibility:public"],
+    deps = [":wire_echo", "//wire-runtime:wire_runtime", "@rattle//library/std"],
+)
