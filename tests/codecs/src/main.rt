@@ -150,6 +150,7 @@ fn all_binary_frames() {
 
 fn main() {
     close_transitions();
+    close_replies();
     dispatch_windows();
     batch_boundaries();
     streamed();
@@ -393,7 +394,7 @@ fn close_transitions() {
     use wire_core::connection::{finish, next, written, Mode, Step};
 
     for resume in [false, true] {
-        for mode in [Mode::Http, Mode::Open, Mode::Closing] {
+        for mode in [Mode::Http, Mode::Open, Mode::AwaitClose, Mode::Closing] {
             assert!(matches!(next(mode, 1, resume), Step::Write));
             assert!(matches!(next(mode, 0, resume), Step::Disconnect) == matches!(mode, Mode::Closing));
         }
@@ -447,4 +448,60 @@ fn close_transitions() {
         assert!(bytes[0] == 136 && bytes[1] == 2);
         assert!(u16::from_be_bytes([bytes[2], bytes[3]]) == expected);
     }
+}
+
+fn close_replies() {
+    use wire_core::connection::{initiate, next, receive_close, Mode, Step};
+    let mut mode = Mode::Open;
+    let mut storage = [0u8; 8];
+    let mut out = Output::new(&mut storage);
+    initiate(&mut mode, &mut out, 1000);
+    initiate(&mut mode, &mut out, 1008);
+    assert!(out.length() == 4 && matches!(mode, Mode::AwaitClose));
+    assert!(matches!(next(mode, 0, false), Step::Read));
+    assert!(matches!(next(mode, 0, true), Step::PeerClose));
+
+    let mut left = 0u64;
+    let mut reply = [65u8; 132];
+    reply[..8].copy_from_slice(&[136, 253, 0, 0, 0, 0, 3, 232]);
+    for cut in 0..131 {
+        assert!(receive_close(&mut mode, &mut left, &mut reply[..cut]) == 0);
+        assert!(matches!(mode, Mode::AwaitClose) && left == 0);
+    }
+    assert!(receive_close(&mut mode, &mut left, &mut reply) == 131);
+    assert!(matches!(mode, Mode::Closing) && reply[131] == 65);
+    assert!(receive_close(&mut mode, &mut left, &mut reply) == 0);
+
+    // A valid-looking Close inside an in-flight frame is opaque.
+    for size in [0u64, 125, 126, 65535, 65536] {
+        let mut header = [0u8; 14];
+        header[0] = 130;
+        let len = if size <= 125 {
+            header[1] = size as u8 + 128;
+            6
+        } else if size <= 65535 {
+            header[1] = 254;
+            header[2..4].copy_from_slice(&(size as u16).to_be_bytes());
+            8
+        } else {
+            header[1] = 255;
+            header[2..10].copy_from_slice(&size.to_be_bytes());
+            14
+        };
+        mode = Mode::AwaitClose;
+        for cut in 0..len {
+            assert!(receive_close(&mut mode, &mut left, &mut header[..cut]) == 0 && left == 0);
+        }
+        assert!(receive_close(&mut mode, &mut left, &mut header) == len && left == size);
+        while left != 0 {
+            let old = left;
+            let n = receive_close(&mut mode, &mut left, &mut reply);
+            assert!(n > 0 && n as u64 + left == old && matches!(mode, Mode::AwaitClose));
+        }
+        assert!(receive_close(&mut mode, &mut left, &mut reply) == 131);
+        assert!(matches!(mode, Mode::Closing));
+    }
+    mode = Mode::AwaitClose;
+    assert!(receive_close(&mut mode, &mut left, &mut [136, 0]) == 0);
+    assert!(matches!(mode, Mode::Closing));
 }
