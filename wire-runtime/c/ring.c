@@ -9,6 +9,7 @@
 #include <string.h>
 #include <sys/epoll.h>
 #include <unistd.h>
+#include <time.h>
 #include "stream.h"
 
 enum { LIMIT = 4096, MAX_BATCH = 256 };
@@ -19,7 +20,46 @@ static void fail(const char *operation) {
     exit(EXIT_FAILURE);
 }
 
+// All deadlines use the same duration. Only sockets whose local Close
+// has drained join this FIFO. Incoming traffic never renews the wait.
+static struct stream *first, *last;
+
+static uint64_t monotonic_ns(void) {
+    struct timespec now;
+    if (clock_gettime(CLOCK_MONOTONIC, &now))
+        fail("clock_gettime");
+    return (uint64_t)now.tv_sec * 1000000000 + now.tv_nsec;
+}
+
+static void arm(struct stream *s) {
+    if (s->mode != WAIT_CLOSE || s->pending || s->deadline)
+        return;
+    s->deadline = monotonic_ns() + 500000000;
+    s->previous = last;
+    if (last)
+        last->next = s;
+    else
+        first = s;
+    last = s;
+}
+
+static void disarm(struct stream *s) {
+    if (!s->deadline)
+        return;
+    if (s->previous)
+        s->previous->next = s->next;
+    else
+        first = s->next;
+    if (s->next)
+        s->next->previous = s->previous;
+    else
+        last = s->previous;
+    s->deadline = 0;
+    s->previous = s->next = NULL;
+}
+
 static void discard(int fd) {
+    disarm(clients[fd]);
     // Send FIN after the last queued reply, even with unread peer data.
     if (clients[fd]->mode == CLOSING && !clients[fd]->pending)
         shutdown(fd, SHUT_WR);
@@ -27,6 +67,27 @@ static void discard(int fd) {
     close(fd);
     free(clients[fd]);
     clients[fd] = NULL;
+}
+
+// Return nanoseconds to the next deadline or zero for an infinite wait.
+static uint64_t expire(bool ring) {
+    if (!first)
+        return 0;
+    uint64_t now = monotonic_ns();
+    while (first && first->deadline <= now) {
+        struct stream *s = first;
+        disarm(s);
+        if (ring) {
+            // Wake the outstanding receive. Its CQE still owns the fd
+            // and the input buffer, even if data raced the timeout.
+            s->expired = true;
+            shutdown((int)s->fd, SHUT_RDWR);
+        } else {
+            s->mode = CLOSING;
+            discard((int)s->fd);
+        }
+    }
+    return first ? first->deadline - now : 0;
 }
 
 static bool attach(int fd) {
@@ -66,7 +127,9 @@ static void run_epoll(int listener) {
     announce(listener);
     for (;;) {
         struct epoll_event events[64];
-        int n = epoll_wait(ep, events, 64, -1);
+        uint64_t ns = expire(false);
+        int timeout = ns ? (int)((ns + 999999) / 1000000) : -1;
+        int n = epoll_wait(ep, events, 64, timeout);
         if (n < 0 && errno != EINTR)
             fail("epoll_wait");
         for (int i = 0; i < n; ++i) {
@@ -108,8 +171,11 @@ static void run_epoll(int listener) {
                     break;
                 }
             }
-            if (clients[fd] && writing != (s->pending != 0))
-                watch(ep, EPOLL_CTL_MOD, fd, s->pending ? EPOLLOUT : EPOLLIN);
+            if (clients[fd]) {
+                arm(s);
+                if (writing != (s->pending != 0))
+                    watch(ep, EPOLL_CTL_MOD, fd, s->pending ? EPOLLOUT : EPOLLIN);
+            }
         }
     }
 }
@@ -129,8 +195,10 @@ static void enqueue(struct io_uring *ring, int listener, int fd) {
         struct stream *s = clients[fd];
         if (s->pending)
             io_uring_prep_send(sqe, fd, s->reply + s->sent, s->pending, MSG_NOSIGNAL);
-        else
+        else {
+            arm(s);
             io_uring_prep_recv(sqe, fd, s->input + s->filled, sizeof(s->input) - s->filled, 0);
+        }
     }
     io_uring_sqe_set_data64(sqe, (uint64_t)fd);
 }
@@ -146,8 +214,8 @@ static void complete(struct io_uring *ring, int listener, int fd, int result) {
         }
     } else {
         struct stream *s = clients[fd];
-        if (result != -EINTR && result != -EAGAIN &&
-            (result <= 0 || !(s->pending ? written(s, result) : received(s, result)))) {
+        if (s->expired || (result != -EINTR && result != -EAGAIN &&
+            (result <= 0 || !(s->pending ? written(s, result) : received(s, result))))) {
             discard(fd);
             return;
         }
@@ -167,8 +235,15 @@ static void run_ring(int listener, unsigned batch) {
     for (;;) {
         // Submit work for all previous completions together. Wait for only
         // one result, so sparse traffic never waits for a batch to fill.
-        rc = io_uring_submit_and_wait(&ring, 1);
-        if (rc == -EINTR)
+        uint64_t ns = expire(true);
+        if (ns) {
+            struct __kernel_timespec wait = { .tv_nsec = (long long)ns };
+            struct io_uring_cqe *cqe;
+            rc = io_uring_submit_and_wait_timeout(&ring, &cqe, 1, &wait, NULL);
+        } else {
+            rc = io_uring_submit_and_wait(&ring, 1);
+        }
+        if (rc == -EINTR || rc == -ETIME)
             continue;
         if (rc < 0) {
             errno = -rc;
