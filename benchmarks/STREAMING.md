@@ -29,6 +29,12 @@ across all connections on each hosted loop. RSS includes the allocator
 and touched buffers. It excludes kernel socket memory. These snapshots
 do not establish a peak memory bound.
 
+A [repeat after integrating linear delivery](../results/dispatch-memory.json)
+used the same 512-connection workload. Native RSS stayed at 8,412 KiB
+from assembly through completion. Hosted epoll went from 16,384 to
+16,712 KiB and io_uring from 16,852 to 17,180 KiB. The changes between
+the two payload sizes matched the earlier run on all three backends.
+
 ## 64 KiB messages
 
 One worker, 32 connections, one outstanding message per connection.
