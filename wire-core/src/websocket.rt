@@ -1,4 +1,4 @@
-use crate::{codec, framing, masking, Output};
+use crate::{codec, framing, Output};
 
 #[derive(Clone, Copy)]
 pub enum Opcode {
@@ -90,41 +90,22 @@ pub struct Forward {
 
 #[inline(always)]
 pub fn forward_binary(buf: &mut [u8], out: &mut Output<'_>) -> Result<Option<Forward>, u16> {
-    let h = match framing::header(buf)? {
-        Some(h) => h,
-        None => return Ok(None),
+    if out.overflowed() {
+        return Err(1011);
+    }
+    let transfer = match codec::forward(buf, &mut out.bytes[out.len..], out.len == 0) {
+        Ok(Some(t)) => t,
+        Ok(None) => return Ok(None),
+        Err(code) => {
+            if code == 1011 {
+                out.overflow = true;
+            }
+            return Err(code);
+        }
     };
-    if h.op != 130 {
-        return Err(1002);
+    let consumed = transfer.frame.end;
+    if !transfer.inline {
+        out.len += consumed - 4;
     }
-    let tag = buf[1] & 127;
-    let inline = buf.len() == h.end && out.len == 0;
-    if inline {
-        masking::apply(&mut buf[h.start..h.end], h.key);
-        buf[4] = 130;
-        buf[5] = tag;
-        if tag == 126 {
-            buf[6] = buf[2];
-            buf[7] = buf[3];
-        }
-    } else {
-        let length = h.end - 4;
-        if length > out.bytes.len() - out.len {
-            out.overflow = true;
-            return Err(1011);
-        }
-        let dst = &mut out.bytes[out.len..out.len + length];
-        dst[0] = 130;
-        dst[1] = tag;
-        if tag == 126 {
-            dst[2] = buf[2];
-            dst[3] = buf[3];
-        }
-        if !masking::decode_into(&buf[h.start..h.end], &mut dst[h.start - 4..], h.key) {
-            out.overflow = true;
-            return Err(1011);
-        }
-        out.len += length;
-    }
-    Ok(Some(Forward { consumed: h.end, inline }))
+    Ok(Some(Forward { consumed, inline: transfer.inline }))
 }

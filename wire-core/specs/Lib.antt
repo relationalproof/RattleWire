@@ -1,4 +1,5 @@
-from RattleGenerated.Prelude use List, Some, length, ℕ, ◌-◌, ◌≡◌, ◌≤◌
+from RattleGenerated.Prelude use List, Some, length, ℕ, ◌++◌, ◌-◌, ◌≡◌, ◌≤◌, [], ◌∷◌, ◌⊎◌
+from Rattle.core.specs.Numbers.Bits use big_endian
 from native.List use get_elem?
 
 -- Exclusive endpoint of a CRLF CRLF sequence within the header budget.
@@ -7,3 +8,9 @@ terminator buf end =
   (4 ≤ end) × (end ≤ length buf) × (end ≤ 8192) ×
   (get_elem? buf (end - 4) ≡ Some 13) × (get_elem? buf (end - 3) ≡ Some 10) ×
   (get_elem? buf (end - 2) ≡ Some 13) × (get_elem? buf (end - 1) ≡ Some 10)
+
+-- Canonical unmasked final binary header for the decoded payload.
+abbrev pub binary : List ℕ → ℕ → Type 0
+binary head size =
+  ((size ≤ 125) × (head ≡ 130 ∷ size ∷ [])) ⊎
+  ((126 ≤ size) × (head ≡ (130 ∷ 126 ∷ []) ++ big_endian 2 size))

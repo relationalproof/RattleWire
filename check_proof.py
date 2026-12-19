@@ -14,7 +14,10 @@ MUTATIONS = [
     ("framing", "return Some(size + 2);", "return Some(size + 1);", "clause-short_write"),
     ("framing", "&[op, 126]", "&[op, 125]", "clause-long_write"),
     ("codec", "masking::apply(&mut buf[h.start..h.end], h.key);",
-     "masking::apply(&mut buf[h.start..h.end], [0; 4]);", "clause-bytes"),
+     "masking::apply(&mut buf[h.start..h.end], [0; 4]);", "get_or known.args.buf.new (h.start + j) 0 ≡ bit_xor"),
+    ("codec", "masking::apply(payload, h.key);", "masking::apply(payload, [0; 4]);", "inline_bytes"),
+    ("codec", "payload, h.key) {", "payload, [0; 4]) {", "get_or known.args.dst.new (t.frame.start - 4 + j) 0 ≡ bit_xor"),
+    ("codec", "&[130, 126]", "&[130, 125]", "clause-long"),
     ("masking", "lanes ^ mask", "lanes | mask", "get_or known.bitor.result i 0 ≡ bit_xor"),
 ]
 

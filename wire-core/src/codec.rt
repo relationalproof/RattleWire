@@ -50,3 +50,100 @@ pub fn decode_payload(buf: &mut [u8]) -> Result<Option<Header>, u16>
     masking::apply(&mut buf[h.start..h.end], h.key);
     Ok(Some(h))
 }
+
+// The four bytes removed from a client frame always come from its mask.
+// For an inline reply the output header starts at offset four in buf.
+#[total]
+#[inline(always)]
+fn binary_head(dst: &mut [u8], size: usize)
+    requires { size ≤ 4096 }
+    requires { ((size ≤ 125) × (length dst.old ≡ 2)) ⊎ ((126 ≤ size) × (length dst.old ≡ 4)) }
+    ensures short { size ≤ 125 → dst.new ≡ 130 ∷ size ∷ [] }
+    ensures long { 126 ≤ size → dst.new ≡ (130 ∷ 126 ∷ []) ++ big_endian 2 size }
+{
+    if size <= 125 {
+        dst.copy_from_slice(&[130, size as u8]);
+    } else {
+        let (tag, length) = dst.split_at_mut(2);
+        tag.copy_from_slice(&[130, 126]);
+        length.copy_from_slice(&(size as u16).to_be_bytes());
+    }
+}
+
+#[derive(Clone, Copy)]
+pub struct Transfer {
+    pub frame: Header,
+    pub inline: bool,
+}
+
+#[total]
+#[inline(always)]
+pub fn forward(buf: &mut [u8], dst: &mut [u8], empty: bool) -> Result<Option<Transfer>, u16>
+    ensures partial { result ≡ Ok None → (buf.new ≡ buf.old) × (dst.new ≡ dst.old) }
+    ensures rejected { (c : ℕ) → result ≡ Err c → (buf.new ≡ buf.old) × (dst.new ≡ dst.old) }
+    ensures range {
+        (t : _) → result ≡ Ok (Some t) →
+        (6 ≤ t.frame.start) × (t.frame.start ≤ t.frame.end) × (t.frame.end ≤ length buf.old) ×
+        (t.frame.end - t.frame.start ≤ 4096) × (at_byte buf.old 0 ≡ Some 130)
+    }
+    ensures key {
+        (t : _) (a b c d : ℕ) → result ≡ Ok (Some t) →
+        at_byte buf.old (t.frame.start - 4) ≡ Some a → at_byte buf.old (t.frame.start - 3) ≡ Some b →
+        at_byte buf.old (t.frame.start - 2) ≡ Some c → at_byte buf.old (t.frame.start - 1) ≡ Some d →
+        t.frame.key ≡ a ∷ b ∷ c ∷ d ∷ []
+    }
+    ensures inline_storage {
+        (t : _) → result ≡ Ok (Some t) → t.inline ≡ true →
+        (empty ≡ true) × (t.frame.end ≡ length buf.old) × (dst.new ≡ dst.old) ×
+        (take 4 buf.new ≡ take 4 buf.old)
+    }
+    ensures batch_storage {
+        (t : _) → result ≡ Ok (Some t) → t.inline ≡ false →
+        (t.frame.end - 4 ≤ length dst.old) × (buf.new ≡ buf.old) ×
+        (drop (t.frame.end - 4) dst.new ≡ drop (t.frame.end - 4) dst.old)
+    }
+    ensures inline_head {
+        (t : _) → result ≡ Ok (Some t) → t.inline ≡ true →
+        specs.binary (take (t.frame.start - 4) (drop 4 buf.new)) (t.frame.end - t.frame.start)
+    }
+    ensures batch_head {
+        (t : _) → result ≡ Ok (Some t) → t.inline ≡ false →
+        specs.binary (take (t.frame.start - 4) dst.new) (t.frame.end - t.frame.start)
+    }
+    ensures inline_bytes {
+        (t : _) (j : ℕ) → result ≡ Ok (Some t) → t.inline ≡ true → j < t.frame.end - t.frame.start →
+        get_or buf.new (t.frame.start + j) 0 ≡
+        bit_xor (get_or buf.old (t.frame.start + j) 0) (get_or t.frame.key (j % 4) 0)
+    }
+    ensures batch_bytes {
+        (t : _) (j : ℕ) → result ≡ Ok (Some t) → t.inline ≡ false → j < t.frame.end - t.frame.start →
+        get_or dst.new (t.frame.start - 4 + j) 0 ≡
+        bit_xor (get_or buf.old (t.frame.start + j) 0) (get_or t.frame.key (j % 4) 0)
+    }
+{
+    let h = match header(buf) {
+        Err(code) => return Err(code),
+        Ok(None) => return Ok(None),
+        Ok(Some(h)) => h,
+    };
+    if h.op != 130 {
+        return Err(1002);
+    }
+    let size = h.end - h.start;
+    if buf.len() == h.end && empty {
+        let (head, payload) = buf[4..].split_at_mut(h.start - 4);
+        binary_head(head, size);
+        masking::apply(payload, h.key);
+        return Ok(Some(Transfer { frame: h, inline: true }));
+    }
+    let n = h.end - 4;
+    if n > dst.len() {
+        return Err(1011);
+    }
+    let (head, payload) = dst[..n].split_at_mut(h.start - 4);
+    binary_head(head, size);
+    if !masking::decode_into(&buf[h.start..h.end], payload, h.key) {
+        return Err(1011);
+    }
+    Ok(Some(Transfer { frame: h, inline: false }))
+}

@@ -10,6 +10,8 @@ from Rattle.wire_core.crate.needs use
     masking-decode_into-quarter-preserved-goal,
     masking-apply-vectors-preserved-goal, masking-apply-tail-preserved-goal,
     masking-pattern-returns-clause-repeated-goal, masking-xor-returns-clause-lane-goal
+from Rattle.wire_core.crate.needs use codec-forward-returns-clause-batch_storage-goal,
+    codec-forward-returns-clause-batch_bytes-goal
 from native.List use ext_get_or
 from Rattle.wire_core.crate.needs use codec-decode_payload-returns-clause-prefix-goal,
     codec-decode_payload-returns-clause-suffix-goal, codec-decode_payload-returns-clause-bytes-goal
@@ -81,3 +83,11 @@ codec-decode_payload-returns-clause-suffix known h ok =
 pub codec-decode_payload-returns-clause-bytes {𝓁} : codec-decode_payload-returns-clause-bytes-goal {𝓁}
 codec-decode_payload-returns-clause-bytes known h j ok inside =
   grind (lengths, elements, known.apply.ensures.unmasked j)
+
+pub codec-forward-returns-clause-batch_storage {𝓁} : codec-forward-returns-clause-batch_storage-goal {𝓁}
+codec-forward-returns-clause-batch_storage known t ok batch =
+  (grind_qf, grind_qf, ext_get_or 0 _ _ (grind lengths) (λ i inside. grind (lengths, elements)))
+
+pub codec-forward-returns-clause-batch_bytes {𝓁} : codec-forward-returns-clause-batch_bytes-goal {𝓁}
+codec-forward-returns-clause-batch_bytes known t j ok batch inside =
+  grind (lengths, elements, known.decode_into.ensures.unmasked (grind_qf) j)
