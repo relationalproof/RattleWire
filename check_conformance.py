@@ -61,9 +61,12 @@ def http_cases(addr):
         for _ in range(2):
             assert headers(s).startswith(b"HTTP/1.1 200 ")
             assert receive(s, 2) == b"ok"
-    with connect(addr) as s:
-        s.sendall(exact[:-4] + b"a\r\n\r")
-        assert headers(s).startswith(b"HTTP/1.1 400 ")
+    # A larger receive buffer can hold the complete terminator one byte
+    # beyond the HTTP budget. Both inputs must fail at the same limit.
+    for ending in (b"a\r\n\r", b"a\r\n\r\n"):
+        with connect(addr) as s:
+            s.sendall(exact[:-4] + ending)
+            assert headers(s).startswith(b"HTTP/1.1 400 ")
 
     with connect(addr) as s:
         request = WS.replace(b": websocket", b": example,\tWebSocket")
@@ -512,14 +515,14 @@ def mixed_messages(addr):
             assert receive(s, len(expected)) == expected
 
 
-if __name__ == "__main__":
+def run(servers):
     node = shutil.which("node")
     if node and subprocess.check_output(
             [node, "-p", "typeof WebSocket"], text=True, timeout=5).strip() != "function":
         node = None
     if not node:
         print("Skipping independent WebSocket client (need Node.js with built-in WebSocket)")
-    for binary, mode in SERVERS:
+    for binary, mode in servers:
         with server(binary, workers=mode) as (addr, _):
             http_cases(addr)
             request_line_cases(addr)
@@ -536,3 +539,7 @@ if __name__ == "__main__":
             if node:
                 subprocess.run([node, "tests/interop.mjs", str(addr[1])], check=True, timeout=10)
             print(binary, mode or "native", "compatibility cases passed", flush=True)
+
+
+if __name__ == "__main__":
+    run(SERVERS)
