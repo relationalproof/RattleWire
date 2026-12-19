@@ -196,6 +196,12 @@ MUTATIONS = [
     ("handoff", "Err(code) => return Err(code)", "Err(code) => return Err(1007)", "clause-rejected"),
     ("handoff", "&& forward(handler)", "&& forward(handler) && forward(handler)",
      "this value may have been moved"),
+    ("handoff", "Final::Reply(message(handler, Message::Text(text)))",
+     "Final::Reply(Action::Ignore)", "clause-text"),
+    ("handoff", "Final::Reply(message(handler, Message::Binary(bytes)))",
+     "Final::Reply(message(handler, Message::Binary(&[])))", "clause-binary"),
+    ("handoff", "Opcode::Ping => Final::Ping", "Opcode::Ping => Final::Pong", "clause-control"),
+    ("handoff", "*cursor += frame.consumed;", "*cursor += 0;", "clause-consumed"),
 ]
 
 
