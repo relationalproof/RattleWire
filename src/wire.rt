@@ -2,12 +2,8 @@
 
 // Synchronous boundary. No reference into the host's buffers survives
 // this call. Only the host schedules asynchronous socket operations.
-mod accept;
-mod limits;
-mod mask;
-mod protocol;
 
-use protocol::Mode;
+use wire_core::protocol::{self, Mode};
 use std::alloc::Heap;
 
 #[global_allocator]

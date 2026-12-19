@@ -19,7 +19,7 @@ the Rattle parser and copied its contents into the host's reply array.
   from the connection's input buffer.
 - The [C host interface](src/wire.rt) lends its output slice directly to
   the parser for the duration of a call.
-- [Batched binary frames](src/protocol.rt) decode directly into their
+- [Batched binary frames](wire-core/src/protocol.rt) decode directly into their
   destination. The mask loop handles 32 bytes, then four bytes, then any
   remaining tail. A short output buffer suppresses the reply and closes
   the connection.

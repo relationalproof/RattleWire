@@ -1,12 +1,8 @@
 #![dialect(Rust)]
 
-mod accept;
-mod limits;
-mod mask;
 mod poller;
-mod protocol;
 
-use protocol::Mode;
+use wire_core::protocol::{self, Mode};
 use std::io::{self, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::os::fd::AsRawFd;

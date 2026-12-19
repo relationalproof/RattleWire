@@ -4,7 +4,7 @@
 
 **An HTTP/1.1 and WebSocket echo server written in [Rattle](https://github.com/anthropics/rattle).**
 RattleWire runs on x86-64 Linux and compares a pure Rattle epoll server
-with an experimental io_uring host. Both use the [same protocol parser](src/protocol.rt).
+with an experimental io_uring host. Both use the [same protocol parser](wire-core/src/protocol.rt).
 The load generator checks every reply.
 
 [Quick start](#quick-start) · [Tests](#tests) · [Buffer and scaling results](BUFFERS.md) · [Backend results](RESULTS.md) · [Proof scope](#proof-scope)
@@ -78,7 +78,7 @@ one operation in flight per descriptor so buffers stay live through
 ## Proof scope
 
 The O3 `ws_echo` build checks Rattle proofs with fallback disabled. The
-[frame length contract](src/limits.rt) specifies the header and mask
+[frame length contract](wire-core/src/limits.rt) specifies the header and mask
 overhead, rejects out-of-range or non-minimal lengths, and bounds the
 input frame size at 4,104 bytes. Protocol conformance, progress under
 load and the socket lifecycle are tested empirically.
