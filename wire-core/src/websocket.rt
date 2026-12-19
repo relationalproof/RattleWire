@@ -1,4 +1,4 @@
-use crate::{framing, mask, Output};
+use crate::{framing, masking, Output};
 
 #[derive(Clone, Copy)]
 pub enum Opcode {
@@ -51,7 +51,7 @@ pub fn decode(buf: &mut [u8]) -> Result<Option<Frame<'_>>, u16> {
         _ => Opcode::Pong,
     };
     let payload = &mut buf[h.start..h.end];
-    mask::apply(payload, h.key);
+    masking::apply(payload, h.key);
     validate(h.op, payload)?;
     Ok(Some(Frame { opcode, payload, consumed: h.end }))
 }
@@ -101,7 +101,7 @@ pub fn forward_binary(buf: &mut [u8], out: &mut Output<'_>) -> Result<Option<For
     let tag = buf[1] & 127;
     let inline = buf.len() == h.end && out.len == 0;
     if inline {
-        mask::apply(&mut buf[h.start..h.end], h.key);
+        masking::apply(&mut buf[h.start..h.end], h.key);
         buf[4] = 130;
         buf[5] = tag;
         if tag == 126 {
@@ -121,7 +121,10 @@ pub fn forward_binary(buf: &mut [u8], out: &mut Output<'_>) -> Result<Option<For
             dst[2] = buf[2];
             dst[3] = buf[3];
         }
-        mask::decode_into(&buf[h.start..h.end], &mut dst[h.start - 4..], h.key);
+        if !masking::decode_into(&buf[h.start..h.end], &mut dst[h.start - 4..], h.key) {
+            out.overflow = true;
+            return Err(1011);
+        }
         out.len += length;
     }
     Ok(Some(Forward { consumed: h.end, inline }))

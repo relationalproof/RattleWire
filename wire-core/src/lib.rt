@@ -4,7 +4,6 @@ mod accept;
 mod framing;
 pub mod http;
 pub mod limits;
-mod mask;
 mod masking;
 pub mod websocket;
 

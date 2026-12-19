@@ -1,7 +1,7 @@
 from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 
-from Rattle.wire_core.crate.given use masking-apply-given
+from Rattle.wire_core.crate.given use masking-apply-given, masking-decode_into-given
 from RattleGenerated.Prelude use List, bit_xor, length, ℕ, ◌%◌, ◌-◌, ◌<◌, ◌≡◌, ◌≤◌
 from native.List use get_or
 
@@ -20,4 +20,20 @@ masking-apply = record {
   vectors-measure = λ now. length now.data - now.i;
   tail = λ now. prefix now.args.data.old now.data.old now.key now.i;
   tail-measure = λ now. length now.data - now.i;
+}
+
+abbrev pub copied : List ℕ → List ℕ → List ℕ → ℕ → Type 0
+copied src dst key i =
+  (i ≤ length src) ×
+  ((j : ℕ) → j < i →
+    get_or dst j 0 ≡ bit_xor (get_or src j 0) (get_or key (j % 4) 0))
+
+abbrev pub masking-decode_into {𝓁} : masking-decode_into-given {𝓁, _}
+masking-decode_into = record {
+  vectors = λ now. (now.i % 4 ≡ 0) × copied now.src.now now.dst.old now.key now.i;
+  vectors-measure = λ now. length now.src - now.i;
+  words = λ now. (now.i % 4 ≡ 0) × copied now.src.now now.dst.old now.key now.i;
+  words-measure = λ now. length now.src - now.i;
+  tail = λ now. copied now.src.now now.dst.old now.key now.i;
+  tail-measure = λ now. length now.src - now.i;
 }
