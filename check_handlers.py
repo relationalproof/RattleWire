@@ -76,6 +76,32 @@ def numbered(i):
     return i.to_bytes(4, "big") + b"*" * 4092
 
 
+def check_tcp_drain(addr, proc):
+    # Isolate the transport from all other connections. The read side
+    # stays alive after FIN only until EOF, one buffer or the deadline.
+    fds = Path(f"/proc/{proc.pid}/fd")
+    for send_tail in (True, False):
+        with connect(addr) as s:
+            upgrade(s)
+            live = len(list(fds.iterdir()))
+            s.sendall(frame(129, b"hello") + frame(193, b"invalid"))
+            expect(s, 129, b"hello")
+            expect(s, 136, struct.pack(">H", 1002))
+            assert s.recv(1) == b""
+            start = time.monotonic()
+            if send_tail:
+                # If re-dispatched this message would panic the probe.
+                s.sendall(frame(129, b"after-close").ljust(8191, b"x"))
+                time.sleep(.03)
+                assert len(list(fds.iterdir())) == live
+                s.sendall(b"x")
+            while len(list(fds.iterdir())) >= live and time.monotonic() - start < 1.5:
+                time.sleep(.005)
+            assert len(list(fds.iterdir())) < live
+            elapsed = time.monotonic() - start
+            assert elapsed < .4 if send_tail else .4 <= elapsed < 1.5
+
+
 def check_close_wait(addr):
     local = frame(129, b"close")
     reason = struct.pack(">H", 1008)
@@ -142,6 +168,7 @@ def check_probe(workers, port=None, binary=PROBE):
     with server(binary, workers=workers, mode=None if port is None else str(port)) as (addr, proc):
         if port:
             assert addr[1] == port
+        check_tcp_drain(addr, proc)
         check_close_wait(addr)
         for route in (b"/error", b"/oversize"):
             with connect(addr) as s:
