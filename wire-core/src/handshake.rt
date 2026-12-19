@@ -11,7 +11,7 @@ fn digit(b: u8) -> bool
 }
 
 #[total]
-pub fn valid_key(key: &[u8]) -> bool
+fn valid_key(key: &[u8]) -> bool
     ensures canonical { result ≡ true → specs.nonce key.now }
     ensures complete { specs.nonce key.now → result ≡ true }
 {
@@ -31,4 +31,77 @@ pub fn valid_key(key: &[u8]) -> bool
         i += 1;
     }
     true
+}
+
+ghost { from native.List use get_elem? as at_byte };
+
+// A second occurrence rejects the request even when its value agrees.
+#[total]
+#[inline(always)]
+pub fn unique<T: Copy>(slot: &mut Option<T>, value: T) -> Option<()>
+    ensures first { slot.old ≡ None → (result ≢ None) × (slot.new ≡ Some value) }
+    ensures duplicate { slot.old ≢ None → (result ≡ None) × (slot.new ≡ slot.old) }
+{
+    if slot.is_some() {
+        return None;
+    }
+    *slot = Some(value);
+    Some(())
+}
+
+#[total]
+#[inline(always)]
+pub fn version13(value: &[u8]) -> bool
+    ensures exact {
+        result ≡ true → (length value.now ≡ 2) ×
+        (at_byte value.now 0 ≡ Some 49) × (at_byte value.now 1 ≡ Some 51)
+    }
+    ensures supported {
+        length value.now ≡ 2 → at_byte value.now 0 ≡ Some 49 →
+        at_byte value.now 1 ≡ Some 51 → result ≡ true
+    }
+{
+    value.len() == 2 && value[0] == 49 && value[1] == 51
+}
+
+// Outer None rejects malformed HTTP. Some(None) leaves an ordinary GET
+// available to the application, including unsupported upgrade versions.
+#[total]
+#[inline]
+pub fn select(host: bool, upgrade: bool, connection: bool, close: bool,
+              version: Option<bool>, key: Option<&[u8]>) -> Option<Option<&[u8]>>
+    ensures required {
+        (k : _) → result ≡ Some (Some k) →
+        (host ≡ true) × (upgrade ≡ true) × (connection ≡ true) × (close ≡ false) ×
+        (version ≡ Some true) × (key ≡ Some k) × specs.nonce k.now
+    }
+    ensures eligible {
+        (k : _) → host ≡ true → upgrade ≡ true → connection ≡ true → close ≡ false →
+        version ≡ Some true → key ≡ Some k → specs.nonce k.now → result ≡ Some (Some k)
+    }
+    ensures missing_host { host ≡ false → result ≡ None }
+    ensures missing_key {
+        upgrade ≡ true → connection ≡ true → close ≡ false → version ≡ Some true →
+        key ≡ None → result ≡ None
+    }
+    ensures candidate {
+        upgrade ≡ true → connection ≡ true → close ≡ false → version ≡ Some true →
+        result ≢ Some None
+    }
+    ensures ordinary {
+        host ≡ true → (upgrade ≡ false) ⊎ (connection ≡ false) ⊎ (close ≡ true) ⊎
+        (version ≢ Some true) → result ≡ Some None
+    }
+{
+    if !host {
+        return None;
+    }
+    if upgrade && connection && !close && matches!(version, Some(true)) {
+        let k = key?;
+        if !valid_key(k) {
+            return None;
+        }
+        return Some(Some(k));
+    }
+    Some(None)
 }

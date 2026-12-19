@@ -1,4 +1,4 @@
-use crate::{accept, scan, Output};
+use crate::{accept, handshake, scan, Output};
 
 fn has_token(value: &str, token: &str) -> bool {
     for part in value.split(',') {
@@ -53,7 +53,7 @@ fn request(bytes: &[u8]) -> Option<Request<'_>> {
     let mut connection = false;
     let mut close = false;
     let mut version = None;
-    let mut host = false;
+    let mut host = None;
     let mut key = None;
     for line in lines {
         let (name, raw) = line.strip_suffix('\r')?.split_once(':')?;
@@ -62,25 +62,19 @@ fn request(bytes: &[u8]) -> Option<Request<'_>> {
         }
         let value = raw.trim_ascii();
         if name.eq_ignore_ascii_case("Host") {
-            if host || value.is_empty() {
+            if value.is_empty() {
                 return None;
             }
-            host = true;
+            handshake::unique(&mut host, ())?;
         } else if name.eq_ignore_ascii_case("Upgrade") {
             upgrade = upgrade || has_token(value, "websocket");
         } else if name.eq_ignore_ascii_case("Connection") {
             connection = connection || has_token(value, "upgrade");
             close = close || has_token(value, "close");
         } else if name.eq_ignore_ascii_case("Sec-WebSocket-Version") {
-            if version.is_some() {
-                return None;
-            }
-            version = Some(value == "13");
+            handshake::unique(&mut version, handshake::version13(value.as_bytes()))?;
         } else if name.eq_ignore_ascii_case("Sec-WebSocket-Key") {
-            if key.is_some() {
-                return None;
-            }
-            key = Some(value);
+            handshake::unique(&mut key, value.as_bytes())?;
         } else if name.eq_ignore_ascii_case("Transfer-Encoding")
             || name.eq_ignore_ascii_case("Content-Length")
             || name.is_empty()
@@ -89,13 +83,9 @@ fn request(bytes: &[u8]) -> Option<Request<'_>> {
             return None;
         }
     }
-    if !host {
-        return None;
-    }
-    let accept = if upgrade && version == Some(true) && connection && !close {
-        Some(Accept { token: accept::token(key?.as_bytes())? })
-    } else {
-        None
+    let accept = match handshake::select(host.is_some(), upgrade, connection, close, version, key)? {
+        Some(k) => Some(Accept { token: accept::token(k)? }),
+        None => None,
     };
     Some(Request { target, close, accept, consumed: bytes.len() })
 }

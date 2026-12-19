@@ -41,7 +41,7 @@ fn compress(h: &mut [u32; 5], block: &[u8]) {
 }
 
 pub fn token(key: &[u8]) -> Option<[u8; 28]> {
-    if !crate::handshake::valid_key(key) {
+    if key.len() != 24 {
         return None;
     }
     let mut input = [0u8; 128];
