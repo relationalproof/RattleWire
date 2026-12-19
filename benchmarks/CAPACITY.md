@@ -268,6 +268,55 @@ range recomputes the correlation six times, omitting a different pair
 each time. A wide range signals sensitivity to individual observations.
 These descriptive values never alter the throughput verdict.
 
+### Cross-checking sibling activity against network interrupts
+
+A reserved core can still receive device interrupts. The
+[Linux networking guide](https://docs.kernel.org/networking/scaling.html)
+describes the queue-to-IRQ mapping. On a host where a network interface
+has one MSI vector, the optional [observer](irq_watch.py) reads its
+`effective_affinity_list`, the interrupt count for that vector and the
+CPU's `NET_RX` count once per second. See the
+[Linux procfs documentation](https://docs.kernel.org/filesystems/proc.html)
+for the kernel counters. The observer does not change IRQ affinity.
+
+Choose an interface that targets the sibling under investigation.
+In a shell outside the reservation on the same host, set `IFACE` to
+that interface and start the observer before the
+[ten-second run](#ten-second-trials-and-cpu-sensors). In this example
+the target is CPU 10 and the observer runs on CPU 0. Use a fresh file.
+Stop it with Ctrl-C after the last trial.
+
+```sh
+python3 -B -m benchmarks.irq_watch --interface "$IFACE" --cpu 10 --observer 0 --out build/irq.jsonl
+```
+
+Use the printed capacity directory for `DIR` and replay separately
+from the strict throughput checks.
+
+```sh
+python3 -B -m benchmarks.irq_report build/irq.jsonl "$DIR"/*-*.json
+```
+
+Each record after the metadata line contains the monotonic read start
+and finish in ns, whether the chosen CPU was the sole effective target,
+the cumulative NIC IRQ count on this CPU and its cumulative `NET_RX`
+softirq count. The trace omits device identifiers and packet data.
+
+The [report](irq_report.py) compares the first and last complete
+counter reads inside each client lifetime, including warmup, to match
+the sibling tick accounting as closely as possible. It divides each
+count difference by the time between read starts. The first and last
+partial seconds can fall outside this interval. Replay checks for
+decreasing counters, target changes within the included samples and
+gaps above 1.5 seconds including the edges. It prints the trials with
+peak busy time and event rates, plus every trial above the 5% limit.
+
+The NIC count covers one vector. `NET_RX` covers receive processing
+across the CPU. Neither count measures packets or CPU time. The
+`irq` and `softirq` ticks include all sources on that CPU. Simultaneous
+peaks provide a lead for diagnosis without identifying the source
+of every tick.
+
 ## Custom paired runs
 
 Use `--receive-capacities BEFORE AFTER` with `--isolation observe` on a
