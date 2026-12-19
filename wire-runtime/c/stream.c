@@ -11,7 +11,7 @@ static bool dispatch(struct stream *s) {
         return false;
     if (r.offset) {
         // This response consumes the whole read. There is no suffix to move.
-        if (r.used != s->filled || r.offset > r.used || r.length != r.used - r.offset)
+        if (r.used != s->filled || r.offset >= r.used || r.length != r.used - r.offset)
             return false;
         s->reply = s->input + r.offset;
     } else {

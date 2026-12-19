@@ -87,11 +87,31 @@ int main(void) {
     assert(written(&s, 1) && calls == before + 1);
     assert(!s.more && !s.pending && s.filled == 2);
 
+    // Two consecutive continuations, with every split of each reply.
+    for (size_t split = 1; split <= 3; ++split) {
+        s = (struct stream){.fd = 17};
+        memcpy(s.input, "abcdef", 6);
+        answer = (struct reply){2, 0, 3, WEBSOCKET, 1};
+        assert(received(&s, 6));
+        for (size_t left = 4; left; left -= 2) {
+            assert(s.more && s.filled == left && !memcmp(s.input, "abcdef" + (6 - left), left));
+            size_t prior = calls;
+            answer.more = left != 2;
+            assert(written(&s, split));
+            if (split < 3) {
+                assert(calls == prior && !received(&s, 1));
+                assert(written(&s, 3 - split));
+            }
+            assert(calls == prior + 1 && s.pending == 3 && !s.sent);
+        }
+        assert(!s.filled && !s.more && written(&s, 3) && !s.pending);
+    }
+
     const struct reply rejected[] = {
         {1, 0, 3, HTTP, 2}, {0, 0, 3, HTTP, 1}, {4, 0, 3, HTTP, 1},
         {1, 0, 0, HTTP, 1}, {1, 0, 3, CLOSING, 1},
         {5, 0, 0, HTTP, 0}, {0, 0, 0, 4, 0}, {3, 1, 2, WEBSOCKET, 0},
-        {4, 5, 0, WEBSOCKET, 0}, {4, 1, 1, WEBSOCKET, 0},
+        {4, 4, 0, WEBSOCKET, 0}, {4, 5, 0, WEBSOCKET, 0}, {4, 1, 1, WEBSOCKET, 0},
         {4, 0, sizeof(s.output) + 1, HTTP, 0}, {4, 0, 0, CLOSING, 0},
     };
     for (size_t i = 0; i < sizeof(rejected) / sizeof(*rejected); ++i) {
