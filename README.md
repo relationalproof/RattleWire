@@ -206,6 +206,11 @@ backend fails the full suite.
 
 ## Benchmark findings
 
+The [HTTP request parser comparison](benchmarks/PROOFS.md#http-request-parsing)
+measured 96 fewer server user instructions per `GET /health` reply
+(6.4–7.4%). Throughput wins split evenly in both workloads. Batch p99
+rose 7.4% for 64 requests per write on the shared host.
+
 The [HTTP field parser comparison](benchmarks/PROOFS.md#http-field-parser)
 measured about 13 extra user instructions per `GET /health` reply
 (roughly 1%). Median throughput rose on the shared host, but single-request

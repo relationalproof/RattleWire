@@ -122,3 +122,33 @@ python3 -B compare.py --baseline build/before --candidate build/after \
   --first-cpu 0 --clients 8-15 --connections 64 --rounds 4 --seconds 2 \
   --perf --case 0 1 --case 0 64 --out build/http-fields.json
 ```
+
+## HTTP request parsing
+
+The [public HTTP parser](../CONFORMANCE.md#http-request-parsing) now
+checks the GET line, validates UTF-8 separately in the target and field
+block, and connects the first complete header to the upgrade decision.
+The [16 trials](../results/http-request.json) compare `bec356d` and
+`b98258a` on the same short `GET /health` workload as the
+[field parser study](#http-field-parser). The baseline server and client
+hashes match the previous study's final pair. The measurements below
+come from a new set of four alternating rounds.
+
+| Requests per write | Replies/s | Change | Wins | Batch p99 µs | User instructions/reply |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 1 | 108,993 → 110,163 | +1.1% | 2/4 | 3,532.8 → 3,414.6 | 1,507 → 1,411 |
+| 64 | 4,290,847 → 4,277,155 | −0.3% | 2/4 | 3,257.3 → 3,498.5 | 1,293 → 1,197 |
+
+The server retired about 96 fewer user instructions per reply in both
+cases (6.4% and 7.4%). Throughput wins split evenly. Single-request p99
+fell by 3.3% while batch p99 rose by 7.4%. Scheduling delays were
+substantial on this shared host. For single requests the baseline spent
+a median 2.38 µs per reply waiting on the run queue. Repeat on reserved
+CPUs before drawing conclusions about wall-clock speed or latency.
+The workload excludes WebSocket handshakes and long headers.
+
+Run `python3 -B compare.py --report results/http-request.json` to
+recompute the table. To repeat the trials, use the commands above with
+the two revisions in this section and change the output path to
+`build/http-request.json`. Build the shared client at `bec356d` to use
+the same load generator source as the archived run.
