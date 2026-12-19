@@ -31,6 +31,33 @@ and [proof steps](wire-core/proofs/Lib.antt) are part of the build.
 | [Stream dispatch](wire-core/src/fragments/streaming/dispatch.rt) | Success bounds the cursor. Waiting preserves decoder state and produces no delivery. A delivery implies positive progress and carries the ready chunk or completed whole message. Errors preserve the cursor. |
 | [Batch handling](wire-core/src/batch.rt) | Early flush requires a proper input prefix, an open batch and more than 12,032 queued bytes. Native compaction retains the exact unread suffix and its length. |
 
+## Closing a connection
+
+The [connection module](wire-core/src/connection.rt) checks three
+functions used by the [dispatcher](wire-server/src/lib.rt) and
+[native loop](wire-runtime/src/lib.rt).
+
+| Function | Contract |
+| --- | --- |
+| `finish` | Only Open can start a WebSocket Close. The mode becomes Closing even on failure. Further calls leave the queue and mode unchanged. For a healthy queue with enough room, a valid payload of up to 125 bytes is echoed exactly. An invalid handler code yields 1011. Earlier replies stay in order. A failed append preserves bytes and length, and overflow suppresses the batch. |
+| `next` | Pending bytes require Write. With zero pending bytes, Closing requires Disconnect even if the caller requests another dispatch. Only Http can select Request and only Open can select Frame. Both require zero pending bytes and a request to resume. |
+| `written` | Accept a positive count within the remaining buffer. The extended sent prefix is the old prefix followed by exactly the accepted bytes. The new suffix is the old suffix with those bytes removed. A zero or excessive count leaves the cursor unchanged. |
+
+The [core tests](tests/codecs/src/main.rt) exercise all 65,536 handler
+codes, every permitted payload length, exact and undersized output and
+every split of the Pong plus Close fixture. The [socket tests](check_handlers.py)
+delay reads of 8 MiB of replies before a peer Close, application Close,
+invalid handler code, invalid RSV bit or invalid UTF-8 reason. Each case
+requires all earlier replies, one Close and EOF. A trailing message would
+panic if the server called its handler.
+
+These contracts govern the decision and the supplied buffers. Delivery
+to a remote application, scheduling, actual syscall results and the
+[C host](wire-runtime/c/stream.c) remain outside the proof. A fatal
+write error can interrupt delivery. The server half-closes the TCP write
+side after draining and releases the socket without waiting for a
+reciprocal WebSocket Close. See the [case 3.4 observations](AUTOBAHN.md#case-34-during-dispatcher-testing).
+
 ## Stream conservation
 
 For a fresh decoder, the [AnTT proof](wire-core/proofs/Stream.antt)

@@ -85,7 +85,11 @@ message, including messages split over multiple masked frames. The
 4,096-byte limit is cumulative. A UTF-8 character may cross both frame
 and TCP boundaries.
 The runtime answers Ping with Pong, consumes Pong, echoes a peer Close
-and handles malformed input before application dispatch.
+and handles malformed input before application dispatch. Entering
+[Closing](../CONFORMANCE.md#closing-a-connection) stops further requests
+and callbacks. The server drains earlier replies and the Close in order,
+then shuts down the TCP write side. It does not wait for the peer to
+acknowledge a server-initiated Close.
 
 | Return value | Wire behavior |
 | --- | --- |

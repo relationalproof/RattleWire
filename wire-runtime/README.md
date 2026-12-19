@@ -77,8 +77,10 @@ not scrub storage. Only the new message's written prefix is visible.
    `offset` for an inline reply. Inline replies consume all input. Retain
    the unsent bytes after a short write. Resume the write before any read
    or callback. A retryable error leaves the operation in place.
-4. When output drains, close if the mode is Closing. If `more` is set,
-   dispatch the retained suffix immediately. An incomplete suffix without
+4. When output drains in Closing, request `shutdown(SHUT_WR)` before
+   releasing the socket. This is best effort. The server does not wait
+   for a peer Close. In a live mode, if `more` is set, dispatch the
+   retained suffix immediately. An incomplete suffix without
    `more` waits for another read. The [stream checks](c/stream.c) reject
    continuations without both input and output progress.
 5. EOF, reset, fatal errors and cancelled completions discard the session.

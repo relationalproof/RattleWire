@@ -114,6 +114,16 @@ prefix carried to the next window. The decoder accepts minimal 16-bit
 and 64-bit lengths, rejecting the reserved high bit. See the
 [codec tests](../tests/codecs/src/main.rt) for partial headers and masks.
 
+## Closing a WebSocket
+
+Use [`connection::finish(&mut mode, &mut output, payload)`](src/connection.rt)
+for a decoded peer Close or the two big-endian bytes of a local status
+code. It moves Open to Closing and returns whether a Close was queued.
+An invalid code falls back to 1011. A repeated call cannot queue another
+Close. Check for output overflow before writing. Use `connection::next`
+to prioritize pending output and `connection::written` to advance a write
+cursor. Disconnect when Closing has no pending bytes.
+
 ## Output ownership
 
 Create a fresh `Output::new(&mut storage)` for each batch. Encoders append
