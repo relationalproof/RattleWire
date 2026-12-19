@@ -1,0 +1,68 @@
+pub use wire_core::http::Request;
+
+/// Borrow from the request or connection state until synchronous encoding.
+pub enum Response<'a> {
+    Ok(&'a [u8]),
+    Upgrade,
+    NotFound,
+    BadRequest,
+    Error,
+}
+
+pub trait HttpHandler {
+    fn on_request<'a>(&'a mut self, request: &'a Request<'_>) -> Response<'a>;
+}
+
+pub enum Message<'a> {
+    Text(&'a str),
+    Binary(&'a [u8]),
+}
+
+pub enum Action<'a> {
+    Text(&'a str),
+    Binary(&'a [u8]),
+    Ignore,
+    Close(u16),
+    Error,
+}
+
+pub trait WebSocketHandler {
+    fn on_message<'a>(&'a mut self, message: Message<'a>) -> Action<'a>;
+
+    /// Opt into forwarding binary frames verbatim, bypassing on_message.
+    fn forward_binary(&self) -> bool {
+        false
+    }
+}
+
+/// Reference policy for the CLI and C host.
+pub struct Echo;
+
+impl Default for Echo {
+    fn default() -> Self {
+        Echo
+    }
+}
+
+impl HttpHandler for Echo {
+    fn on_request<'a>(&'a mut self, request: &'a Request<'_>) -> Response<'a> {
+        match request.target {
+            "/health" => Response::Ok(b"ok"),
+            "/ws" => Response::Upgrade,
+            _ => Response::BadRequest,
+        }
+    }
+}
+
+impl WebSocketHandler for Echo {
+    fn on_message<'a>(&'a mut self, message: Message<'a>) -> Action<'a> {
+        match message {
+            Message::Text(text) => Action::Text(text),
+            Message::Binary(data) => Action::Binary(data),
+        }
+    }
+
+    fn forward_binary(&self) -> bool {
+        true
+    }
+}

@@ -1,5 +1,8 @@
 #![dialect(Rust)]
 
+mod handlers;
+
+pub use handlers::{Action, Echo, HttpHandler, Message, Request, Response, WebSocketHandler};
 use wire_core::http;
 use wire_core::websocket::{self, Opcode};
 pub use wire_core::Output;
@@ -11,43 +14,65 @@ pub enum Mode {
     Closing,
 }
 
-fn http_request(mode: &mut Mode, buf: &[u8], out: &mut Output<'_>) -> usize {
-    let mut used = 0;
-    match http::parse(buf) {
+fn http_request<H: HttpHandler>(
+    handler: &mut H,
+    mode: &mut Mode,
+    buf: &[u8],
+    out: &mut Output<'_>,
+) -> usize {
+    let req = match http::parse(buf) {
+        Ok(Some(req)) => req,
         Ok(None) => return 0,
-        Ok(Some(req)) => {
-            used = req.consumed;
-            if req.target == "/health" {
-                http::ok(out, b"ok", req.close);
-                if req.close {
-                    *mode = Mode::Closing;
-                }
-                return used;
-            }
-            if req.target == "/ws" {
-                if let Some(token) = req.accept {
-                    http::upgrade(out, &token);
-                    *mode = Mode::Open;
-                    return used;
-                }
+        Err(()) => {
+            http::bad_request(out);
+            *mode = Mode::Closing;
+            return 0;
+        }
+    };
+    if req.close {
+        *mode = Mode::Closing;
+    }
+    match handler.on_request(&req) {
+        Response::Ok(body) if body.len() <= 4096 => http::ok(out, body, req.close),
+        Response::NotFound => http::not_found(out, req.close),
+        Response::Upgrade => {
+            if let Some(token) = &req.accept {
+                http::upgrade(out, token);
+                *mode = Mode::Open;
+            } else {
+                http::bad_request(out);
+                *mode = Mode::Closing;
             }
         }
-        Err(()) => {}
+        Response::BadRequest => {
+            http::bad_request(out);
+            *mode = Mode::Closing;
+        }
+        _ => {
+            http::internal_error(out);
+            *mode = Mode::Closing;
+        }
     }
-    http::bad_request(out);
-    *mode = Mode::Closing;
-    used
+    req.consumed
 }
 
 fn close(mode: &mut Mode, out: &mut Output<'_>, code: u16) -> usize {
-    websocket::encode(out, Opcode::Close, &code.to_be_bytes());
+    if !websocket::encode(out, Opcode::Close, &code.to_be_bytes()) {
+        websocket::encode(out, Opcode::Close, &1011u16.to_be_bytes());
+    }
     *mode = Mode::Closing;
     0
 }
 
 #[inline(always)]
-fn frame(mode: &mut Mode, buf: &mut [u8], out: &mut Output<'_>, inline: &mut bool) -> usize {
-    if buf[0] == 130 {
+fn frame<H: WebSocketHandler>(
+    handler: &mut H,
+    mode: &mut Mode,
+    buf: &mut [u8],
+    out: &mut Output<'_>,
+    inline: &mut bool,
+) -> usize {
+    if buf[0] == 130 && handler.forward_binary() {
         return match websocket::forward_binary(buf, out) {
             Ok(Some(reply)) => {
                 *inline = reply.inline;
@@ -62,31 +87,55 @@ fn frame(mode: &mut Mode, buf: &mut [u8], out: &mut Output<'_>, inline: &mut boo
         Ok(None) => return 0,
         Err(code) => return close(mode, out, code),
     };
-    let reply = match frame.opcode {
-        Opcode::Ping => Opcode::Pong,
+    let message = match frame.opcode {
+        Opcode::Ping => {
+            websocket::encode(out, Opcode::Pong, frame.payload);
+            return frame.consumed;
+        }
         Opcode::Pong => return frame.consumed,
         Opcode::Close => {
+            websocket::encode(out, Opcode::Close, frame.payload);
             *mode = Mode::Closing;
-            Opcode::Close
+            return frame.consumed;
         }
-        op => op,
+        Opcode::Text => Message::Text(std::str::from_utf8(frame.payload).unwrap()),
+        Opcode::Binary => Message::Binary(frame.payload),
     };
-    if !websocket::encode(out, reply, frame.payload) {
-        *mode = Mode::Closing;
+    let sent = match handler.on_message(message) {
+        Action::Text(text) => websocket::encode(out, Opcode::Text, text.as_bytes()),
+        Action::Binary(bytes) => websocket::encode(out, Opcode::Binary, bytes),
+        Action::Ignore => true,
+        Action::Close(code) => return close(mode, out, code),
+        Action::Error => false,
+    };
+    if !sent {
+        return close(mode, out, 1011);
     }
     frame.consumed
 }
 
-// Process coalesced requests. Leave an incomplete suffix for the next read.
-// Return the number consumed and, for an in-place reply, its start offset.
+// Reserve enough room for one maximum response and headers. When the
+// runtime flushes a batch it must resume retained input before reading.
+pub const OUTPUT_SIZE: usize = 16384;
+const RESPONSE_ROOM: usize = 4096 + 256;
+
 #[inline(always)]
-pub fn consume(mode: &mut Mode, buf: &mut [u8], out: &mut Output<'_>) -> (usize, Option<usize>) {
+pub fn dispatch<H: HttpHandler + WebSocketHandler>(
+    handler: &mut H,
+    mode: &mut Mode,
+    buf: &mut [u8],
+    out: &mut Output<'_>,
+    can_resume: bool,
+) -> (usize, Option<usize>, bool) {
     let mut inline = false;
     let mut used = 0;
     while used < buf.len() {
+        if can_resume && out.length() > OUTPUT_SIZE - RESPONSE_ROOM && !matches!(*mode, Mode::Closing) {
+            return (used, None, true);
+        }
         let n = match *mode {
-            Mode::Http => http_request(mode, &buf[used..], out),
-            Mode::Open => frame(mode, &mut buf[used..], out, &mut inline),
+            Mode::Http => http_request(handler, mode, &buf[used..], out),
+            Mode::Open => frame(handler, mode, &mut buf[used..], out, &mut inline),
             Mode::Closing => break,
         };
         if out.overflowed() {
@@ -94,12 +143,19 @@ pub fn consume(mode: &mut Mode, buf: &mut [u8], out: &mut Output<'_>) -> (usize,
             break;
         }
         if inline {
-            return (buf.len(), Some(used + 4));
+            return (buf.len(), Some(used + 4), false);
         }
         if n == 0 {
             break;
         }
         used += n;
     }
-    (used, None)
+    (used, None, false)
+}
+
+// The fixed echo policy fits one 8192-byte read in the C host's storage.
+#[inline(always)]
+pub fn consume(mode: &mut Mode, buf: &mut [u8], out: &mut Output<'_>) -> (usize, Option<usize>) {
+    let (used, inline, _) = dispatch(&mut Echo, mode, buf, out, false);
+    (used, inline)
 }

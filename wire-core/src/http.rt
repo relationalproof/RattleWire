@@ -126,3 +126,17 @@ pub fn bad_request(out: &mut Output<'_>) {
         b"HTTP/1.1 400 Bad Request\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
     );
 }
+
+pub fn not_found(out: &mut Output<'_>, close: bool) {
+    out.extend_from_slice(b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n");
+    if close {
+        out.extend_from_slice(b"Connection: close\r\n");
+    }
+    out.extend_from_slice(b"\r\n");
+}
+
+pub fn internal_error(out: &mut Output<'_>) {
+    out.extend_from_slice(
+        b"HTTP/1.1 500 Internal Server Error\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+    );
+}
