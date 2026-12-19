@@ -1,0 +1,97 @@
+#![dialect(Rattle)]
+
+use crate::codec;
+ghost { from Rattle.core.specs.Text.Utf8 use IsUtf8 };
+ghost { from native.List use get_or, get_elem? as at_byte };
+
+#[derive(Clone, Copy)]
+pub enum Opcode {
+    Text,
+    Binary,
+    Close,
+    Ping,
+    Pong,
+}
+
+#[derive(Drop)]
+pub struct Frame<'a> {
+    pub opcode: Opcode,
+    pub payload: &'a [u8],
+    pub consumed: usize,
+}
+
+#[total]
+pub fn validate(op: u8, data: &[u8]) -> Result<(), u16>
+    ensures text { op ≡ 129 → result ≡ Ok tt → IsUtf8 data.now }
+    ensures bad_text { op ≡ 129 → ¬ (IsUtf8 data.now) → result ≡ Err 1007 }
+    ensures close { op ≡ 136 → result ≡ Ok tt → specs.close_payload data.now }
+    ensures other { op ≢ 129 → op ≢ 136 → result ≡ Ok tt }
+{
+    if op == 129 && std::str::from_utf8(data).is_err() {
+        return Err(1007);
+    }
+    if op == 136 && !data.is_empty() {
+        if data.len() < 2 {
+            return Err(1002);
+        }
+        let code = u16::from_be_bytes([data[0], data[1]]);
+        if code < 1000 || matches!(code, 1004 | 1005 | 1006)
+            || (code > 1014 && code < 3000) || code >= 5000
+        {
+            return Err(1002);
+        }
+        if std::str::from_utf8(&data[2..]).is_err() {
+            return Err(1007);
+        }
+    }
+    Ok(())
+}
+
+/// Decode one complete masked client frame in place. Incomplete input is
+/// untouched. A protocol error returns a close code and is terminal.
+#[total]
+pub fn decode(buf: &mut [u8]) -> Result<Option<Frame<'_>>, u16>
+    ensures partial { result ≡ Ok None → buf.new ≡ buf.old }
+    ensures range {
+        (f : _) → result ≡ Ok (Some f) →
+        (f.consumed ≤ length buf.old) × (length f.payload.now ≤ 4096) ×
+        ((f.consumed ≡ length f.payload.now + 6) ⊎ (f.consumed ≡ length f.payload.now + 8))
+    }
+    ensures opcode {
+        (f : _) → result ≡ Ok (Some f) →
+        at_byte buf.old 0 ≡ Some (elim f.opcode [
+          | types.Text ↦ 129
+          | types.Binary ↦ 130
+          | types.Close ↦ 136
+          | types.Ping ↦ 137
+          | types.Pong ↦ 138
+        ])
+    }
+    ensures suffix { (f : _) → result ≡ Ok (Some f) → drop f.consumed buf.new ≡ drop f.consumed buf.old }
+    ensures text { (f : _) → result ≡ Ok (Some f) → at_byte buf.old 0 ≡ Some 129 → IsUtf8 f.payload.now }
+    ensures close { (f : _) → result ≡ Ok (Some f) → at_byte buf.old 0 ≡ Some 136 → specs.close_payload f.payload.now }
+    ensures bytes {
+        (f : _) (j : ℕ) → result ≡ Ok (Some f) → j < length f.payload.now →
+        get_or f.payload.now j 0 ≡
+        bit_xor (get_or buf.old (f.consumed - length f.payload.now + j) 0)
+                (get_or buf.old (f.consumed - length f.payload.now - 4 + j % 4) 0)
+    }
+{
+    let h = match codec::decode_payload(buf) {
+        Ok(Some(h)) => h,
+        Err(code) => return Err(code),
+        Ok(None) => return Ok(None),
+    };
+    let opcode = match h.op {
+        129 => Opcode::Text,
+        130 => Opcode::Binary,
+        136 => Opcode::Close,
+        137 => Opcode::Ping,
+        _ => Opcode::Pong,
+    };
+    let payload = &buf[h.start..h.end];
+    if let Err(code) = validate(h.op, payload) {
+        return Err(code);
+    }
+    Ok(Some(Frame { opcode, payload, consumed: h.end }))
+}

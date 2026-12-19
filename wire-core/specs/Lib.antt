@@ -1,5 +1,6 @@
-from RattleGenerated.Prelude use List, Some, length, ℕ, ◌++◌, ◌-◌, ◌≡◌, ◌≤◌, [], ◌∷◌, ◌⊎◌
+from RattleGenerated.Prelude use List, Some, drop, take, ◌<◌, ◌≢◌, length, ℕ, ◌++◌, ◌-◌, ◌≡◌, ◌≤◌, [], ◌∷◌, ◌⊎◌
 from Rattle.core.specs.Numbers.Bits use big_endian
+from Rattle.core.specs.Text.Utf8 use IsUtf8
 from native.List use get_elem?
 
 -- Exclusive endpoint of a CRLF CRLF sequence within the header budget.
@@ -14,3 +15,10 @@ abbrev pub binary : List ℕ → ℕ → Type 0
 binary head size =
   ((size ≤ 125) × (head ≡ 130 ∷ size ∷ [])) ⊎
   ((126 ≤ size) × (head ≡ (130 ∷ 126 ∷ []) ++ big_endian 2 size))
+
+abbrev pub close_payload : List ℕ → Type 0
+close_payload bytes =
+  (length bytes ≡ 0) ⊎
+  ((code : ℕ) × (2 ≤ length bytes) × (take 2 bytes ≡ big_endian 2 code) ×
+    (1000 ≤ code) × (code ≢ 1004) × (code ≢ 1005) × (code ≢ 1006) ×
+    ((code ≤ 1014) ⊎ (3000 ≤ code)) × (code < 5000) × IsUtf8 (drop 2 bytes))

@@ -18,6 +18,9 @@ MUTATIONS = [
     ("codec", "masking::apply(payload, h.key);", "masking::apply(payload, [0; 4]);", "inline_bytes"),
     ("codec", "payload, h.key) {", "payload, [0; 4]) {", "get_or known.args.dst.new (t.frame.start - 4 + j) 0 ≡ bit_xor"),
     ("codec", "&[130, 126]", "&[130, 125]", "clause-long"),
+    ("decoding", "137 => Opcode::Ping,", "137 => Opcode::Pong,", "clause-opcode"),
+    ("decoding", "code >= 5000", "code > 5000", "clause-close"),
+    ("decoding", "if op == 129 &&", "if op == 130 &&", "clause-bad_text"),
     ("masking", "lanes ^ mask", "lanes | mask", "get_or known.bitor.result i 0 ≡ bit_xor"),
 ]
 

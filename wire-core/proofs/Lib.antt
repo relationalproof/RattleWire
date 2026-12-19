@@ -10,6 +10,7 @@ from Rattle.wire_core.crate.needs use
     masking-decode_into-quarter-preserved-goal,
     masking-apply-vectors-preserved-goal, masking-apply-tail-preserved-goal,
     masking-pattern-returns-clause-repeated-goal, masking-xor-returns-clause-lane-goal
+from Rattle.wire_core.crate.needs use decoding-decode-returns-clause-bytes-goal
 from Rattle.wire_core.crate.needs use codec-forward-returns-clause-batch_storage-goal,
     codec-forward-returns-clause-batch_bytes-goal
 from native.List use ext_get_or
@@ -91,3 +92,16 @@ codec-forward-returns-clause-batch_storage known t ok batch =
 pub codec-forward-returns-clause-batch_bytes {𝓁} : codec-forward-returns-clause-batch_bytes-goal {𝓁}
 codec-forward-returns-clause-batch_bytes known t j ok batch inside =
   grind (lengths, elements, known.decode_into.ensures.unmasked (grind_qf) j)
+
+-- Read the key in the caller's original buffer, before unmasking.
+pub decoding-decode-returns-clause-bytes {𝓁} : decoding-decode-returns-clause-bytes-goal {𝓁}
+decoding-decode-returns-clause-bytes known f j ok inside =
+  let h = known.in-Some.field-0
+  in let src = known.args.buf.old
+  in let bounds = known.decode_payload.ensures.range h (grind_qf)
+  in let key = known.decode_payload.ensures.key h
+        (get_or src (h.start - 4) 0) (get_or src (h.start - 3) 0)
+        (get_or src (h.start - 2) 0) (get_or src (h.start - 1) 0) (grind_qf)
+        (get_elem?-eq-get_or src 0 (omega)) (get_elem?-eq-get_or src 0 (omega))
+        (get_elem?-eq-get_or src 0 (omega)) (get_elem?-eq-get_or src 0 (omega))
+  in grind (lengths, elements, known.decode_payload.ensures.bytes h j)

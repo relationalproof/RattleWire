@@ -15,6 +15,10 @@ pub fn decode_payload(buf: &mut [u8]) -> Result<Option<Header>, u16>
         (h : _) → result ≡ Ok (Some h) →
         (6 ≤ h.start) × (h.start ≤ h.end) × (h.end ≤ length buf.old) × (h.end - h.start ≤ 4096)
     }
+    ensures supported {
+        (h : _) → result ≡ Ok (Some h) →
+        (h.op ≡ 129) ⊎ (h.op ≡ 130) ⊎ (h.op ≡ 136) ⊎ (h.op ≡ 137) ⊎ (h.op ≡ 138)
+    }
     ensures op { (h : _) → result ≡ Ok (Some h) → at_byte buf.old 0 ≡ Some h.op }
     ensures layout {
         (h : _) → result ≡ Ok (Some h) →
