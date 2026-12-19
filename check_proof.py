@@ -6,6 +6,15 @@ from pathlib import Path
 
 # File, original source, incorrect replacement, expected proof diagnostic.
 MUTATIONS = [
+    ("fragments/streaming/dispatch", "Ok(0) => return Ok(None),", "Ok(0) => 0,", "clause-event"),
+    ("fragments/streaming/dispatch", "*cursor += n;", "*cursor += 0;", "clause-wait"),
+    ("fragments/streaming/dispatch", "Some(data) => Ok(Some(Delivery { data, streamed: true })),",
+     "Some(data) => Ok(None),", "clause-no_skip"),
+    ("fragments/streaming/dispatch", "streamed: false,", "streamed: true,", "clause-streamed"),
+    ("fragments/streaming/dispatch", "impl Stream {",
+     "pub fn discard(e: Delivery<'_>) {}\nimpl Stream {", "a value that can't be dropped is lost here"),
+    ("fragments/streaming/dispatch", "impl Stream {",
+     "pub fn replay(e: Delivery<'_>) { e.visit(|_, _| ()); e.visit(|_, _| ()); }\nimpl Stream {", "this value may have been moved"),
     ("fragments/streaming", "p.checked..p.used, 0", "0..p.used, 0",
      "take (length (drop (cond known.args.self.old.ready known.args.self.old.parts.checked 0)"),
     ("fragments/streaming", "rotate(p.key, n)", "rotate(p.key, 0)",
