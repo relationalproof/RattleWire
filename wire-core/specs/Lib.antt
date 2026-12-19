@@ -1,3 +1,7 @@
+from RattleOwnership.References use RefValue
+from std.Option use Option, none
+from std.Bool use true
+from std.Logic use ◌↔◌
 from Rattle.core.specs.Sequences.Search use DropsLeading, DropsTrailing
 from Rattle.core.specs.Text.Char use is_ascii_whitespace
 from Rattle.core.specs.Text.Str use SameButCase
@@ -220,3 +224,59 @@ Get line =
 abbrev pub Head : List ℕ → ℕ → Type 0
 Head bytes end =
   Line bytes 0 end × Get (take end bytes) × IsUtf8 (drop (end + 1) bytes)
+
+-- A raw line determines one name and one trimmed value.
+abbrev pub Entry : List ℕ → ℕ → List ℕ → Type 0
+Entry line n v =
+  Field line n × Trim (drop (n + 1) (take (length line - 1) line)) v
+
+abbrev pub Query : Type 1
+Query = List ℕ → List ℕ → Type 0
+
+abbrev pub hostField : Query
+hostField name value = isHost name × (0 < length value)
+abbrev pub versionField : Query
+versionField name _ = isVersion name
+abbrev pub version13 : Query
+version13 name value =
+  isVersion name × (length value ≡ 2) × (get_elem? value 0 ≡ Some 49) × (get_elem? value 1 ≡ Some 51)
+abbrev pub keyField : List ℕ → Query
+keyField bytes name value = isKey name × (value ≡ bytes)
+abbrev pub websocket : Query
+websocket name value = isUpgrade name × Contains value [ 119, 101, 98, 115, 111, 99, 107, 101, 116 ]
+abbrev pub connection : Query
+connection name value = isConnection name × Contains value [ 117, 112, 103, 114, 97, 100, 101 ]
+abbrev pub closing : Query
+closing name value = isConnection name × Contains value [ 99, 108, 111, 115, 101 ]
+
+-- The effect of a successful insertion, expressed without Kind or the
+-- control flow of the implementation. Each item adds its own evidence.
+abbrev pub Effect : List ℕ → List ℕ →
+    Type 0 → Option Bool → Option (RefValue (List ℕ)) → Bool → Bool → Bool →
+    Type 0 → Option Bool → Option (RefValue (List ℕ)) → Bool → Bool → Bool → Type 0
+Effect name v h ver key up conn close h' ver' key' up' conn' close' =
+  (h' ↔ h ⊎ hostField name v) ×
+  (ver' ≢ none ↔ (ver ≢ none) ⊎ versionField name v) ×
+  (ver' ≡ Some true ↔ (ver ≡ Some true) ⊎ version13 name v) ×
+  ((k : RefValue (List ℕ)) → key' ≡ Some k ↔ (key ≡ Some k) ⊎ keyField k.now name v) ×
+  (up' ≡ true ↔ (up ≡ true) ⊎ websocket name v) ×
+  (conn' ≡ true ↔ (conn ≡ true) ⊎ connection name v) ×
+  (close' ≡ true ↔ (close ≡ true) ⊎ closing name v)
+
+-- A query is true if it has a witness in the original bytes before
+-- the cursor. This definition never folds a parser state.
+abbrev pub Seen : List ℕ → ℕ → Query → Type 0
+Seen bytes cursor p =
+  (i : ℕ) × (j : ℕ) × (n : ℕ) × (v : List ℕ) × Line bytes i j × (i < cursor) ×
+  Entry (drop i (take j bytes)) n v × p (take n (drop i (take j bytes))) v
+
+abbrev pub Summary : List ℕ → ℕ →
+    Type 0 → Option Bool → Option (RefValue (List ℕ)) → Bool → Bool → Bool → Type 0
+Summary bytes cursor host ver key up conn close =
+  (host ↔ Seen bytes cursor hostField) ×
+  (ver ≢ none ↔ Seen bytes cursor versionField) ×
+  (ver ≡ Some true ↔ Seen bytes cursor version13) ×
+  ((k : RefValue (List ℕ)) → key ≡ Some k ↔ Seen bytes cursor (keyField k.now)) ×
+  (up ≡ true ↔ Seen bytes cursor websocket) ×
+  (conn ≡ true ↔ Seen bytes cursor connection) ×
+  (close ≡ true ↔ Seen bytes cursor closing)

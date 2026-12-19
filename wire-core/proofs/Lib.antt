@@ -1,6 +1,11 @@
 from RattleGenerated.Prelude use ThisTarget
 mod proofs ⦃this_target : ThisTarget⦄ where
 
+from Rattle.wire_core.crate.needs use fields-parse-lines-preserved-goal, fields-parse-returns-clause-summary-goal
+from Rattle.wire_core.specs use Entry, Query, Seen, Line, hostField, versionField, version13, keyField, websocket, connection, closing
+from std.Logic use ◌↔◌
+from native.List use length
+from Rattle.wire_core.crate.needs use fields-impl-Headers-a-push-returns-clause-effect-goal
 from Rattle.wire_core.crate.needs use request-split-returns-clause-exact-goal
 from Rattle.wire_core.crate.needs use fields-line_end-returns-in_err-offset-clause-first-goal, fields-line_end-returns-clause-found-goal, fields-line_end-returns-clause-first-goal
 from Rattle.wire_core.crate.needs use fields-matches_part-returns-clause-exact-goal, fields-has_token-parts-preserved-goal, fields-has_token-returns-then-end-len-clause-complete-goal
@@ -268,3 +273,60 @@ pub request-split-returns-clause-exact {𝓁} : request-split-returns-clause-exa
 request-split-returns-clause-exact known pair ok =
   let parsed = known.get-path.ensures.exact known.in_ok-path.field-0 known.in_ok-path.is
   in (known.in_ok-end.field-0, grind lengths, grind lengths, grind_qf)
+
+pub fields-impl-Headers-a-push-returns-clause-effect {𝓁} : fields-impl-Headers-a-push-returns-clause-effect-goal {𝓁}
+fields-impl-Headers-a-push-returns-clause-effect known ok =
+  let parts = known.in_ok-name.field-0
+  in let split = known.split-name.ensures.parsed parts known.in_ok-name.is
+  in (split.0, parts.1.now, (split.1, split.3),
+    (grind_qf, grind_qf, grind_qf, (λ k. grind_qf), grind_qf, grind_qf, grind_qf))
+
+-- A second description of a field must use the same colon and trim.
+entry_unique : {line : List ℕ} {n m : ℕ} {v w : List ℕ} →
+  Entry line n v → Entry line m w → (n ≡ m) × (v ≡ w)
+entry_unique {line} {n} {m} a b =
+  let same : n ≡ m = grind (a.0.1.3 m 58, b.0.1.3 n 58)
+  in (same, trim_unique a.1 (rw (← same) at b.1))
+
+-- Every witness in the extended prefix lies either in the old prefix
+-- or on this very line. A second LF cannot intervene.
+advance : {bytes : List ℕ} {s e n : ℕ} {v : List ℕ} {A B : Type 0} →
+  (p : Query) → Line bytes s e → Entry (drop s (take e bytes)) n v →
+  (A ↔ Seen bytes s p) → (B ↔ A ⊎ p (take n (drop s (take e bytes))) v) →
+  (B ↔ Seen bytes (e + 1) p)
+advance {bytes} {s} {e} {n} {v} p line entry old step =
+  ((λ yes. elim (step.0 yes) [
+    | inl prior ↦
+        let w = old.0 prior in (w.0, w.1, w.2, w.3, w.4, grind_qf, w.6, w.7)
+    | inr here ↦ (s, e, n, v, line, grind_qf, entry, here)
+  ]), λ w.
+    let where_at : (w.0 < s) ⊎ ((w.0 ≡ s) × (w.1 ≡ e)) =
+          grind (line.4 (w.0 - 1), line.4 w.1, w.4.4 e)
+    in step.1 (elim where_at [
+      | inl before ↦ inl (old.1 (w.0, w.1, w.2, w.3, w.4, before, w.6, w.7))
+      | inr here ↦
+          let same = entry_unique entry (rw (here.0, here.1) at w.6)
+          in inr (grind only (here, same, w.7))
+    ]))
+
+pub fields-parse-lines-preserved {𝓁} : fields-parse-lines-preserved-goal {𝓁}
+fields-parse-lines-preserved known =
+  let old = known.lines.invariant.1
+  in let line = known.line_end-end.ensures.found known.in_ok-end.field-0 known.in_ok-end.is
+  in let slice : known.index-2.result.now ≡ drop known.lines.start (take known.in_ok-end.field-0 known.args.bytes.now) =
+           grind_qf
+  in let step = rw slice at (known.push.ensures.effect (grind_qf))
+  in (grind (get_elem?-eq-none), rw known.start.is
+    (advance hostField line step.2 old.0 step.3.0,
+     advance versionField line step.2 old.1 step.3.1,
+     advance version13 line step.2 old.2 step.3.2,
+     (λ k. advance (keyField k.now) line step.2 (old.3 k) (step.3.3 k)),
+     advance websocket line step.2 old.4 step.3.4,
+     advance connection line step.2 old.5 step.3.5,
+     advance closing line step.2 old.6 step.3.6))
+
+pub fields-parse-returns-clause-summary {𝓁} : fields-parse-returns-clause-summary-goal {𝓁}
+fields-parse-returns-clause-summary known h ok =
+  let done : known.lines.start ≡ length known.args.bytes.now = grind_qf
+  in let same : known.lines.headers ≡ h = grind_qf
+  in rw (done, same) at known.lines.invariant.1

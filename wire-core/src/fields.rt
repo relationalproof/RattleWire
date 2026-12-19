@@ -246,6 +246,12 @@ impl<'a> Headers<'a> {
     #[inline]
     fn push(&mut self, line: &'a [u8]) -> Option<()>
         ensures allowed { result ≢ None → specs.Allowed line.now }
+        ensures effect {
+            result ≢ None → (n : ℕ) × (v : List ℕ) × specs.Entry line.now n v ×
+            specs.Effect (take n line.now) v
+              (self.old.host ≢ None) self.old.version self.old.key self.old.upgrade self.old.connection self.old.close
+              (self.new.host ≢ None) self.new.version self.new.key self.new.upgrade self.new.connection self.new.close
+        }
         ensures unchanged { result ≡ None → self.new ≡ self.old }
         ensures monotone {
             (self.old.close ≡ true → self.new.close ≡ true) ×
@@ -277,6 +283,10 @@ pub fn line_end(bytes: &[u8], start: usize) -> Option<usize>
 #[total]
 pub fn parse(bytes: &[u8]) -> Option<Headers<'_>>
     ensures checked { result ≢ None → specs.Checked bytes.now (length bytes.now) }
+    ensures summary {
+        (h : _) → result ≡ Some h → specs.Summary bytes.now (length bytes.now)
+          (h.host ≢ None) h.version h.key h.upgrade h.connection h.close
+    }
 {
     let mut headers = Headers::new();
     let mut start = 0;
