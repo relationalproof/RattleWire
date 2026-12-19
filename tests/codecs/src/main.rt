@@ -1,0 +1,71 @@
+#![dialect(Rust)]
+
+use wire_core::{http, websocket, Output};
+use wire_core::websocket::Opcode;
+
+fn requests() {
+    let input = b"GET /orders?id=5 HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n";
+    for end in 0..input.len() {
+        assert!(http::parse(&input[..end]).unwrap().is_none());
+    }
+    let request = http::parse(input).unwrap().unwrap();
+    assert!(request.close && request.accept.is_none());
+    assert!(request.target == "/orders?id=5" && request.consumed == input.len());
+    assert!(http::parse(b"POST / HTTP/1.1\r\nHost: x\r\n\r\n").is_err());
+    assert!(http::parse(b"GET /bad path HTTP/1.1\r\nHost: x\r\n\r\n").is_err());
+    assert!(http::parse(&[b'x'; 8193]).is_err());
+
+    let mut storage = [0u8; 256];
+    let mut output = Output::new(&mut storage);
+    http::ok(&mut output, b"", true);
+    let len = output.length();
+    assert!(&storage[..len] == b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+
+    let upgrade = b"GET /chat HTTP/1.1\r\nHost: local\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\r\n";
+    let req = http::parse(upgrade).unwrap().unwrap();
+    let mut output = Output::new(&mut storage);
+    http::upgrade(&mut output, &req.accept.unwrap());
+    let len = output.length();
+    assert!(storage[..len].ends_with(b"Sec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=\r\n\r\n"));
+    let mut output = Output::new(&mut storage[..8]);
+    http::ok(&mut output, b"too large", false);
+    assert!(output.overflowed() && output.length() == 0);
+}
+
+fn frames() {
+    let original = [130u8, 131, 1, 2, 3, 4, 5, 6, 7, 129];
+    for end in 0..9 {
+        let mut input = original;
+        assert!(websocket::decode(&mut input[..end]).unwrap().is_none());
+        assert!(input == original);
+    }
+    let mut input = original;
+    let decoded = websocket::decode(&mut input).unwrap().unwrap();
+    assert!(matches!(decoded.opcode, Opcode::Binary));
+    assert!(decoded.consumed == 9 && decoded.payload == &[4, 4, 4]);
+    assert!(input[9] == 129);
+    assert!(matches!(websocket::decode(&mut [130, 0]), Err(1002)));
+    assert!(matches!(websocket::decode(&mut [130, 254, 16, 1]), Err(1009)));
+    assert!(matches!(websocket::decode(&mut [129, 129, 0, 0, 0, 0, 255]), Err(1007)));
+
+    let mut bytes = [0u8; 4100];
+    let mut out = Output::new(&mut bytes);
+    assert!(!websocket::encode(&mut out, Opcode::Ping, &[0; 126]));
+    assert!(!websocket::encode(&mut out, Opcode::Close, &[3, 237]));
+    assert!(!websocket::encode(&mut out, Opcode::Text, &[255]));
+    assert!(!websocket::encode(&mut out, Opcode::Binary, &[0; 4097]));
+    assert!(out.length() == 0 && !out.overflowed());
+    assert!(websocket::encode(&mut out, Opcode::Binary, &[42; 4096]));
+    assert!(out.length() == 4100);
+    assert!(&bytes[..4] == &[130, 126, 16, 0] && bytes[4099] == 42);
+    let mut out = Output::new(&mut bytes[..3]);
+    assert!(websocket::encode(&mut out, Opcode::Ping, b"x"));
+    assert!(!websocket::encode(&mut out, Opcode::Pong, b""));
+    assert!(out.overflowed() && out.length() == 0);
+}
+
+fn main() {
+    requests();
+    frames();
+    println!("Public wire_core API checks passed");
+}
