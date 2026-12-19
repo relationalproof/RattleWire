@@ -1,4 +1,5 @@
 """Linux process measurements for one-worker runs."""
+import hashlib
 import os
 import socket
 from contextlib import ExitStack
@@ -6,6 +7,17 @@ from pathlib import Path
 from statistics import median
 
 from check import frame, receive, server, upgrade
+
+
+def binary_hashes(paths):
+    return {key: hashlib.sha256(Path(path).read_bytes()).hexdigest()
+            for key, path in paths.items()}
+
+
+def check_binaries(paths, expected):
+    for key, digest in binary_hashes(paths).items():
+        if digest != expected[key]:
+            raise RuntimeError(f"{paths[key]} changed during comparison")
 
 
 def schedstat(pid):

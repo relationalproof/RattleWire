@@ -1,9 +1,11 @@
 """Check archived measurements and detect broken comparisons."""
 import json
+import tempfile
 import unittest
 from pathlib import Path
 
 from benchmarks.bench import CASES, summarize
+from benchmarks.metrics import binary_hashes, check_binaries
 
 
 class ComparisonTests(unittest.TestCase):
@@ -60,3 +62,14 @@ class ComparisonTests(unittest.TestCase):
                 del row["cpu_ns"], row["runqueue_ns"]
         with self.assertRaisesRegex(ValueError, "CPU"):
             summarize(self.data)
+
+    def test_binaries_must_remain_unchanged(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "load"
+            path.write_bytes(b"before")
+            paths = {"client": path}
+            hashes = binary_hashes(paths)
+            check_binaries(paths, hashes)
+            path.write_bytes(b"after")
+            with self.assertRaisesRegex(RuntimeError, "changed"):
+                check_binaries(paths, hashes)

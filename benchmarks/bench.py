@@ -1,6 +1,5 @@
 """Compare one worker across backends with exactly one pending request per client."""
 import argparse
-import hashlib
 import json
 import math
 import platform
@@ -8,7 +7,8 @@ import subprocess
 from pathlib import Path
 from statistics import median
 
-from benchmarks.metrics import add_cpu, cpu_summary, has_cpu, memory, schedstat
+from benchmarks.metrics import (add_cpu, binary_hashes, check_binaries, cpu_summary,
+                                has_cpu, memory, schedstat)
 from check import server
 
 MODES = {
@@ -84,6 +84,7 @@ def report(data):
 
 def main():
     parser = argparse.ArgumentParser()
+    parser.add_argument("--load", default="build/load", help="checked client executable")
     parser.add_argument("--cpu", type=int, default=2)
     parser.add_argument("--clients", default="3-7")
     parser.add_argument("--seconds", type=float, default=1)
@@ -104,8 +105,9 @@ def main():
     rows = []
     data = dict(kernel=platform.release(), cpu=args.cpu, clients=args.clients,
                 seconds=args.seconds, rounds=args.rounds, cases=cases, rows=rows)
-    binaries = sorted({"build/load"} | {path for path, _ in MODES.values()})
-    data["sha256"] = {path: hashlib.sha256(Path(path).read_bytes()).hexdigest() for path in binaries}
+    binaries = {path: path for path, _ in MODES.values()}
+    binaries[args.load] = args.load
+    data["sha256"] = binary_hashes(binaries)
     data["memory_kib"] = {name: memory(path, option=option)
                           for name, (path, option) in MODES.items()}
     order = list(MODES)
@@ -114,7 +116,7 @@ def main():
             for name in order:
                 path, option = MODES[name]
                 with server(path, args.cpu, option) as (addr, proc):
-                    cmd = ["taskset", "-c", args.clients, "build/load", "-port", str(addr[1]),
+                    cmd = ["taskset", "-c", args.clients, args.load, "-port", str(addr[1]),
                            "-size", str(size), "-c", str(connections), "-time", f"{args.seconds}s"]
                     start = schedstat(proc.pid)
                     row = json.loads(subprocess.check_output(cmd, timeout=args.seconds + 20))
@@ -123,6 +125,7 @@ def main():
                 rows.append(row)
                 print(trial + 1, name, size, connections, round(row["rps"]), row["p99_us"], flush=True)
         order = order[1:] + order[:1]
+        check_binaries(binaries, data["sha256"])
         args.out.write_text(json.dumps(data, indent=2) + "\n")
     report(data)
 

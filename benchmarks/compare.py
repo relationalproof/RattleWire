@@ -1,6 +1,5 @@
 """Compare two RattleWire builds on Linux, including server-side CPU costs."""
 import argparse
-import hashlib
 import json
 import os
 import platform
@@ -9,7 +8,8 @@ from pathlib import Path
 from statistics import median
 
 from benchmarks.bench import valid_sample
-from benchmarks.metrics import add_cpu, cpu_summary, has_cpu, memory, schedstat
+from benchmarks.metrics import (add_cpu, binary_hashes, check_binaries, cpu_summary,
+                                has_cpu, memory, schedstat)
 from check import server
 
 # Backend, worker count, message bytes, messages per write.
@@ -19,12 +19,12 @@ CASES += [("ws_echo", n, 64, batch) for n in (4, 8) for batch in (1, 64)]
 CASES += [("ws_ring", 1, size, batch) for size, batch in [(0, 1), (64, 1), (64, 64)]]
 
 
-def measure(path, case, args):
+def measure(path, load, case, args):
     backend, workers, size, batch = case
     cpus = ",".join(str(args.first_cpu + i) for i in range(workers))
     option = 64 if backend == "ws_ring" else workers
     with server(str(path / backend), cpus, option) as (addr, proc):
-        cmd = ["taskset", "-c", args.clients, "build/load", "-port", str(addr[1]),
+        cmd = ["taskset", "-c", args.clients, str(load), "-port", str(addr[1]),
                "-c", str(args.connections), "-size", str(size), "-batch", str(batch),
                "-time", f"{args.seconds}s"]
         if args.perf:
@@ -89,6 +89,9 @@ def summarize(data):
 
 def report(data):
     summaries = summarize(data)
+    hashes = data["sha256"]
+    if hashes["before"].get("load") != hashes["after"].get("load"):
+        print("Different client binaries. Rates include changes in offered load.")
     for case in data["cases"]:
         print(*case)
         for version in ("before", "after"):
@@ -105,6 +108,10 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--baseline", type=Path, default=Path("build/baseline"))
     parser.add_argument("--candidate", type=Path, default=Path("bazel-bin"))
+    parser.add_argument("--load", type=Path, default=Path("build/load"),
+                        help="checked client used for both builds")
+    parser.add_argument("--baseline-load", type=Path,
+                        help="override only the baseline client for a load-generator comparison")
     parser.add_argument("--first-cpu", type=int, default=0)
     parser.add_argument("--clients", default="8-15")
     parser.add_argument("--connections", type=int, default=64)
@@ -128,12 +135,15 @@ def main():
                                                 for s, b in args.case):
             parser.error("use unique cases with 0..4096 bytes and batch size 1..256")
     versions = {"before": args.baseline, "after": args.candidate}
+    loads = {"before": args.baseline_load or args.load, "after": args.load}
     data = dict(kernel=platform.release(), rounds=args.rounds, seconds=args.seconds,
                 first_cpu=args.first_cpu, clients=args.clients, connections=args.connections,
                 perf=args.perf, sha256={}, memory_kib={}, cases=cases, rows=[])
+    binaries = {}
     for version, path in versions.items():
-        data["sha256"][version] = {name: hashlib.sha256((path / name).read_bytes()).hexdigest()
-                                   for name in ("ws_echo", "ws_ring")}
+        binaries[version] = dict(ws_echo=path / "ws_echo", ws_ring=path / "ws_ring",
+                                 load=loads[version])
+        data["sha256"][version] = binary_hashes(binaries[version])
         data["memory_kib"][version] = memory(path / "ws_echo")
     for trial in range(1, args.rounds + 1):
         for index, case in enumerate(cases):
@@ -141,10 +151,12 @@ def main():
             if (trial + index) % 2 == 0:
                 order.reverse()
             for version in order:
-                row = measure(versions[version], case, args)
+                row = measure(versions[version], loads[version], case, args)
                 row.update(case=case, trial=trial, version=version)
                 data["rows"].append(row)
                 print(trial, *case, version, round(row["rps"]), flush=True)
+        for version in versions:
+            check_binaries(binaries[version], data["sha256"][version])
         args.out.write_text(json.dumps(data, indent=2) + "\n")
     report(data)
 
