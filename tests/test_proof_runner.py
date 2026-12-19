@@ -1,7 +1,7 @@
 """The mutation runner must attribute each diagnostic to its own build."""
 import io
 import unittest
-from contextlib import redirect_stdout
+from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from subprocess import CompletedProcess
 from unittest.mock import patch
@@ -60,3 +60,24 @@ class ProofRunnerTests(unittest.TestCase):
         with patch.object(check_proof, "build", return_value=CompletedProcess([], 1, "wrong error")):
             with self.assertRaisesRegex(AssertionError, "wrong error"):
                 check_proof.check_batch(self.mutations[:1])
+
+    def test_module_selection_batches_only_requested_mutations(self):
+        with patch.object(check_proof, "check_batch") as run:
+            check_proof.main(["--jobs", "3", "--modules", "decoding", "codec", "codec"])
+        batches = [call.args[0] for call in run.call_args_list]
+        self.assertTrue(all(1 <= len(batch) <= 3 for batch in batches))
+        self.assertEqual([m for batch in batches for m in batch],
+                         [m for m in check_proof.MUTATIONS if m[0] in ("codec", "decoding")])
+
+    def test_unfiltered_run_includes_every_mutation(self):
+        with patch.object(check_proof, "check_batch") as run:
+            check_proof.main([])
+        self.assertEqual([call.args[0] for call in run.call_args_list],
+                         [[m] for m in check_proof.MUTATIONS])
+
+    def test_module_typo_cannot_silently_skip_checks(self):
+        with patch.object(check_proof, "check_batch") as run, redirect_stderr(io.StringIO()):
+            with self.assertRaises(SystemExit) as failure:
+                check_proof.main(["--modules", "codec", "decodign"])
+        self.assertEqual(failure.exception.code, 2)
+        run.assert_not_called()

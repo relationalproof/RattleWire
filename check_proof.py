@@ -203,14 +203,17 @@ def check_batch(mutations):
             print(f"Rejected {relative} mutation {changed!r} ({diagnostic})", flush=True)
 
 
-def main():
+def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--jobs", type=int, default=1, help="maximum mutations per Bazel build")
-    args = parser.parse_args()
+    parser.add_argument("--modules", nargs="+", choices=sorted({m[0] for m in MUTATIONS}),
+                        help="limit local checks to these modules (default: all)")
+    args = parser.parse_args(argv)
     if args.jobs < 1:
         parser.error("--jobs must be positive")
-    for start in range(0, len(MUTATIONS), args.jobs):
-        check_batch(MUTATIONS[start:start + args.jobs])
+    selected = [m for m in MUTATIONS if not args.modules or m[0] in args.modules]
+    for start in range(0, len(selected), args.jobs):
+        check_batch(selected[start:start + args.jobs])
 
 
 if __name__ == "__main__":
