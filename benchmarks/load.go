@@ -90,7 +90,7 @@ func maskedHeader(wire []byte, op byte, size int) int {
 	}
 }
 
-func client(port, size, batch int, duration time.Duration, fragmented bool) func() {
+func client(port, size, batch int, duration time.Duration, fragmented bool) func(int) {
 	c, err := net.DialTimeout("tcp4", fmt.Sprintf("127.0.0.1:%d", port), 3*time.Second)
 	must(err)
 	must(c.SetDeadline(time.Now().Add(duration + 15*time.Second)))
@@ -128,10 +128,10 @@ func client(port, size, batch int, duration time.Duration, fragmented bool) func
 	masks := make([]byte, 4*batch*parts)
 	var seq byte
 	got := make([]byte, len(want))
-	return func() {
+	return func(messages int) {
 		if size != 0 {
-			rand.Read(masks)
-			for j := 0; j < batch; j++ {
+			rand.Read(masks[:4*messages*parts])
+			for j := 0; j < messages; j++ {
 				seq++
 				data[0] = seq
 				want[j*response+firstByte] = seq
@@ -147,10 +147,11 @@ func client(port, size, batch int, duration time.Duration, fragmented bool) func
 				}
 			}
 		}
-		write(c, req)
-		_, err := io.ReadFull(c, got)
+		write(c, req[:messages*request])
+		n := messages * response
+		_, err := io.ReadFull(c, got[:n])
 		must(err)
-		if !bytes.Equal(want, got) {
+		if !bytes.Equal(want[:n], got[:n]) {
 			panic("wrong echo")
 		}
 	}
@@ -206,15 +207,45 @@ func fresh(port int, websocket bool) func() {
 	}
 }
 
+// Each cycle has percent full writes and (100-percent)*batch single writes.
+// Stagger the starting phase so peers do not all batch at once.
+func schedule(batch, percent, index, conns int) func() int {
+	if percent < 0 {
+		return func() int { return batch }
+	}
+	period := percent + (100-percent)*batch
+	phase := index * period / conns
+	return func() int {
+		phase += percent
+		if phase >= period {
+			phase -= period
+			return batch
+		}
+		return 1
+	}
+}
+
+func p99(samples []int64) float64 {
+	if len(samples) == 0 {
+		return 0
+	}
+	slices.Sort(samples)
+	return float64(samples[(len(samples)*99-1)/100]) / 1000
+}
+
 func main() {
 	port := flag.Int("port", 0, "local server port")
 	conns := flag.Int("c", 32, "connections")
 	size := flag.Int("size", 64, "binary payload bytes, 0 for HTTP")
 	batch := flag.Int("batch", 1, "messages per write, wait for all responses")
+	percent := flag.Int("batch-percent", -1, "target percentage of WebSocket messages in full batches, rest sent singly")
 	duration := flag.Duration("time", 1500*time.Millisecond, "measurement window")
 	fragmented := flag.Bool("fragmented", false, "send each WebSocket message as two equal masked fragments")
 	reconnect := flag.Bool("reconnect", false, "connect for every exchange (HTTP or WS 64 bytes)")
 	flag.Parse()
+	if *percent < -1 || *percent > 100 || (*percent >= 0 && (*size == 0 || *batch < 2 || *fragmented || *reconnect)) {
+		panic("mixed traffic requires 0..100 percent, batch >= 2 and persistent unfragmented WebSockets")
+	}
 	if *fragmented && (*reconnect || *size < 2 || *size%2 != 0) {
 		panic("fragmented mode requires persistent connections and even WebSocket payloads")
 	}
@@ -227,26 +258,36 @@ func main() {
 	var ready sync.WaitGroup
 	ready.Add(*conns)
 	start := make(chan struct{})
-	results := make(chan []int64, *conns)
+	type timings struct {
+		singles, full []int64
+	}
+	results := make(chan timings, *conns)
 	var stop time.Time
 	// perf measures the entire client lifetime, including warmup. Publish
 	// each goroutine's count just once to avoid contention in the hot loop.
 	warmup := make([]int, *conns)
 	for index := range *conns {
-		var next func()
+		var next func(int)
 		if *reconnect {
-			next = fresh(*port, *size == 64)
+			send := fresh(*port, *size == 64)
+			next = func(int) { send() }
 		} else {
 			next = client(*port, *size, *batch, *duration, *fragmented)
 		}
 		go func() {
-			samples := make([]int64, 0, 1500000 / *conns)
+			width := schedule(*batch, *percent, index, *conns)
+			var times timings
+			times.full = make([]int64, 0, 1500000 / *conns)
+			if *percent >= 0 && *percent < 100 {
+				times.singles = make([]int64, 0, 1500000 / *conns)
+			}
 			ready.Done()
 			<-start
 			warmed := 0
 			for time.Now().Before(stop.Add(-*duration)) {
-				next()
-				warmed++
+				n := width()
+				next(n)
+				warmed += n
 			}
 			warmup[index] = warmed
 			for {
@@ -254,34 +295,57 @@ func main() {
 				if !before.Before(stop) {
 					break
 				}
-				next()
-				samples = append(samples, time.Since(before).Nanoseconds())
+				n := width()
+				next(n)
+				latency := time.Since(before).Nanoseconds()
+				if n == 1 && *percent >= 0 {
+					times.singles = append(times.singles, latency)
+				} else {
+					times.full = append(times.full, latency)
+				}
 			}
-			results <- samples
+			results <- times
 		}()
 	}
 	ready.Wait()
 	stop = time.Now().Add(350*time.Millisecond + *duration)
 	close(start)
 	groups := make([][]int64, *conns)
+	singleGroups := make([][]int64, *conns)
 	for i := range groups {
-		groups[i] = <-results
+		times := <-results
+		groups[i], singleGroups[i] = times.full, times.singles
 	}
 	elapsed := time.Since(stop.Add(-*duration)).Seconds()
 	warmCount := 0
-	for _, batches := range warmup {
-		warmCount += batches * (*batch)
+	for _, messages := range warmup {
+		warmCount += messages
 	}
 	samples := slices.Concat(groups...)
+	fullCount := len(samples)
+	var singleP99, batchP99 float64
+	if *percent >= 0 {
+		singles := slices.Concat(singleGroups...)
+		singleP99, batchP99 = p99(singles), p99(samples)
+		samples = append(samples, singles...)
+	}
+	count := len(samples) + fullCount*(*batch-1)
 	if len(samples) == 0 {
 		fmt.Fprintln(os.Stderr, "no timed samples after warmup, increase -time")
 		os.Exit(1)
 	}
 	slices.Sort(samples)
 	quantile := func(q int) float64 { return float64(samples[(len(samples)*q-1)/100]) / 1000 }
-	must(json.NewEncoder(os.Stdout).Encode(map[string]any{
-		"fragmented": *fragmented, "batch": *batch, "batches": len(samples), "warmup_count": warmCount,
-		"count": len(samples) * (*batch), "elapsed": elapsed, "rps": float64(len(samples)*(*batch)) / elapsed,
+	row := map[string]any{
+		"fragmented": *fragmented, "batch": *batch, "batches": fullCount, "warmup_count": warmCount,
+		"count": count, "elapsed": elapsed, "rps": float64(count) / elapsed,
 		"p50_us": quantile(50), "p95_us": quantile(95), "p99_us": quantile(99),
-	}))
+	}
+	if *percent >= 0 {
+		row["batch_percent"] = *percent
+		row["singles"] = len(samples) - fullCount
+		row["single_p99_us"] = singleP99
+		row["batch_p99_us"] = batchP99
+	}
+	must(json.NewEncoder(os.Stdout).Encode(row))
 }

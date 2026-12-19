@@ -12,13 +12,15 @@ from check import frame, headers, receive
 
 
 @contextmanager
-def load(size, batch=1, reconnect=False, fragmented=False, duration="100ms"):
+def load(size, batch=1, reconnect=False, fragmented=False, duration="100ms", percent=None):
     with socket.socket() as listener:
         listener.bind(("127.0.0.1", 0))
         listener.listen()
         listener.settimeout(5)
         cmd = ["build/load", "-port", str(listener.getsockname()[1]), "-c", "1",
                "-time", duration, "-size", str(size), "-batch", str(batch)]
+        if percent is not None:
+            cmd.extend(["-batch-percent", str(percent)])
         if fragmented:
             cmd.append("-fragmented")
         if reconnect:
@@ -52,6 +54,42 @@ def decode(sock, size, op=130):
 
 
 class LoadTests(unittest.TestCase):
+    def test_batched_message_share_and_reply_order_on_one_connection(self):
+        # With 50% of messages in pairs, one of every three writes is a pair.
+        for percent, widths in ((0, [1]), (50, [1, 1, 2]), (100, [2])):
+            with self.subTest(percent=percent), load(64, batch=2, percent=percent) as (listener, proc):
+                with listener.accept()[0] as sock:
+                    sock.settimeout(5)
+                    handshake(sock)
+                    received = writes = 0
+                    while sock.recv(1, socket.MSG_PEEK):
+                        replies = bytearray()
+                        for _ in range(widths[writes % len(widths)]):
+                            payload = decode(sock, 64)
+                            received += 1
+                            self.assertEqual(payload[0], received % 256)
+                            replies.extend(frame(130, payload, masked=False))
+                        sock.sendall(replies)
+                        writes += 1
+                stdout, stderr = proc.communicate(timeout=5)
+                self.assertEqual(proc.returncode, 0, stderr)
+                row = json.loads(stdout)
+                self.assertEqual(row["batch_percent"], percent)
+                self.assertEqual(row["warmup_count"] + row["count"], received)
+                self.assertEqual(row["count"], row["singles"] + 2 * row["batches"])
+                self.assertLess(abs(row["count"] * percent - 200 * row["batches"]), 200)
+                self.assertEqual(row["single_p99_us"] > 0, percent < 100)
+                self.assertEqual(row["batch_p99_us"] > 0, percent > 0)
+
+    def test_mixed_load_rejects_invalid_options(self):
+        for options in [dict(size=0), dict(size=64, batch=1), dict(size=64, percent=101),
+                        dict(size=64, fragmented=True), dict(size=64, reconnect=True)]:
+            with load(**(dict(batch=2, percent=50) | options)) as (_, proc):
+                stdout, stderr = proc.communicate(timeout=5)
+                self.assertNotEqual(proc.returncode, 0)
+                self.assertIn(b"mixed traffic requires", stderr)
+                self.assertEqual(stdout, b"")
+
     def test_extended_batches(self):
         with load(126, batch=3) as (listener, proc):
             with listener.accept()[0] as sock:
