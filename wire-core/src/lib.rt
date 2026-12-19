@@ -1,6 +1,7 @@
 #![dialect(Rust)]
 
 mod accept;
+mod codec;
 mod framing;
 pub mod http;
 pub mod limits;

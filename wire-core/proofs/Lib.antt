@@ -10,6 +10,9 @@ from Rattle.wire_core.crate.needs use
     masking-decode_into-quarter-preserved-goal,
     masking-apply-vectors-preserved-goal, masking-apply-tail-preserved-goal,
     masking-pattern-returns-clause-repeated-goal, masking-xor-returns-clause-lane-goal
+from native.List use ext_get_or
+from Rattle.wire_core.crate.needs use codec-decode_payload-returns-clause-prefix-goal,
+    codec-decode_payload-returns-clause-suffix-goal, codec-decode_payload-returns-clause-bytes-goal
 from native.List use lengths, elements, get_elem?-eq-get_or, get_elem?-eq-none, get_or, get_or-drop, get_or-replicate, get_or-take
 
 pub ruleset default_tactic = (auto, get_elem?-eq-none)
@@ -66,3 +69,15 @@ pub masking-decode_into-tail-preserved {𝓁} : masking-decode_into-tail-preserv
 masking-decode_into-tail-preserved known =
   (grind_qf, λ j below. grind (lengths, elements,
     get_elem?-eq-get_or known.args.src.now 0, get_elem?-eq-get_or known.args.key 0))
+
+pub codec-decode_payload-returns-clause-prefix {𝓁} : codec-decode_payload-returns-clause-prefix-goal {𝓁}
+codec-decode_payload-returns-clause-prefix known h ok =
+  ext_get_or 0 _ _ (grind lengths) (λ i inside. grind (lengths, elements))
+
+pub codec-decode_payload-returns-clause-suffix {𝓁} : codec-decode_payload-returns-clause-suffix-goal {𝓁}
+codec-decode_payload-returns-clause-suffix known h ok =
+  ext_get_or 0 _ _ (grind lengths) (λ i inside. grind (lengths, elements))
+
+pub codec-decode_payload-returns-clause-bytes {𝓁} : codec-decode_payload-returns-clause-bytes-goal {𝓁}
+codec-decode_payload-returns-clause-bytes known h j ok inside =
+  grind (lengths, elements, known.apply.ensures.unmasked j)

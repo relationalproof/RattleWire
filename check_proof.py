@@ -13,6 +13,8 @@ MUTATIONS = [
     ("framing", "buf[2], buf[3]", "buf[3], buf[2]", "clause-extended"),
     ("framing", "return Some(size + 2);", "return Some(size + 1);", "clause-short_write"),
     ("framing", "&[op, 126]", "&[op, 125]", "clause-long_write"),
+    ("codec", "masking::apply(&mut buf[h.start..h.end], h.key);",
+     "masking::apply(&mut buf[h.start..h.end], [0; 4]);", "clause-bytes"),
     ("masking", "lanes ^ mask", "lanes | mask", "get_or known.bitor.result i 0 ≡ bit_xor"),
 ]
 

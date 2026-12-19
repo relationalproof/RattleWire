@@ -49,6 +49,10 @@ pub fn header(buf: &[u8]) -> Result<Option<Header>, u16>
     ensures progress { (h : _) → result ≡ Ok (Some h) → 6 ≤ h.start }
     ensures ordered { (h : _) → result ≡ Ok (Some h) → h.start ≤ h.end }
     ensures opcode { (h : _) → result ≡ Ok (Some h) → at_byte buf.now 0 ≡ Some h.op }
+    ensures layout {
+        (h : _) → result ≡ Ok (Some h) →
+        ((h.start ≡ 6) × (h.end - h.start ≤ 125)) ⊎ ((h.start ≡ 8) × (126 ≤ h.end - h.start))
+    }
     ensures masked {
         (h : _) (b : ℕ) → result ≡ Ok (Some h) → at_byte buf.now 1 ≡ Some b → 128 ≤ b
     }

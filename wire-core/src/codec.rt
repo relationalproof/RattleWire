@@ -1,0 +1,52 @@
+#![dialect(Rattle)]
+
+use crate::{framing::{header, Header}, masking};
+ghost { from Rattle.core.specs.Numbers.Bits use big_endian };
+ghost { from native.List use get_or, get_elem? as at_byte };
+
+// Bind the consumed range and key to the original input. Text and Close
+// validation runs on the decoded payload in the public wrapper.
+#[total]
+#[inline(always)]
+pub fn decode_payload(buf: &mut [u8]) -> Result<Option<Header>, u16>
+    ensures partial { result ≡ Ok None → buf.new ≡ buf.old }
+    ensures rejected { (c : ℕ) → result ≡ Err c → buf.new ≡ buf.old }
+    ensures range {
+        (h : _) → result ≡ Ok (Some h) →
+        (6 ≤ h.start) × (h.start ≤ h.end) × (h.end ≤ length buf.old) × (h.end - h.start ≤ 4096)
+    }
+    ensures op { (h : _) → result ≡ Ok (Some h) → at_byte buf.old 0 ≡ Some h.op }
+    ensures layout {
+        (h : _) → result ≡ Ok (Some h) →
+        ((h.start ≡ 6) × (h.end - h.start ≤ 125)) ⊎ ((h.start ≡ 8) × (126 ≤ h.end - h.start))
+    }
+    ensures short {
+        (h : _) (b : ℕ) → result ≡ Ok (Some h) → at_byte buf.old 1 ≡ Some b →
+        bit_and b 127 ≢ 126 → (h.start ≡ 6) × (h.end ≡ bit_and b 127 + 6)
+    }
+    ensures extended {
+        (h : _) (b hi lo : ℕ) → result ≡ Ok (Some h) → at_byte buf.old 1 ≡ Some b →
+        bit_and b 127 ≡ 126 → at_byte buf.old 2 ≡ Some hi → at_byte buf.old 3 ≡ Some lo →
+        (h.start ≡ 8) × (big_endian 2 (h.end - 8) ≡ hi ∷ lo ∷ [])
+    }
+    ensures key {
+        (h : _) (a b c d : ℕ) → result ≡ Ok (Some h) →
+        at_byte buf.old (h.start - 4) ≡ Some a → at_byte buf.old (h.start - 3) ≡ Some b →
+        at_byte buf.old (h.start - 2) ≡ Some c → at_byte buf.old (h.start - 1) ≡ Some d →
+        h.key ≡ a ∷ b ∷ c ∷ d ∷ []
+    }
+    ensures prefix { (h : _) → result ≡ Ok (Some h) → take h.start buf.new ≡ take h.start buf.old }
+    ensures suffix { (h : _) → result ≡ Ok (Some h) → drop h.end buf.new ≡ drop h.end buf.old }
+    ensures bytes {
+        (h : _) (j : ℕ) → result ≡ Ok (Some h) → j < h.end - h.start →
+        get_or buf.new (h.start + j) 0 ≡ bit_xor (get_or buf.old (h.start + j) 0) (get_or h.key (j % 4) 0)
+    }
+{
+    let h = match header(buf) {
+        Err(code) => return Err(code),
+        Ok(None) => return Ok(None),
+        Ok(Some(h)) => h,
+    };
+    masking::apply(&mut buf[h.start..h.end], h.key);
+    Ok(Some(h))
+}
