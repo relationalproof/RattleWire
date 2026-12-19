@@ -5,6 +5,7 @@ pub mod batch;
 mod codec;
 pub mod connection;
 mod decoding;
+mod fields;
 mod framing;
 mod handshake;
 pub mod fragments;

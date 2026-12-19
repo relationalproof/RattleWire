@@ -1,0 +1,75 @@
+#![dialect(Rattle)]
+
+#[total]
+#[inline(always)]
+fn tchar(b: u8) -> bool
+    ensures exact { result ≡ true ↔ specs.tchar b }
+{
+    b.is_ascii_alphanumeric() || matches!(b,
+        b'!' | b'#' | b'$' | b'%' | b'&' | b'\'' | b'*' | b'+' | b'-' | b'.' |
+        b'^' | b'_' | b'`' | b'|' | b'~')
+}
+
+// A valid name is nonempty, so zero unambiguously signals failure.
+#[total]
+#[inline]
+fn colon(line: &[u8]) -> usize
+    ensures found { 0 < result → specs.Name line.now result }
+    ensures first { (n : ℕ) → specs.Name line.now n → result ≡ n }
+{
+    let mut i = 0;
+    'name: while i < line.len() {
+        let b = line[i];
+        if b == b':' {
+            return i;
+        }
+        if !tchar(b) {
+            return 0;
+        }
+        i += 1;
+    }
+    0
+}
+
+#[total]
+#[inline]
+fn valid(raw: &[u8]) -> bool
+    ensures value { result ≡ true ↔ specs.Value raw.now }
+{
+    let mut i = 0;
+    'value: while i < raw.len() {
+        let b = raw[i];
+        if (b < 32 && b != 9) || b == 127 {
+            return false;
+        }
+        i += 1;
+    }
+    true
+}
+
+// Split only at the first colon. Validate before trimming so a control
+// byte at the boundary cannot disappear as whitespace.
+#[total]
+#[inline]
+pub fn split(line: &[u8]) -> Option<(&[u8], &[u8])>
+    ensures parsed {
+        (pair : _) → result ≡ Some pair →
+        (n : ℕ) × specs.Field line.now n × (pair.0.now ≡ take n line.now) ×
+        specs.Trim (drop (n + 1) (take (length line.now - 1) line.now)) pair.1.now
+    }
+    ensures accepted { (n : ℕ) → specs.Field line.now n → result ≢ None }
+{
+    if line.is_empty() || line[line.len() - 1] != b'\r' {
+        return None;
+    }
+    let bytes = &line[..line.len() - 1];
+    let n = colon(bytes);
+    if n == 0 {
+        return None;
+    }
+    let raw = &bytes[n + 1..];
+    if !valid(raw) {
+        return None;
+    }
+    Some((&line[..n], raw.trim_ascii()))
+}

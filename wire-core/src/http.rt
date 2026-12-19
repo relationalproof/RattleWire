@@ -1,20 +1,14 @@
 mod response;
 pub use response::{upgrade, switch};
-use crate::{handshake, scan, Output};
+use crate::{fields, handshake, scan, Output};
 
-fn has_token(value: &str, token: &str) -> bool {
-    for part in value.split(',') {
+fn has_token(value: &[u8], token: &[u8]) -> bool {
+    for part in value.split(|b| *b == b',') {
         if part.trim_ascii().eq_ignore_ascii_case(token) {
             return true;
         }
     }
     false
-}
-
-fn field_byte(b: u8) -> bool {
-    b.is_ascii_alphanumeric() || matches!(b,
-        b'!' | b'#' | b'$' | b'%' | b'&' | b'\'' | b'*' | b'+' | b'-' | b'.' |
-        b'^' | b'_' | b'`' | b'|' | b'~')
 }
 
 /// An upgrade token produced only by the handshake parser.
@@ -58,29 +52,23 @@ fn request(bytes: &[u8]) -> Option<Request<'_>> {
     let mut host = None;
     let mut key = None;
     for line in lines {
-        let (name, raw) = line.strip_suffix('\r')?.split_once(':')?;
-        if raw.as_bytes().iter().any(|b| (*b < 32 && *b != 9) || *b == 127) {
-            return None;
-        }
-        let value = raw.trim_ascii();
-        if name.eq_ignore_ascii_case("Host") {
+        let (name, value) = fields::split(line.as_bytes())?;
+        if name.eq_ignore_ascii_case(b"Host") {
             if value.is_empty() {
                 return None;
             }
             handshake::unique(&mut host, ())?;
-        } else if name.eq_ignore_ascii_case("Upgrade") {
-            upgrade = upgrade || has_token(value, "websocket");
-        } else if name.eq_ignore_ascii_case("Connection") {
-            connection = connection || has_token(value, "upgrade");
-            close = close || has_token(value, "close");
-        } else if name.eq_ignore_ascii_case("Sec-WebSocket-Version") {
-            handshake::unique(&mut version, handshake::version13(value.as_bytes()))?;
-        } else if name.eq_ignore_ascii_case("Sec-WebSocket-Key") {
-            handshake::unique(&mut key, value.as_bytes())?;
-        } else if name.eq_ignore_ascii_case("Transfer-Encoding")
-            || name.eq_ignore_ascii_case("Content-Length")
-            || name.is_empty()
-            || !name.as_bytes().iter().all(|b| field_byte(*b))
+        } else if name.eq_ignore_ascii_case(b"Upgrade") {
+            upgrade = upgrade || has_token(value, b"websocket");
+        } else if name.eq_ignore_ascii_case(b"Connection") {
+            connection = connection || has_token(value, b"upgrade");
+            close = close || has_token(value, b"close");
+        } else if name.eq_ignore_ascii_case(b"Sec-WebSocket-Version") {
+            handshake::unique(&mut version, handshake::version13(value))?;
+        } else if name.eq_ignore_ascii_case(b"Sec-WebSocket-Key") {
+            handshake::unique(&mut key, value)?;
+        } else if name.eq_ignore_ascii_case(b"Transfer-Encoding")
+            || name.eq_ignore_ascii_case(b"Content-Length")
         {
             return None;
         }

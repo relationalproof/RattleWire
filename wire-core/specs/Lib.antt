@@ -1,3 +1,5 @@
+from Rattle.core.specs.Sequences.Search use DropsLeading, DropsTrailing
+from Rattle.core.specs.Text.Char use is_ascii_whitespace
 from native.Bool use eqb
 from std.Bool use Bool, cond, false
 from native.List use get_or, replicate
@@ -101,3 +103,35 @@ abbrev pub challenge : List ℕ → List ℕ
 challenge key =
   key ++ ((50 ∷ 53 ∷ 56 ∷ 69 ∷ 65 ∷ 70 ∷ 65 ∷ 53 ∷ 45 ∷ 69 ∷ 57 ∷ 49 ∷ 52 ∷ 45 ∷ 52 ∷ 55 ∷ 68 ∷ 65 ∷ 45 ∷ 57 ∷ 53 ∷ 67 ∷ 65 ∷ 45 ∷ 67 ∷ 53 ∷ 65 ∷ 66 ∷ 48 ∷ 68 ∷ 67 ∷ 56 ∷ 53 ∷ 66 ∷ 49 ∷ 49 ∷ []) ++
     ((128 ∷ []) ++ (replicate 65 0 ++ (1 ∷ 224 ∷ []))))
+
+-- HTTP tchar. In addition to letters and digits, the punctuation is
+-- ! # $ % & ' * + - . ^ _ ` | ~
+abbrev pub tchar : ℕ → Type 0
+tchar b =
+  ((48 ≤ b) × (b ≤ 57)) ⊎ ((65 ≤ b) × (b ≤ 90)) ⊎ ((97 ≤ b) × (b ≤ 122)) ⊎
+  (b ≡ 33) ⊎ ((35 ≤ b) × (b ≤ 39)) ⊎ (b ≡ 42) ⊎ (b ≡ 43) ⊎ (b ≡ 45) ⊎ (b ≡ 46) ⊎
+  (b ≡ 94) ⊎ (b ≡ 95) ⊎ (b ≡ 96) ⊎ (b ≡ 124) ⊎ (b ≡ 126)
+
+abbrev pub Name : List ℕ → ℕ → Type 0
+Name line n =
+  (0 < n) × (n < length line) × (get_elem? line n ≡ Some 58) ×
+  ((j b : ℕ) → j < n → get_elem? line j ≡ Some b → tchar b)
+
+abbrev pub field_byte : ℕ → Type 0
+field_byte b = (b ≡ 9) ⊎ ((32 ≤ b) × (b ≢ 127))
+
+abbrev pub Value : List ℕ → Type 0
+Value bytes = (i b : ℕ) → i < length bytes → get_elem? bytes i ≡ Some b → field_byte b
+
+-- The line iterator consumes LF. CR is still part of its input here.
+abbrev pub Field : List ℕ → ℕ → Type 0
+Field line n =
+  (get_elem? line (length line - 1) ≡ Some 13) ×
+  Name (take (length line - 1) line) n ×
+  Value (drop (n + 1) (take (length line - 1) line))
+
+-- Validation above excludes all ASCII whitespace except SP and HTAB.
+abbrev pub Trim : List ℕ → List ℕ → Type 0
+Trim raw value =
+  (middle : List ℕ) × DropsLeading is_ascii_whitespace raw middle ×
+  DropsTrailing is_ascii_whitespace middle value

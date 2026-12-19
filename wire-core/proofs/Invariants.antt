@@ -1,9 +1,11 @@
 from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 
+from Rattle.wire_core.crate.given use fields-colon-given, fields-valid-given
+from Rattle.wire_core.specs use tchar, field_byte
 from Rattle.wire_core.crate.given use masking-apply-given, masking-decode_into-given, scan-request_end-given, handshake-valid_key-given
-from RattleGenerated.Prelude use List, bit_xor, length, ℕ, ◌%◌, ◌-◌, ◌<◌, ◌≡◌, ◌≤◌
-from native.List use get_or
+from RattleGenerated.Prelude use List, Some, bit_xor, length, ℕ, ◌%◌, ◌-◌, ◌<◌, ◌≡◌, ◌≤◌
+from native.List use get_or, get_elem?
 from Rattle.wire_core.specs use terminator, digit64
 
 -- At the cursor, the prefix has been decoded exactly once and the
@@ -53,4 +55,16 @@ abbrev pub handshake-valid_key {𝓁} : handshake-valid_key-given {𝓁, _}
 handshake-valid_key = record {
   digits = λ now. (now.i ≤ 21) × ((j : ℕ) → j < now.i → digit64 (get_or now.key.now j 0));
   digits-measure = λ now. 21 - now.i;
+}
+
+abbrev pub fields-colon {𝓁} : fields-colon-given {𝓁, _}
+fields-colon = record {
+  name = λ now. (now.i ≤ length now.line.now) × ((j b : ℕ) → j < now.i → get_elem? now.line.now j ≡ Some b → tchar b);
+  name-measure = λ now. length now.line - now.i;
+}
+
+abbrev pub fields-valid {𝓁} : fields-valid-given {𝓁, _}
+fields-valid = record {
+  value = λ now. (now.i ≤ length now.raw.now) × ((j b : ℕ) → j < now.i → get_elem? now.raw.now j ≡ Some b → field_byte b);
+  value-measure = λ now. length now.raw - now.i;
 }
