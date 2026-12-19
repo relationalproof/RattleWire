@@ -64,8 +64,57 @@ fn frames() {
     assert!(out.overflowed() && out.length() == 0);
 }
 
+// Construct client bytes independently of encode and decode. Every prefix
+// must be retryable, including the short and extended length boundaries.
+fn all_binary_frames() {
+    let mut input = [0u8; 4105];
+    let mut output = [0u8; 4102];
+    let key = [0x37u8, 0xfa, 0x21, 0x3d];
+    for size in 0usize..=4096 {
+        let head = if size < 126 { 2 } else { 4 };
+        let end = head + 4 + size;
+        input[0] = 130;
+        input[1] = if head == 2 { 128 + size as u8 } else { 254 };
+        if head == 4 {
+            input[2..4].copy_from_slice(&(size as u16).to_be_bytes());
+        }
+        input[head..head + 4].copy_from_slice(&key);
+        for i in 0..size {
+            input[head + 4 + i] = (i % 251) as u8 ^ key[i % 4];
+        }
+        input[end] = 137;
+        let original = input;
+        for cut in 0..end {
+            assert!(websocket::decode(&mut input[..cut]).unwrap().is_none());
+        }
+        assert!(input == original);
+        let frame = websocket::decode(&mut input[..end + 1]).unwrap().unwrap();
+        assert!(frame.consumed == end && frame.payload.len() == size);
+        for i in 0..size {
+            assert!(frame.payload[i] == (i % 251) as u8);
+        }
+
+        // A failed append must not even leave a partial header in storage.
+        let length = size + head;
+        output.fill(0xa5);
+        let mut short = Output::new(&mut output[..length - 1]);
+        assert!(!websocket::encode(&mut short, Opcode::Binary, frame.payload));
+        assert!(short.overflowed() && short.length() == 0);
+        assert!(output == [0xa5; 4102]);
+        let mut exact = Output::new(&mut output[1..length + 1]);
+        assert!(websocket::encode(&mut exact, Opcode::Binary, frame.payload));
+        assert!(exact.length() == length);
+        assert!(output[0] == 0xa5 && output[length + 1] == 0xa5);
+        assert!(output[1] == 130 && output[2] == original[1] - 128);
+        assert!(output[3..head + 1] == original[2..head]);
+        assert!(&output[head + 1..length + 1] == frame.payload);
+        assert!(input[end] == 137);
+    }
+}
+
 fn main() {
     requests();
     frames();
+    all_binary_frames();
     println!("Public wire_core API checks passed");
 }
