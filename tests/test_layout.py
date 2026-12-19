@@ -1,8 +1,10 @@
 """Keep the address probe separate from the timed socket runs."""
 import csv
+import json
 import unittest
 from pathlib import Path
 
+from benchmarks.compare import summarize
 from benchmarks.layout import offsets
 
 
@@ -32,3 +34,29 @@ class LayoutTests(unittest.TestCase):
                 self.assertEqual(int(row["count"]), 1_000_000)
                 self.assertGreater(int(row["cpu_ns"]), 0)
                 self.assertGreater(int(row["elapsed_ns"]), 0)
+
+    def test_socket_reports_match_the_probed_executables(self):
+        layouts = json.loads(Path("results/cache-layout.json").read_text())
+        self.assertEqual(len({entry["sha256"] for entry in layouts}), 4)
+        for entry in layouts:
+            self.assertEqual(sum(entry["input_mod4096"].values()), 32)
+
+        def load(name):
+            return json.loads(Path(f"results/{name}.json").read_text())
+
+        previous = load("native-lifetime")["sha256"]
+        self.assertEqual(layouts[0]["sha256"], previous["before"]["ws_echo"])
+        self.assertEqual(layouts[1]["sha256"], previous["after"]["ws_echo"])
+        for group, a, b in (("base", 0, 1), ("pack", 1, 2), ("final", 1, 3), ("controls", 1, 2)):
+            for cpu in ([10] if group == "controls" else [2, 10]):
+                data = load(f"cache-{group}" + ("" if group == "controls" else str(cpu)))
+                self.assertTrue(data["cache"] and data["perf"])
+                self.assertEqual(data["first_cpu"], cpu)
+                self.assertEqual(data["rounds"], 4 if group == "controls" else 6)
+                self.assertEqual(len(summarize(data)), 8 if group == "controls" else 2)
+                for version, index in (("before", a), ("after", b)):
+                    self.assertEqual(data["sha256"][version]["ws_echo"], layouts[index]["sha256"])
+                    self.assertEqual(data["sha256"][version]["load"], previous["after"]["load"])
+                    if group == "final":
+                        self.assertEqual(data["memory_kib"][version]["connections"], 512)
+                        self.assertGreater(data["memory_kib"][version]["streaming"]["Rss"], 0)
