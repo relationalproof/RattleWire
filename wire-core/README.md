@@ -8,8 +8,10 @@ choose routes.
 
 ## HTTP/1.1
 
-[http.rt](src/http.rt) handles bodyless GET requests with an origin-form
-target and a Host header. The target retains its query string.
+The [HTTP parser](src/http/incoming.rt) handles bodyless HTTP/1.1 GET
+requests with a Host header. The target must start with `/` and contain
+UTF-8 without spaces, control bytes or DEL. Its query string and percent
+escapes are preserved. The parser does not validate the full URI grammar.
 
 - `http::parse(input)` returns `Ok(None)` for an incomplete header,
   `Err(())` on rejection and `Ok(Some(request))` for one complete request.
@@ -148,9 +150,12 @@ including any earlier replies. With no overflow, send only the first
 
 The [verification guide](../CONFORMANCE.md) maps the checked contracts
 to executable compatibility tests. The [HTTP scanner](src/scan.rt)
-checks the first header endpoint. [Field parsing](../CONFORMANCE.md#http-field-parsing)
-checks line boundaries, name and value grammar, case-insensitive field
-identification, comma-separated tokens and individual state updates.
+checks the first header endpoint. The [request-line parser](src/request.rt)
+checks the exact GET syntax, UTF-8 and the original target bytes. On a
+successful parse, [field parsing](../CONFORMANCE.md#http-field-parsing)
+relates every accumulated flag, version and key to the raw block.
+`http::parse` exposes this guarantee for the target, close flag and
+presence of an upgrade token.
 [Frame parsing and encoding](src/framing.rt)
 and [both masking paths](src/masking.rt) have functional contracts with
 [AnTT loop invariants](proofs/Invariants.antt). The public [decoder](src/decoding.rt)
@@ -162,6 +167,6 @@ The [stream theorem](proofs/Stream.antt) relates the concatenated
 deliveries to an independent XOR decoder, including frames split across
 reads. See its [caller assumptions](../CONFORMANCE.md#stream-conservation).
 The [opening handshake](../CONFORMANCE.md#opening-a-websocket) checks
-parsed field decisions, the nonce, challenge and response writer. HTTP
-request-line parsing, functional correctness of SHA-1 and digest encoding,
-and the joined C host remain outside these guarantees.
+parsed field decisions, the nonce, challenge and response writer. Acceptance of
+all valid complete requests, functional correctness of SHA-1 and digest
+encoding, and the joined C host remain outside these guarantees.

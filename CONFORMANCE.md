@@ -31,13 +31,40 @@ and [proof steps](wire-core/proofs/Lib.antt) are part of the build.
 | [Stream dispatch](wire-core/src/fragments/streaming/dispatch.rt) | Success bounds the cursor. Waiting preserves decoder state and produces no delivery. A delivery implies positive progress and carries the ready chunk or completed whole message. Errors preserve the cursor. |
 | [Batch handling](wire-core/src/batch.rt) | Early flush requires a proper input prefix, an open batch and more than 12,032 queued bytes. Native compaction retains the exact unread suffix and its length. |
 
+## HTTP request parsing
+
+The public [`http::parse`](wire-core/src/http/incoming.rt) runs in the
+checked Rattle dialect. Its contract starts at the caller's byte slice.
+
+- `Ok(None)` occurs exactly when fewer than 8,192 bytes are available
+  and no CRLF CRLF has arrived. A buffer with no terminator in the first
+  8,192 bytes is rejected once it reaches that size.
+- On `Ok(Some(req))`, `req.consumed` is the first complete header endpoint
+  within the limit. The target, close flag and eligibility for upgrade are
+  specified using just that prefix. A pipelined request or first frame
+  falls outside the prefix.
+- The [request-line functions](wire-core/src/request.rt) recognize the
+  exact bytes `GET `, a UTF-8 target starting with `/`, then ` HTTP/1.1`
+  and CRLF. The target excludes bytes through space and DEL. It preserves
+  the query and percent escapes verbatim. The split also checks UTF-8 in
+  the field block and returns the exact remainder after the first LF,
+  excluding the final empty line.
+
+The request-line checks prove both acceptance and rejection for this
+grammar. The complete parser proves the properties above on success and
+the precise incomplete-input rule. Proving that every valid complete
+request returns success is still open.
+
+The [public codec tests](tests/codecs/src/main.rt) substitute all 256
+byte values at each of 17 positions in a request line. They also retry
+every prefix of a Unicode request and parse the following request from
+the same buffer. [Handler tests](check_handlers.py) distinguish unknown
+routes from malformed requests at the header size limit.
+
 ## HTTP field parsing
 
-The [request parser](wire-core/src/http.rt) checks UTF-8, extracts the
-request line and removes the final empty line. The
-[field parser](wire-core/src/fields.rt) then works on the remaining
-bytes, including each field's CRLF. All the functions below run in the
-production request path.
+The [field parser](wire-core/src/fields.rt) works on the bytes between
+the request line and the empty line, including each field's CRLF.
 
 | Function | Checked property |
 | --- | --- |
@@ -47,15 +74,30 @@ production request path.
 | `boundary`, `matches_part` and `has_token` | A match exists exactly when a complete comma-delimited member equals the target after trimming and ASCII case folding. A substring or a match crossing a comma cannot qualify. |
 | `Headers::record` and `push` | Each insertion rejects an empty Host or duplicate singleton. Failure leaves the prior state unchanged. Upgrade, Connection upgrade and Connection close flags accumulate across lines. Each stored key and version survives later successful insertions. |
 
-The [loop invariants](wire-core/proofs/Invariants.antt) track the name
-and value prefixes, the next possible matching member and the checked
-lines. The [proofs](wire-core/proofs/Lib.antt) establish unique trimming
-and the ordering of disjoint list members. Whole-block success proves
-syntax and framing exclusions. The flag and singleton contracts apply
-to individual state transitions. Equivalence of the final state to an
-independent model of the entire header block is still open.
+The [`Summary` specification](wire-core/specs/Lib.antt) describes the
+final state of every successfully parsed block. Each query asks whether
+a matching field exists in the original bytes. It does not run a second
+copy of the parser's state machine.
 
-The [codec tests](tests/codecs/src/main.rt) exercise all 256 byte values
+| State | Equivalent observation in the field block |
+| --- | --- |
+| Host present | A Host with a nonempty trimmed value exists. |
+| Version present and version supported | A version field exists, and the supported bit separately records whether a version value is exactly `13`. |
+| Key equals a given byte sequence | A key field has exactly that trimmed value. |
+| Upgrade, Connection upgrade and Connection close | The corresponding field contains the full token `websocket`, `upgrade` or `close`, respectively. |
+
+The [loop invariant](wire-core/proofs/Invariants.antt) relates the
+accumulator to all lines before the cursor. The [`advance` proof](wire-core/proofs/Lib.antt)
+shows that each match after one insertion is either an earlier match
+or a match on the current line. It also proves the converse. The
+public result uses those observations to prove that a successful GET
+has a nonempty Host, that `req.close` reflects the close token and that
+`req.accept` is present exactly when the raw block meets the
+[opening handshake](#opening-a-websocket) conditions.
+
+The [codec tests](tests/codecs/src/main.rt) check all 1,024 subsets of
+ten field lines in ten cyclic orders, including conflicting singletons,
+an invalid key and repeated lists. They also exercise all 256 byte values
 in a name and in a value. The [socket tests](check_conformance.py) compare
 400 combinations of comma lists and repeated fields per backend. They
 also inject ten invalid or forbidden lines at six positions and check
@@ -188,8 +230,8 @@ reassembled replies with 16 streamed messages. It checks the byte count
 and cumulative callback serial after each three-window message.
 
 The proofs constrain successful results and specific failures. Acceptance
-of all valid inputs, UTF-8 validity across every streamed delivery, HTTP
-request-line parsing, digest equivalence and the connection lifecycle remain
+of all valid inputs, UTF-8 validity across every streamed delivery,
+digest equivalence and the connection lifecycle remain
 open. The native executable has a Rattle verdict with fallback disabled.
 Joined C executables have no end-to-end verdict. See
 [transport ownership](wire-runtime/README.md).
@@ -229,6 +271,10 @@ Run `./test.sh` with the [Linux toolchain](README.md#tests). It builds the
 library, tests the native server and both hosted loops, and runs
 [proof mutations](check_proof.py) in isolated copies. Each mutation must
 trigger its expected proof or type diagnostic. A compiler failure alone does not pass.
+The default is one mutation per build. With `python3 -B check_proof.py --jobs 4`,
+each Bazel invocation checks up to four isolated targets. A diagnostic
+must belong to the failing target. Missing or ambiguous results are
+rechecked in a separate build. Increase concurrency only if memory allows.
 
 `python3 -B check_conformance.py` runs the compatibility cases against
 already-built servers. Python's HTTP client always runs. The independent
