@@ -4,7 +4,7 @@
 from RattleGenerated.Prelude use List, ℕ, bit_xor, drop, length, take, [], ◌∷◌, ◌++◌, ◌%◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌, ◌≡◌
 from Rattle.wire_core.specs use Read, Payload
 from Prim.Native.Nat use suc, zero
-from native.List use elements, ext_get_or, get_or, lengths, take-append-drop
+from native.List use drop-append_of_le, drop-take, elements, ext_get_or, get_or, lengths, take-append-drop
 from std.List use append-nil, append_assoc
 from std.Path use ap, refl, sym, ◌∙◌
 
@@ -108,3 +108,52 @@ split xs ys key next phase =
     (λ i inside. grind (lengths, elements, xlen, ylen, decode-length (xs ++ ys) key 0,
       decode-byte (xs ++ ys) key 0 i, decode-byte xs key 0 i,
       decode-byte ys next 0 (i - length xs), phase ((i - length xs) % 4) (omega)))
+
+-- Reconstruct the actual consumed wire prefix. Each event may have seen
+-- extra input, including the beginning of the next frame.
+pub wire : List Event → List ℕ
+wire [] = []
+wire (e ∷ es) = take e.consumed e.input ++ wire es
+
+-- After a header, subsequent reads of this frame are all payload.
+pub Inside : List Event → Type 0
+Inside [] = Unit {0}
+Inside (e ∷ es) = (0 < e.remaining) × Inside es
+
+pub resume : (es : List Event) (prior key : List ℕ) (remaining : ℕ) (tail : List ℕ) →
+  Chain es prior key remaining tail 0 → Inside es →
+  (length (wire es) ≡ remaining) × (decode (wire es) key 0 ≡ decoded es)
+unfolding Chain Inside wire decoded decode
+resume [] prior key remaining tail chain inside = (sym chain.1, refl)
+resume (e ∷ es) prior key remaining tail chain inside =
+  let more = resume es (drop e.cut e.window) e.next e.left tail chain.3 inside.1
+  in let portion = take e.consumed e.input
+  in let head : e.read.0 ≡ 0 = grind (inside.0, e.read.4)
+  in let mask : e.read.1 ≡ key = grind (chain.1, inside.0, e.read.4)
+  in let same : decode portion key 0 ≡ payload e = grind (head, mask)
+  in let join = split portion (wire es) key e.next
+          (λ i lane. grind (lengths, head, mask, e.read.3, e.read.5.3 i lane))
+  in (grind (lengths, inside.0, e.read.3, e.read.4, chain.2, more.0),
+      join ∙ ap (λ xs. xs ++ decode (wire es) e.next 0) same ∙ ap (λ xs. payload e ++ xs) more.1)
+
+-- One data frame, from its header to the last byte. Compare the window
+-- deliveries to a single decode of the complete wire payload.
+pub frame : (e : Event) (es : List Event) (prior key tail : List ℕ) →
+  Chain (e ∷ es) prior key 0 tail 0 → Inside es →
+  let raw = wire (e ∷ es)
+  in let body = drop e.read.0 raw
+  in prior ++ decode body (take 4 (drop (e.read.0 - 4) e.input)) 0 ≡ delivered (e ∷ es) ++ tail
+unfolding Chain wire decoded
+frame e es prior key tail chain inside =
+  let more = resume es (drop e.cut e.window) e.next e.left tail chain.3 inside
+  in let head = e.read.0
+  in let part = take (e.consumed - head) (drop head e.input)
+  in let body : drop head (wire (e ∷ es)) ≡ part ++ wire es =
+        drop-append_of_le head (take e.consumed e.input) (wire es) (grind (lengths, e.read.2, e.read.3))
+        ∙ ap (λ xs. xs ++ wire es) (drop-take head e.consumed e.input)
+  in let mask : take 4 (drop (head - 4) e.input) ≡ e.read.1 = grind (chain.2, e.read.4)
+  in let join = split part (wire es) e.read.1 e.next
+          (λ i lane. grind (lengths, e.read.2, e.read.3, e.read.5.3 i lane))
+  in let whole : decode (drop head (wire (e ∷ es))) (take 4 (drop (head - 4) e.input)) 0 ≡ decoded (e ∷ es) =
+        grind (body, mask, join, more.1)
+  in ap (λ xs. prior ++ xs) whole ∙ conserve (e ∷ es) prior key 0 tail 0 chain
