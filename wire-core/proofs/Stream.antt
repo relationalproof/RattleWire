@@ -95,3 +95,16 @@ conserve (e ∷ es) prior key remaining tail rest chain =
 pub complete : (es : List Event) (key : List ℕ) →
   Chain es [] key 0 [] 0 → decoded es ≡ delivered es
 complete es key chain = conserve es [] key 0 [] 0 chain ∙ append-nil (delivered es)
+
+-- Within a frame the key rotated by a successful Payload is precisely the
+-- initial phase needed to decode a second TCP segment independently.
+pub split : (xs ys key next : List ℕ) →
+  ((i : ℕ) → i < 4 → get_or next i 0 ≡ get_or key ((length xs + i) % 4) 0) →
+  decode (xs ++ ys) key 0 ≡ decode xs key 0 ++ decode ys next 0
+split xs ys key next phase =
+  let xlen = decode-length xs key 0
+  in let ylen = decode-length ys next 0
+  in ext_get_or 0 _ _ (grind (lengths, xlen, ylen, decode-length (xs ++ ys) key 0))
+    (λ i inside. grind (lengths, elements, xlen, ylen, decode-length (xs ++ ys) key 0,
+      decode-byte (xs ++ ys) key 0 i, decode-byte xs key 0 i,
+      decode-byte ys next 0 (i - length xs), phase ((i - length xs) % 4) (omega)))
