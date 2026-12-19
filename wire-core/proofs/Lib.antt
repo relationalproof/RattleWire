@@ -1,6 +1,7 @@
 from RattleGenerated.Prelude use ThisTarget
 mod proofs ⦃this_target : ThisTarget⦄ where
 
+from Rattle.wire_core.crate.needs use request-split-returns-clause-exact-goal
 from Rattle.wire_core.crate.needs use fields-line_end-returns-in_err-offset-clause-first-goal, fields-line_end-returns-clause-found-goal, fields-line_end-returns-clause-first-goal
 from Rattle.wire_core.crate.needs use fields-matches_part-returns-clause-exact-goal, fields-has_token-parts-preserved-goal, fields-has_token-returns-then-end-len-clause-complete-goal
 from Rattle.wire_core.specs use Trim, Part
@@ -262,3 +263,8 @@ fields-line_end-returns-clause-first known end line =
     get_elem?-eq-get_or known.index.result.now 0,
     get_elem?-eq-get_or known.index.result.now 0 {n = end - known.args.start},
     line.4 (known.args.start + known.in_ok-offset.field-0))
+
+pub request-split-returns-clause-exact {𝓁} : request-split-returns-clause-exact-goal {𝓁}
+request-split-returns-clause-exact known pair ok =
+  let parsed = known.get-path.ensures.exact known.in_ok-path.field-0 known.in_ok-path.is
+  in (known.in_ok-end.field-0, grind lengths, grind lengths, grind_qf)

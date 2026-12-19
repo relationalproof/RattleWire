@@ -200,3 +200,23 @@ abbrev pub Checked : List ℕ → ℕ → Type 0
 Checked bytes cursor =
   LineStart bytes cursor ×
   ((i j : ℕ) → Line bytes i j → i < cursor → Allowed (drop i (take j bytes)))
+
+-- The supported GET profile preserves the target, including any query.
+abbrev pub Target : List ℕ → Type 0
+Target t =
+  (get_elem? t 0 ≡ Some 47) × IsUtf8 t ×
+  ((i b : ℕ) → i < length t → get_elem? t i ≡ Some b → (32 < b) × (b ≢ 127))
+
+-- The line ends in CR. The first LF is accounted for by Line.
+abbrev pub targetBytes : List ℕ → List ℕ
+targetBytes line = drop 4 (take (length line - 10) line)
+
+abbrev pub Get : List ℕ → Type 0
+Get line =
+  (15 ≤ length line) × (take 4 line ≡ [ 71, 69, 84, 32 ]) ×
+  (drop (length line - 10) line ≡ [ 32, 72, 84, 84, 80, 47, 49, 46, 49, 13 ]) ×
+  Target (targetBytes line)
+
+abbrev pub Head : List ℕ → ℕ → Type 0
+Head bytes end =
+  Line bytes 0 end × Get (take end bytes) × IsUtf8 (drop (end + 1) bytes)

@@ -1,6 +1,6 @@
 mod response;
 pub use response::{upgrade, switch};
-use crate::{fields, handshake, scan, Output};
+use crate::{fields, handshake, request, scan, Output};
 
 /// An upgrade token produced only by the handshake parser.
 pub struct Accept {
@@ -28,14 +28,8 @@ pub fn parse(bytes: &[u8]) -> Result<Option<Request<'_>>, ()> {
 }
 
 fn request(bytes: &[u8]) -> Option<Request<'_>> {
-    let header = std::str::from_utf8(bytes).ok()?.strip_suffix("\r\n")?;
-    let (first, block) = header.split_once('\n')?;
-    let path = first.strip_suffix('\r')?;
-    let target = path.strip_prefix("GET ")?.strip_suffix(" HTTP/1.1")?;
-    if !target.starts_with('/') || target.as_bytes().iter().any(|b| *b <= 32 || *b == 127) {
-        return None;
-    }
-    let fields = fields::parse(block.as_bytes())?;
+    let (target, block) = request::split(&bytes[..bytes.len() - 2])?;
+    let fields = fields::parse(block)?;
     let close = fields.close;
     let accept = match handshake::select(
         fields.host.is_some(), fields.upgrade, fields.connection, close, fields.version, fields.key,

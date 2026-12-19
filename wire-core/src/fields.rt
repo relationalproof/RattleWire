@@ -265,7 +265,7 @@ impl<'a> Headers<'a> {
 
 #[total]
 #[inline]
-fn line_end(bytes: &[u8], start: usize) -> Option<usize>
+pub fn line_end(bytes: &[u8], start: usize) -> Option<usize>
     requires { specs.LineStart bytes.now start }
     ensures found { (end : ℕ) → result ≡ Some end → specs.Line bytes.now start end }
     ensures first { (end : ℕ) → specs.Line bytes.now start end → result ≡ Some end }

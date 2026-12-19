@@ -1,0 +1,59 @@
+#![dialect(Rattle)]
+
+use crate::fields;
+
+#[total]
+#[inline]
+fn target(bytes: &[u8]) -> Option<&str>
+    ensures exact { (t : _) → result ≡ Some t → (t.now ≡ bytes.now) × specs.Target bytes.now }
+    ensures accepted { specs.Target bytes.now → result ≢ None }
+{
+    if bytes.is_empty() || bytes[0] != b'/' {
+        return None;
+    }
+    let mut i = 0;
+    'chars: while i < bytes.len() {
+        let b = bytes[i];
+        if b <= 32 || b == 127 {
+            return None;
+        }
+        i += 1;
+    }
+    std::str::from_utf8(bytes).ok()
+}
+
+#[total]
+#[inline]
+fn get(line: &[u8]) -> Option<&str>
+    ensures exact {
+        (t : _) → result ≡ Some t → specs.Get line.now × (t.now ≡ specs.targetBytes line.now)
+    }
+    ensures accepted { specs.Get line.now → result ≢ None }
+{
+    if line.len() < 15 || &line[..4] != b"GET " {
+        return None;
+    }
+    let end = line.len() - 10;
+    if &line[end..] != b" HTTP/1.1\r" {
+        return None;
+    }
+    target(&line[..end][4..])
+}
+
+// The caller removes only the final blank line. Validate UTF-8 separately
+// for the exact target and the remaining fields. The delimiters are ASCII.
+#[total]
+#[inline]
+pub fn split(bytes: &[u8]) -> Option<(&str, &[u8])>
+    ensures exact {
+        (pair : _) → result ≡ Some pair → (end : ℕ) × specs.Head bytes.now end ×
+        (pair.0.now ≡ specs.targetBytes (take end bytes.now)) ×
+        (pair.1.now ≡ drop (end + 1) bytes.now)
+    }
+    ensures accepted { (end : ℕ) → specs.Head bytes.now end → result ≢ None }
+{
+    let end = fields::line_end(bytes, 0)?;
+    let path = get(&bytes[..end])?;
+    let block = std::str::from_utf8(&bytes[end + 1..]).ok()?;
+    Some((path, block.as_bytes()))
+}

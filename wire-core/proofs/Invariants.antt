@@ -1,6 +1,7 @@
 from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 
+from Rattle.wire_core.crate.given use request-target-given
 from Rattle.wire_core.crate.given use fields-parse-given
 from Rattle.wire_core.specs use Checked
 from Rattle.wire_core.crate.given use fields-boundary-given, fields-has_token-given
@@ -92,4 +93,11 @@ abbrev pub fields-parse {𝓁} : fields-parse-given {𝓁, _}
 fields-parse = record {
   lines = λ now. Checked now.bytes.now now.start;
   lines-measure = λ now. length now.bytes - now.start;
+}
+
+abbrev pub request-target {𝓁} : request-target-given {𝓁, _}
+request-target = record {
+  chars = λ now. (now.i ≤ length now.bytes.now) ×
+    ((i b : ℕ) → i < now.i → get_elem? now.bytes.now i ≡ Some b → (32 < b) × (b ≢ 127));
+  chars-measure = λ now. length now.bytes - now.i;
 }
