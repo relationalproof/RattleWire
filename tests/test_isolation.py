@@ -70,6 +70,20 @@ class RegressionTests(unittest.TestCase):
             report(self.data)
         return out.getvalue()
 
+    def test_observations_report_each_sibling_and_worker_wait_separately(self):
+        self.data["isolation"].update(mode="observe", siblings=[8, 9])
+        for i, row in enumerate(self.data["rows"]):
+            activity = {"8": .05 if i else .06, "9": .07 if i < 3 else 0}
+            row.update(sibling_activity=activity, sibling_busy=max(activity.values()))
+        self.data["rows"][1].update(cpu_ns=90, runqueue_ns=10)
+        log = self.evaluate([100] * 6)
+        self.assertIn("worker wait 1/12", log)
+        self.assertIn("CPU 8 busy 1/12 (peak 6.0%)", log)
+        self.assertIn("CPU 9 busy 3/12 (peak 7.0%)", log)
+        self.data["rows"][1]["sibling_busy"] = 0
+        with self.assertRaisesRegex(ValueError, "per-CPU"):
+            self.evaluate([100] * 6)
+
     def test_gate_uses_pairs_and_rejects_noise(self):
         self.assertIn("pass", self.evaluate([95] * 6))
         with self.assertRaises(SystemExit) as result:

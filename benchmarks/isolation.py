@@ -7,6 +7,7 @@ from typing import NamedTuple
 
 SYS = Path("/sys/devices/system/cpu")
 PARTITIONS = Path("/sys/fs/cgroup/cpuset.cpus.isolated")
+SCHEDULING_LIMIT = .05
 
 
 def cpus(spec):
@@ -98,10 +99,14 @@ class PairedStats(NamedTuple):
     slower: int
 
     def noisy(self):
-        return max(self.wait, self.busy) > .05 or self.scatter > .03
+        return max(self.wait, self.busy) > SCHEDULING_LIMIT or self.scatter > .03
 
     def stable_control(self):
         return not self.noisy() and .95 <= self.center <= 1.05
+
+
+def wait_share(row):
+    return row["runqueue_ns"] / (row["cpu_ns"] + row["runqueue_ns"])
 
 
 def paired_stats(rows, rounds):
@@ -114,7 +119,7 @@ def paired_stats(rows, rounds):
            for r in rows):
         raise ValueError("invalid scheduling sample")
     busy = max(r["sibling_busy"] for r in rows)
-    wait = max(r["runqueue_ns"] / (r["cpu_ns"] + r["runqueue_ns"]) for r in rows)
+    wait = max(wait_share(r) for r in rows)
     return PairedStats(center, scatter, busy, wait, sum(x < 1 for x in ratios))
 
 
@@ -155,6 +160,14 @@ def assess(data):
         status.add(result)
         print(*case, result, f"paired {stats.center - 1:+.1%}, relative MAD {stats.scatter:.1%}, "
               f"peak runnable wait {stats.wait:.1%}, peak sibling busy {stats.busy:.1%}")
+        if "sibling_activity" in rows[0]:
+            waits = sum(wait_share(row) > SCHEDULING_LIMIT for row in rows)
+            details = [f"worker wait {waits}/{len(rows)}"]
+            for cpu in plan["siblings"]:
+                busy = [r["sibling_activity"][str(cpu)] for r in rows]
+                count = sum(value > SCHEDULING_LIMIT for value in busy)
+                details.append(f"CPU {cpu} busy {count}/{len(rows)} (peak {max(busy):.1%})")
+            print(f"  Trials over {SCHEDULING_LIMIT:.0%} by metric", ", ".join(details))
     if "regression" in status:
         raise SystemExit(1)
     if "inconclusive" in status:
@@ -178,7 +191,7 @@ def background(plan, samples):
             history[int(cpu)].append(busy)
         start = end
     return {cpu: dict(mean=sum(values) / samples, peak=max(values),
-                      above_limit=sum(value > .05 for value in values))
+                      above_limit=sum(value > SCHEDULING_LIMIT for value in values))
             for cpu, values in history.items()}
 
 
