@@ -54,19 +54,20 @@ class LoadTests(unittest.TestCase):
             with listener.accept()[0] as sock:
                 sock.settimeout(5)
                 handshake(sock)
-                seq = 0
+                received = 0
                 while sock.recv(1, socket.MSG_PEEK):
                     replies = bytearray()
                     for _ in range(3):
                         payload = decode(sock, 126)
-                        seq = (seq + 1) % 256
-                        self.assertEqual(payload[0], seq)
+                        received += 1
+                        self.assertEqual(payload[0], received % 256)
                         replies.extend(frame(130, payload, masked=False))
                     sock.sendall(replies)
             stdout, stderr = proc.communicate(timeout=5)
             self.assertEqual(proc.returncode, 0, stderr)
             row = json.loads(stdout)
             self.assertGreater(row["batches"], 0)
+            self.assertEqual(row["warmup_count"] + row["count"], received)
             self.assertEqual(row["count"], 3 * row["batches"])
             self.assertAlmostEqual(row["rps"], row["count"] / row["elapsed"])
             self.assertLessEqual(row["p50_us"], row["p95_us"])

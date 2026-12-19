@@ -174,7 +174,10 @@ func main() {
 	start := make(chan struct{})
 	results := make(chan []int64, *conns)
 	var stop time.Time
-	for range *conns {
+	// perf measures the entire client lifetime, including warmup. Publish
+	// each goroutine's count just once to avoid contention in the hot loop.
+	warmup := make([]int, *conns)
+	for index := range *conns {
 		var next func()
 		if *reconnect {
 			next = fresh(*port, *size == 64)
@@ -185,9 +188,12 @@ func main() {
 			samples := make([]int64, 0, 1500000 / *conns)
 			ready.Done()
 			<-start
+			warmed := 0
 			for time.Now().Before(stop.Add(-*duration)) {
 				next()
+				warmed++
 			}
+			warmup[index] = warmed
 			for {
 				before := time.Now()
 				if !before.Before(stop) {
@@ -207,11 +213,15 @@ func main() {
 		groups[i] = <-results
 	}
 	elapsed := time.Since(stop.Add(-*duration)).Seconds()
+	warmCount := 0
+	for _, batches := range warmup {
+		warmCount += batches * (*batch)
+	}
 	samples := slices.Concat(groups...)
 	slices.Sort(samples)
 	quantile := func(q int) float64 { return float64(samples[(len(samples)*q-1)/100]) / 1000 }
 	must(json.NewEncoder(os.Stdout).Encode(map[string]any{
-		"batch": *batch, "batches": len(samples),
+		"batch": *batch, "batches": len(samples), "warmup_count": warmCount,
 		"count": len(samples) * (*batch), "elapsed": elapsed, "rps": float64(len(samples)*(*batch)) / elapsed,
 		"p50_us": quantile(50), "p95_us": quantile(95), "p99_us": quantile(99),
 	}))
