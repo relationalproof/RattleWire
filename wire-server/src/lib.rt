@@ -3,19 +3,18 @@
 mod handlers;
 
 pub use handlers::{Action, Chunk, ChunkAction, Echo, HttpHandler, Message, Request, Response, WebSocketHandler};
+use wire_core::fragments::streaming::Stream;
+use wire_core::http;
+use wire_core::websocket::{self, Opcode};
+pub use wire_core::Output;
+
 // Each event loop retains at most one idle allocation. A peer owns
 // its assembly exclusively until delivery or disconnect.
-use wire_core::fragments::streaming::Stream;
-
 pub struct Assembly {
     stream: Stream,
     limit: u64,
     echo: bool,
 }
-
-use wire_core::http;
-use wire_core::websocket::{self, Opcode};
-pub use wire_core::Output;
 
 // Keep the handler and any incomplete message on the same lifetime.
 // No assembly storage is allocated for ordinary single-frame messages.
@@ -87,43 +86,6 @@ fn close(mode: &mut Mode, out: &mut Output<'_>, code: u16) -> usize {
     0
 }
 
-#[inline(always)]
-fn frame<H: WebSocketHandler>(
-    peer: &mut Peer<H>,
-    spare: &mut Option<Box<Assembly>>,
-    mode: &mut Mode,
-    buf: &mut [u8],
-    out: &mut Output<'_>,
-    inline: &mut bool,
-) -> usize {
-    if peer.fragments.is_none() && buf[0] == 130 && peer.handler.forward_binary() {
-        return match websocket::forward_binary(buf, out) {
-            Ok(Some(reply)) => {
-                *inline = reply.inline;
-                reply.consumed
-            }
-            Ok(None) => 0,
-            Err(1009) => large(peer, spare, mode, buf, out),
-            Err(code) => close(mode, out, code),
-        };
-    }
-    ordinary(peer, spare, mode, buf, out)
-}
-
-#[inline(never)]
-fn large<H: WebSocketHandler>(
-    peer: &mut Peer<H>,
-    spare: &mut Option<Box<Assembly>>,
-    mode: &mut Mode,
-    buf: &[u8],
-    out: &mut Output<'_>,
-) -> usize {
-    if peer.handler.stream_limit() <= 4096 {
-        return close(mode, out, 1009);
-    }
-    fragment(peer, spare, mode, buf, out)
-}
-
 #[inline(never)]
 fn ordinary<H: WebSocketHandler>(
     peer: &mut Peer<H>,
@@ -141,7 +103,7 @@ fn ordinary<H: WebSocketHandler>(
         return fragment(peer, spare, mode, buf, out);
     }
     let frame = match websocket::decode(buf) {
-        Err(1009) => return large(peer, spare, mode, buf, out),
+        Err(1009) => return fragment(peer, spare, mode, buf, out),
         Ok(Some(frame)) => frame,
         Ok(None) => return 0,
         Err(code) => return close(mode, out, code),
@@ -191,11 +153,15 @@ fn fragment<H: WebSocketHandler>(
     out: &mut Output<'_>,
 ) -> usize {
     if peer.fragments.is_none() {
+        let limit = peer.handler.stream_limit();
+        if limit <= 4096 && matches!(buf[0], 129 | 130) {
+            return close(mode, out, 1009);
+        }
         peer.fragments = match spare.take() {
             Some(parts) => Some(parts),
             None => Some(Box::new(Assembly { stream: Stream::new(), limit: 0, echo: false })),
         };
-        peer.fragments.as_mut().unwrap().limit = peer.handler.stream_limit();
+        peer.fragments.as_mut().unwrap().limit = limit;
     }
     let parts = peer.fragments.as_mut().unwrap();
     let n = match parts.stream.consume(buf, parts.limit) {
@@ -263,7 +229,6 @@ pub fn dispatch<H: HttpHandler + WebSocketHandler>(
     buf: &mut [u8],
     out: &mut Output<'_>,
 ) -> (usize, Option<usize>, bool) {
-    let mut inline = false;
     let mut used = 0;
     while used < buf.len() {
         if out.length() > OUTPUT_SIZE - RESPONSE_ROOM && !matches!(*mode, Mode::Closing) {
@@ -271,15 +236,28 @@ pub fn dispatch<H: HttpHandler + WebSocketHandler>(
         }
         let n = match *mode {
             Mode::Http => http_request(&mut peer.handler, mode, &buf[used..], out),
-            Mode::Open => frame(peer, spare, mode, &mut buf[used..], out, &mut inline),
+            // No frame boundary exists inside an active assembly. Once
+            // forwarding succeeds, both the peer and mode are unchanged.
+            Mode::Open if peer.fragments.is_none() && buf[used] == 130 && peer.handler.forward_binary() => {
+                match websocket::forward_binary(&mut buf[used..], out) {
+                    Ok(Some(reply)) => {
+                        if reply.inline {
+                            return (buf.len(), Some(used + 4), false);
+                        }
+                        used += reply.consumed;
+                        continue;
+                    }
+                    Ok(None) => break,
+                    Err(1009) => fragment(peer, spare, mode, &buf[used..], out),
+                    Err(code) => close(mode, out, code),
+                }
+            }
+            Mode::Open => ordinary(peer, spare, mode, &mut buf[used..], out),
             Mode::Closing => break,
         };
         if out.overflowed() {
             *mode = Mode::Closing;
             break;
-        }
-        if inline {
-            return (buf.len(), Some(used + 4), false);
         }
         if n == 0 {
             break;
