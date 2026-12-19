@@ -191,6 +191,16 @@ impl Stream {
                 (specs.unread self.old.total self.old.remaining self.old.parts.end self.old.parts.used)
                 (specs.unread self.new.total self.new.remaining self.new.parts.end self.new.parts.used) n
         }
+        ensures visible {
+            (n : ℕ) → result ≡ Ok n → 0 < n →
+            (self.new.parts.checked ≤ self.new.parts.used) ×
+            (self.new.total ≡ 0 → (self.new.parts.kind ≡ 1) ⊎ (self.new.parts.kind ≡ 2))
+        }
+        ensures finished {
+            self.old.parts.last ≡ true →
+            specs.unread self.old.total self.old.remaining self.old.parts.end self.old.parts.used ≡ 0 →
+            result ≡ Err 1002
+        }
         ensures final_window {
             (n : ℕ) → result ≡ Ok n → 0 < n → self.new.total ≢ 0 →
             self.new.parts.last ≡ true → self.new.remaining ≡ 0 →
@@ -201,6 +211,11 @@ impl Stream {
             (n : ℕ) → result ≡ Ok n → (self.new.total ≤ limit) × (self.new.parts.used ≤ 4096)
         }
     {
+        // A completed message stays available until reset. Its final
+        // frame cannot be followed by another continuation.
+        if self.parts.last && !self.in_frame() {
+            return Err(1002);
+        }
         if self.total == 0 {
             if !buf.is_empty() && self.parts.kind == 0 && matches!(buf[0], 129 | 130) {
                 // Large standalone data came from the ordinary decoder.
@@ -218,7 +233,7 @@ impl Stream {
         if self.total > limit || self.parts.used > 4096 || self.parts.checked > self.parts.used {
             return Err(1009);
         }
-        let head = if self.remaining == 0 {
+        let head = if self.remaining == 0 || self.total == 0 {
             let total = if self.total == 0 { self.parts.used as u64 } else { self.total };
             let h = match header(buf, self.parts.kind, total, limit) {
                 Err(code) => return Err(code),
@@ -314,6 +329,14 @@ impl Stream {
             (c : _) → result ≡ Some c →
             (length c.bytes.now ≤ 4096) × (c.bytes.now ≡ take self.now.parts.checked self.now.parts.bytes)
         }
+        ensures available {
+            self.now.ready ≡ true → self.now.parts.checked ≤ 4096 → (c : _) × (result ≡ Some c)
+        }
+        ensures flags {
+            (c : _) → result ≡ Some c →
+            (self.now.ready ≡ true) × (c.first ≡ self.now.first) ×
+            (self.now.parts.last ≡ true → self.now.remaining ≡ 0 → c.last ≡ true)
+        }
         ensures final_chunk {
             (c : _) → result ≡ Some c → c.last ≡ true →
             (self.now.remaining ≡ 0) × (self.now.parts.last ≡ true)
@@ -331,7 +354,18 @@ impl Stream {
     }
 
     #[total]
-    pub fn message(&self) -> Option<(Opcode, &[u8])> {
+    pub fn message(&self) -> Option<(Opcode, &[u8])>
+        ensures complete {
+            (t : _) → result ≡ Some t → (self.now.total ≡ 0) × (self.now.parts.last ≡ true) ×
+            (self.now.parts.used ≡ self.now.parts.end) ×
+            (t.1.now ≡ take self.now.parts.used self.now.parts.bytes)
+        }
+        ensures available {
+            self.now.total ≡ 0 → self.now.parts.last ≡ true →
+            self.now.parts.used ≡ self.now.parts.end → self.now.parts.used ≤ 4096 →
+            (self.now.parts.kind ≡ 1) ⊎ (self.now.parts.kind ≡ 2) → (t : _) × (result ≡ Some t)
+        }
+    {
         if self.total == 0 { self.parts.message() } else { None }
     }
 }

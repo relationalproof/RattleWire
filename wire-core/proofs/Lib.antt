@@ -147,7 +147,7 @@ fragments-impl-Assembly-consume-returns-clause-read known n ok positive =
 
 pub fragments-streaming-impl-Stream-consume-returns-clause-read {𝓁} : fragments-streaming-impl-Stream-consume-returns-clause-read-goal {𝓁}
 fragments-streaming-impl-Stream-consume-returns-clause-read known n ok positive cursors =
-  let frame = known.if-remaining-eq0
+  let frame = known.after-if-remaining-eq0
   in let applied = known.fill.ensures.payload known.in-Ok-fill.field-0 known.in-Ok-fill.is
   in (frame.head, frame.self-parts-key, grind, grind (lengths), grind,
     grind (applied))

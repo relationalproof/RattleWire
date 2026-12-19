@@ -252,8 +252,15 @@ fn streamed() {
         assert!(output[0] == if i == 0 { 2 } else if i == 15 { 128 } else { 0 });
         assert!(&output[4..] == chunk.bytes);
     }
+    let extra = [128u8, 128, 0, 0, 0, 0];
+    assert!(matches!(s.consume(&extra, 65536), Err(1002)));
     s.reset();
     assert!(!s.in_frame() && s.chunk().is_none());
+    assert!(s.consume(&[2, 128, 1, 2, 3, 4], 65536).unwrap() == 6);
+    assert!(s.consume(&extra, 65536).unwrap() == 6);
+    assert!(s.message().is_some() && s.chunk().is_none());
+    assert!(matches!(s.consume(&extra, 65536), Err(1002)));
+    s.reset();
     assert!(s.consume(&[1, 129, 0, 0, 0, 0, 97], 4097).unwrap() == 7);
     assert!(s.consume(&[128, 254, 16, 0, 0, 0, 0, 0], 4097).unwrap() == 8);
     let mut text = [97u8; 4096];

@@ -331,6 +331,10 @@ impl Assembly {
     /// Only a final continuation can deliver a message.
     #[total]
     pub fn message(&self) -> Option<(Opcode, &[u8])>
+        ensures available {
+            self.now.last ≡ true → self.now.used ≡ self.now.end → self.now.used ≤ 4096 →
+            (self.now.kind ≡ 1) ⊎ (self.now.kind ≡ 2) → (t : _) × (result ≡ Some t)
+        }
         ensures typed {
             (t : _) → result ≡ Some t →
             ((self.now.kind ≡ 1) × (t.0 ≡ types.Text)) ⊎ ((self.now.kind ≡ 2) × (t.0 ≡ types.Binary))
