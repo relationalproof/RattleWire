@@ -92,7 +92,17 @@ def check(addr):
             assert headers(s).startswith(b"HTTP/1.1 200 ")
             assert receive(s, 2) == b"ok"
         assert s.recv(1) == b""
-    for invalid in [b"GET /ws HTTP/1.1\r\nHost: localhost\r\n\r\n", b"x" * 8192]:
+    ws = (b"GET /ws HTTP/1.1\r\nHost: localhost\r\nUpgrade: websocket\r\n"
+          b"Connection: Upgrade\r\nSec-WebSocket-Version: 13\r\n")
+    key = b"Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n"
+    for invalid in [
+        b"GET /health HTTP/1.1\r\n\r\n", health + b"Content-Length: 5\r\n\r\n",
+        health + b"Transfer-Encoding: chunked\r\n\r\n", health + b"bad header\r\n\r\n",
+        b"GET /ws HTTP/1.1\r\nHost: localhost\r\n\r\n", b"x" * 8192,
+        ws + b"\r\n", ws + key * 2 + b"\r\n", ws + key.replace(b"Q==", b"R==") + b"\r\n",
+        ws.replace(b"13", b"12") + key + b"\r\n",
+        ws.replace(b": Upgrade", b": close, Upgrade") + key + b"\r\n",
+    ]:
         with connect() as s:
             s.sendall(invalid)
             assert headers(s).startswith(b"HTTP/1.1 400 ")
@@ -123,6 +133,10 @@ def check(addr):
         expect(s, 136, b"\x03\xe8")
         assert s.recv(1) == b""
     for wire, code in [(frame(130, b"x", False), 1002), (frame(129, b"\xff"), 1007),
+                       (frame(137, b"x" * 126), 1002), (frame(131, b""), 1002),
+                       (frame(136, b"\x03\xe8\xff"), 1007), (b"\x82\xff", 1009),
+                       (frame(136, struct.pack(">H", 1005)), 1002),
+                       (frame(136, struct.pack(">H", 5000)), 1002),
                        (frame(2, b"x"), 1002), (b"\x82\xfe\x00\x01", 1002),
                        (b"\x82\xfe\x10\x01", 1009), (frame(136, b"x"), 1002)]:
         with connect() as s:
