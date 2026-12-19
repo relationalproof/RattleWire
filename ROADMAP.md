@@ -11,8 +11,8 @@ benchmarks that another developer can reproduce.
 | Module | Responsibility | Current status |
 | --- | --- | --- |
 | [wire-core](wire-core/) | HTTP and WebSocket parsing, encoding and protocol contracts | Public buffer API. No listener, event loop or foreign host. |
-| [wire-runtime](wire-runtime/) | epoll, io_uring, connections, backpressure and buffer reuse | Pure Rattle epoll plus a separate experimental C host. The runtime still calls the reference policy. |
-| [wire-server](wire-server/) | Application-facing server and handler API | Contains the reference routes and echo policy today. The public Handler API is planned. |
+| [wire-runtime](wire-runtime/) | epoll, io_uring, connections, backpressure and buffer reuse | Pure Rattle epoll plus a separate experimental C host. epoll supports application handlers. The C host runs the reference policy. |
+| [wire-server](wire-server/) | Application-facing server and handler API | Public Server, HttpHandler and WebSocketHandler APIs with connection-local state. |
 | [rattlewire](src/main.rt) | CLI and reference server | Runs the loopback server. The previous `ws_echo` target is retained. |
 | [benchmarks](benchmarks/) | Checked load generation, CPU and memory measurements, regression comparisons | Root commands remain available. Results include raw samples and reproduction steps. |
 
@@ -26,10 +26,11 @@ are documented in the [codec guide](wire-core/README.md).
 
 ## v0.2 · Stable HTTP and WebSocket handlers
 
-Expose HTTP and WebSocket handlers through `wire-server`. Specify request
-lifetimes, message ownership, error propagation and close behavior. Use
-the same API for a user implementation and the reference server. Verify
-compatibility by compiling downstream applications against that API.
+Implemented in the current tree. The [public API](wire-server/README.md)
+defines borrowing, per-connection state, handler failures, response limits
+and close behavior. The CLI uses the same interface as the
+[standalone application](examples/handlers/). The [socket tests](check_handlers.py)
+exercise upgrades, interleaved clients and slow readers.
 
 ## v0.3 · Replaceable I/O
 

@@ -4,17 +4,18 @@
 
 **RattleWire is a high-performance HTTP and WebSocket library for Rattle, built with formal verification in mind.**
 
-Use [wire-core](wire-core/README.md) to parse requests and decode frames
-in caller-owned buffers. The library leaves routing, connection handling
-and I/O to your application. The bundled echo server demonstrates the
-same codecs on pure Rattle epoll and an experimental io_uring host.
+Use [wire-server](wire-server/README.md) to write HTTP and WebSocket
+handlers for the epoll server. Use [wire-core](wire-core/README.md)
+when your application already owns the event loop and buffers.
 
-**v0.1 scope** · Bodyless HTTP/1.1 GET, WebSocket upgrades and complete
-client frames. The [frame-size contract](wire-core/src/limits.rt) is
-checked. Protocol verification is partial. The [roadmap](ROADMAP.md)
-tracks the planned Handler API, backend abstraction and conformance work.
+**v0.2 scope** · Per-connection state, bodyless HTTP/1.1 GET, WebSocket
+upgrades and complete text and binary messages. The experimental io_uring
+host supports the reference echo policy only. Rattle checks the
+[frame-size contract](wire-core/src/limits.rt). Protocol verification
+remains partial. See the [roadmap](ROADMAP.md) for backend abstraction
+and conformance work.
 
-[Quick start](#quick-start) · [Embedded example](examples/embedded/README.md) · [Tests](#tests) · [Benchmarks](#benchmark-findings) · [Proof scope](#proof-scope)
+[Quick start](#quick-start) · [Handler API](wire-server/README.md) · [Embedded example](examples/embedded/README.md) · [Tests](#tests) · [Benchmarks](#benchmark-findings) · [Proof scope](#proof-scope)
 
 ## Quick start
 
@@ -30,6 +31,21 @@ when available, or you can set `BAZEL` to a Bazel executable.
 
 ```sh
 export RATTLE_ROOT=/absolute/path/to/rattle/rattle
+./bazelw build //examples/handlers:handlers
+bazel-bin/examples/handlers/handlers
+```
+
+The [stateful example](examples/handlers/README.md) prints its port.
+Try `GET /hello`, visit `/visit` twice on a persistent connection or
+open a WebSocket at `/chat`. The [application](examples/handlers/src/main.rt)
+implements `HttpHandler` and `WebSocketHandler` and starts the loop
+with `Server::new(0).run::<App>()`. To use this in your own project,
+depend on `@rattlewire//wire-server:wire_server` and follow the
+[external build instructions](examples/handlers/README.md#build-outside-the-repository).
+
+### Use only the codecs
+
+```sh
 ./bazelw build //wire-core:wire_core //examples/embedded:embedded
 bazel-bin/examples/embedded/embedded
 ```
@@ -144,6 +160,7 @@ with gcov. The tests also use Linux procfs.
 | [Transport unit tests](tests/stream_test.c) | Partial writes, in-place replies, leftover input and invalid parser results. Requires 100% line and branch coverage of **`stream.c` only**. |
 | [Parser boundary tests](tests/wire_test.c) | Calls the exported Rattle parser with exact and undersized buffers at every binary payload length. Checks sentinels, an incomplete suffix and in-place replies. |
 | [Proof regression](check_proof.py) | Changing the extended frame overhead from eight bytes to seven in an isolated copy must fail the proof. |
+| [Handler integration](check_handlers.py) | Exercises the public example and a second app on real sockets, including state across upgrade, isolation, errors, partial writes and expansion of small requests into large replies. |
 | [Worker integration](check_workers.py) | Both listener strategies with 1, 4 and 16 workers, including descriptor cleanup and epoll registrations. |
 | [Host integration](check_ring.py) | C epoll and io_uring at limits 1, 64 and 256, every binary payload length from 0 through 4,096 bytes, and 256 concurrent connections. |
 
