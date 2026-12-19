@@ -49,6 +49,31 @@ impl Transfer {
         self.sent < self.end
     }
 
+    // A successful read grants one dispatch, even on the Close reply path.
+    #[total]
+    #[inline(always)]
+    pub fn received(&mut self, mode: Mode, filled: &mut usize, capacity: usize, n: usize) -> bool
+        ensures accepts {
+            specs.Idle self.old.inline self.old.saved self.old.sent self.old.end self.old.more →
+            mode ≢ Closing → 0 < n → filled.old + n ≤ capacity → result ≡ true
+        }
+        ensures rejected { result ≡ false → (self.new ≡ self.old) × (filled.new ≡ filled.old) }
+        ensures fresh {
+            result ≡ true →
+            specs.Idle self.old.inline self.old.saved self.old.sent self.old.end self.old.more ×
+            (mode ≢ Closing) × (0 < n) × (filled.new ≡ filled.old + n) × (filled.new ≤ capacity) ×
+            (self.new.more ≡ true) × (self.new.end ≡ 0) × (self.new.sent ≡ 0)
+        }
+    {
+        if self.end != 0 || self.sent != 0 || self.more || self.inline || !self.saved.is_empty()
+            || matches!(mode, Mode::Closing) || n == 0 || *filled > capacity || n > capacity - *filled {
+            return false;
+        }
+        *filled += n;
+        self.more = true;
+        true
+    }
+
     // Validate a dispatch result before moving input or scheduling output.
     #[total]
     pub fn begin(
@@ -66,6 +91,7 @@ impl Transfer {
         }
         ensures rejected { result ≡ None → (self.new ≡ self.old) × (input.new ≡ input.old) }
         ensures busy { self.old.end ≢ 0 → result ≡ None }
+        ensures scheduled { self.old.more ≡ true → result ≡ None }
         ensures retained {
             (n : ℕ) → result ≡ Some n →
             (n + used ≡ length input.old) × (take n input.new ≡ drop used input.old) ×
@@ -93,7 +119,7 @@ impl Transfer {
             (more ≡ false) × (length_out ≡ 0)
         }
     {
-        if self.end != 0 || !self.saved.is_empty() || length_out > OUTPUT_SIZE {
+        if self.end != 0 || self.more || !self.saved.is_empty() || length_out > OUTPUT_SIZE {
             return None;
         }
         if more && (used == 0 || used >= input.len() || length_out == 0
@@ -241,5 +267,23 @@ impl Transfer {
             Attempt::Retry | Attempt::Failed => {}
         }
         Some(attempt)
+    }
+}
+
+use super::Buffers;
+
+impl Buffers {
+    // Storage is reused, but no bytes from the last peer are visible.
+    #[total]
+    pub fn reset(&mut self)
+        ensures fresh {
+            (self.new.mode ≡ Http) × (self.new.filled ≡ 0) × (self.new.drain_tcp ≡ false) ×
+            specs.Idle self.new.tx.inline self.new.tx.saved self.new.tx.sent self.new.tx.end self.new.tx.more
+        }
+    {
+        self.mode = Mode::Http;
+        self.filled = 0;
+        self.tx.reset();
+        self.drain_tcp = false;
     }
 }

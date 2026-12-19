@@ -59,7 +59,11 @@ impl Buffers {
             }
             match socket.read(&mut self.input[self.filled..]) {
                 Ok(0) => return false,
-                Ok(n) => self.filled += n,
+                Ok(n) => {
+                    if !self.tx.received(self.mode, &mut self.filled, self.input.len(), n) {
+                        return false;
+                    }
+                }
                 Err(e) => {
                     return e.kind() == io::ErrorKind::WouldBlock
                         || e.kind() == io::ErrorKind::Interrupted;
@@ -69,31 +73,29 @@ impl Buffers {
 
         // A short write resumes before any handler is called. A large
         // pipeline can fill scratch repeatedly without another read event.
-        let mut dispatch = !writable;
         loop {
-            if dispatch {
-                let mut out = protocol::Output::new(scratch);
-                let open = matches!(self.mode, Mode::Open);
-                let (used, start, more) = protocol::dispatch(
-                    peer,
-                    spare,
-                    &mut self.mode,
-                    &mut self.input[..self.filled],
-                    &mut out,
-                );
-                let length = out.length();
-                self.drain_tcp = open && matches!(self.mode, Mode::Closing)
-                    && used < self.filled && length != 0;
-                self.filled = match self.tx.begin(
-                    self.mode, &mut self.input[..self.filled], used, start, length, more,
-                ) {
-                    Some(n) => n,
-                    None => return false,
-                };
-            }
             match self.tx.next(self.mode) {
+                Step::Request | Step::Frame | Step::PeerClose => {
+                    let mut out = protocol::Output::new(scratch);
+                    let open = matches!(self.mode, Mode::Open);
+                    let (used, start, more) = protocol::dispatch(
+                        peer,
+                        spare,
+                        &mut self.mode,
+                        &mut self.input[..self.filled],
+                        &mut out,
+                    );
+                    let length = out.length();
+                    self.drain_tcp = open && matches!(self.mode, Mode::Closing)
+                        && used < self.filled && length != 0;
+                    self.filled = match self.tx.begin(
+                        self.mode, &mut self.input[..self.filled], used, start, length, more,
+                    ) {
+                        Some(n) => n,
+                        None => return false,
+                    };
+                }
                 Step::Write => {
-                    dispatch = false;
                     let attempt = self.tx.write(&self.input, scratch, |bytes| {
                         match socket.write(bytes) {
                             Ok(n) => Attempt::Wrote(n),
@@ -110,7 +112,6 @@ impl Buffers {
                         Some(Attempt::Failed) | None => return false,
                     }
                 }
-                Step::Request | Step::Frame | Step::PeerClose => dispatch = true,
                 Step::Read => return !writable || poller::watch(ep, fd, false, false),
                 Step::Disconnect => {
                     // Half-close only after all queued replies were accepted.
@@ -141,11 +142,7 @@ struct Session<H> {
 fn acquire<H: Default>(pool: &mut Vec<Box<Session<H>>>) -> Box<Session<H>> {
     if let Some(mut session) = pool.pop() {
         session.peer = Some(protocol::Peer::default());
-        let b = &mut session.buffers;
-        b.mode = Mode::Http;
-        b.filled = 0;
-        b.tx.reset();
-        b.drain_tcp = false;
+        session.buffers.reset();
         return session;
     }
     Box::new(Session {
