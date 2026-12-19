@@ -149,6 +149,8 @@ fn all_binary_frames() {
 }
 
 fn main() {
+    dispatch_windows();
+    batch_boundaries();
     streamed();
     every_stream_cut();
     requests();
@@ -320,5 +322,68 @@ fn every_stream_cut() {
         }
         assert!(chunks == 3 && delivered == payload.len());
         stream.reset();
+    }
+}
+
+fn dispatch_windows() {
+    use wire_core::fragments::streaming::Stream;
+    let mut s = Stream::new();
+    let mut wire = [0u8; 4112];
+    wire[..9].copy_from_slice(&[255, 130, 254, 16, 1, 0, 0, 0, 0]);
+    wire[4105] = 137;
+    wire[4106..].copy_from_slice(&[137, 128, 0, 0, 0, 0]);
+    let mut used = 1;
+    let mut calls = 0;
+    for end in [8usize, 4105, 4105, 4105, 4112] {
+        match s.dispatch(&wire[..end], &mut used, 65536) {
+            Ok(Some(event)) => event.visit(|chunk, streamed| {
+                assert!(streamed && matches!(chunk.opcode, Opcode::Binary));
+                assert!(chunk.first == (calls == 0) && chunk.last == (calls == 1));
+                if chunk.first {
+                    assert!(chunk.bytes.len() == 4096);
+                } else {
+                    assert!(chunk.bytes == &[137]);
+                }
+                calls += 1;
+            }),
+            Ok(None) => assert!(end < 9 || used == end),
+            Err(_) => panic!(),
+        }
+        if end < 9 {
+            assert!(used == 1 && calls == 0);
+        } else if end == 4105 {
+            assert!(used == end && calls == 1);
+        }
+    }
+    assert!(used == 4106 && calls == 2);
+    s.reset();
+    let small = [1u8, 129, 0, 0, 0, 0, 97, 128, 129, 0, 0, 0, 0, 98];
+    used = 0;
+    for i in 0..2 {
+        match s.dispatch(&small, &mut used, 4096) {
+            Ok(Some(event)) => event.visit(|chunk, streamed| {
+                assert!(i == 1 && !streamed && chunk.first && chunk.last);
+                assert!(matches!(chunk.opcode, Opcode::Text) && chunk.bytes == b"ab");
+            }),
+            Ok(None) => assert!(i == 0),
+            Err(_) => panic!(),
+        }
+    }
+    assert!(used == small.len());
+}
+
+fn batch_boundaries() {
+    use wire_core::batch::{retain, should_flush};
+    assert!(!should_flush(1, 2, 12032, false));
+    assert!(should_flush(1, 2, 12033, false));
+    assert!(!should_flush(1, 2, 12033, true));
+    assert!(!should_flush(0, 2, 12033, false));
+    assert!(!should_flush(2, 2, 12033, false));
+    for used in 0usize..9 {
+        let mut buf = *b"abcdefg";
+        match retain(&mut buf, used) {
+            Some(n) => assert!(used + n == 7 && &buf[..n] == &b"abcdefg"[used..]),
+            None => assert!(used == 8 && &buf == b"abcdefg"),
+        }
     }
 }
