@@ -105,3 +105,36 @@ class ProfileTests(unittest.TestCase):
                 self.assertEqual(run["sha256"]["after"]["load"], baseline["load"])
                 self.assertEqual(len(run["rows"]), trials)
                 self.assertEqual(len(summarize(run)), 2 * len(run["cases"]))
+
+    def test_forwarding_comparisons(self):
+        def run(name, trials):
+            data = json.loads(Path("results", name + ".json").read_text())
+            self.assertEqual(len(data["rows"]), trials)
+            self.assertEqual(len(summarize(data)), 2 * len(data["cases"]))
+            self.assertEqual(data["sha256"]["before"]["load"], data["sha256"]["after"]["load"])
+            return data["sha256"]
+
+        control = run("4k-control", 16)
+        self.assertEqual(control, run("proofs", 40))
+        relay = run("4k-relay", 16)
+        self.assertEqual(relay["before"], control["after"])
+        self.assertEqual(relay, run("relay-perf", 32))
+        self.assertEqual(relay["after"], run("4k-history", 12)["after"])
+        wide = run("wide-perf", 24)
+        self.assertEqual(wide["before"]["load"], relay["before"]["load"])
+        final = run("4k-final", 16)
+        self.assertEqual(final["before"], control["after"])
+        self.assertEqual(final["after"], wide["before"])
+
+    def test_hot_buffer_measurements(self):
+        import csv
+        for name in ("public", "wide"):
+            with Path(f"results/forward-{name}.csv").open() as data:
+                rows = list(csv.DictReader(data))
+            self.assertEqual(len(rows), 27)
+            for i in range(0, len(rows), 3):
+                self.assertEqual({r["path"] for r in rows[i:i + 3]}, {"inline", "inline_copy", "batch"})
+            for row in rows:
+                self.assertEqual(int(row["count"]), 1000000)
+                self.assertGreater(int(row["cpu_ns"]), 0)
+                self.assertGreater(int(row["elapsed_ns"]), 0)
