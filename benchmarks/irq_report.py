@@ -69,15 +69,28 @@ def report(data, meta, records):
                   *(f"{k}={ticks[k]}" for k in (*BUSY_FIELDS, "rest")))
 
 
+def tick_summary(rows, cpu):
+    """Combine only disjoint client intervals, independent of input file order."""
+    validate_intervals(sorted(rows, key=lambda row: row["launch_ns"]))
+    return {key: sum(row["sibling_ticks"][str(cpu)][key] for row in rows)
+            for key in BUSY_FIELDS}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("trace", type=Path)
     parser.add_argument("stages", nargs="+", type=Path)
     args = parser.parse_args()
     meta, records = read_trace(args.trace)
+    rows = []
     for path in args.stages:
+        data = json.loads(path.read_text())
         print(path.name)
-        report(json.loads(path.read_text()), meta, records)
+        report(data, meta, records)
+        rows.extend(data["rows"])
+    totals = tick_summary(rows, meta["cpu"])
+    print(f"CPU {meta['cpu']} across {len(rows)} trials, {sum(totals.values())} busy ticks",
+          *(f"{k}={v}" for k, v in totals.items()))
 
 
 if __name__ == "__main__":

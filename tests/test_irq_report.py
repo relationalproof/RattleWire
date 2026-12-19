@@ -4,7 +4,7 @@ import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from benchmarks.irq_report import rates, read_trace
+from benchmarks.irq_report import rates, read_trace, tick_summary
 
 
 class IrqReportTests(unittest.TestCase):
@@ -29,6 +29,15 @@ class IrqReportTests(unittest.TestCase):
                     parse(meta, first, bad)
             with self.assertRaises(ValueError):
                 parse(meta, first)
+
+    def test_totals_reject_double_counting_an_interval(self):
+        ticks = dict(user=1, nice=0, system=0, irq=2, softirq=3, steal=0, rest=994)
+        a = dict(launch_ns=1, finish_ns=10_500_000_000, elapsed=10, sibling_ticks={"10": ticks})
+        b = dict(a, launch_ns=11_000_000_000, finish_ns=21_500_000_000)
+        self.assertEqual(tick_summary([b, a], 10),
+                         dict(user=2, nice=0, system=0, irq=4, softirq=6, steal=0))
+        with self.assertRaisesRegex(ValueError, "client interval"):
+            tick_summary([a, a], 10)
 
     def test_rates_use_only_consecutive_complete_reads_inside_client_lifetime(self):
         ns = 1_000_000_000
