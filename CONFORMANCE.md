@@ -23,11 +23,15 @@ and [proof steps](wire-core/proofs/Lib.antt) are part of the build.
 | [validate](wire-core/src/decoding.rt) | A decoded text frame is UTF-8. Invalid text fails validation with 1007. A decoded Close is empty or has a [permitted code and UTF-8 reason](wire-core/specs/Lib.antt). |
 | [encode](wire-core/src/websocket.rt) | A successful append advances the output cursor by the exact frame length and writes the opcode, canonical length and payload. Earlier replies and trailing storage are preserved. A failed append leaves stored bytes unchanged. |
 | [forward](wire-core/src/codec.rt) and [forward_binary](wire-core/src/websocket.rt) | The inner conversion writes a canonical binary header and XOR-decoded payload. Inline output requires an empty queue and consumes the entire input. Batched output preserves input, earlier replies and unused capacity, advancing by the consumed length minus four. Rejection leaves both byte buffers unchanged. |
+| [start and piece](wire-core/src/fragments.rt) | Only text and binary may open a fragmented message. Only continuations may extend one. A final continuation ends the sequence. The declared aggregate length cannot exceed 4096. Checks masking, key positions and short or extended length encoding. |
+| [rotate, append and Assembly](wire-core/src/fragments.rt) | The rotation follows the number of payload bytes consumed. Appending a chunk XORs each byte with the supplied key and preserves both neighboring ranges. A successful consume preserves the previous prefix and message type, bounds consumption and returns valid UTF-8 on completed text. Reset clears the logical state. |
 
 The proofs constrain successful results and specific failure paths.
 They do not show that every legal wire representation is accepted.
 A text or Close validation error may follow in-place unmasking and
-remains terminal. The HTTP field rules, handshake calculation, handler
+remains terminal. The fragment proofs cover individual
+transitions and helper contracts. Correct composition over arbitrary
+sequences of socket reads and delivery to a handler are tested. The HTTP field rules, handshake calculation, handler
 dispatch and transport lifecycle lack complete functional specifications.
 The native executable has a Rattle verdict with fallback disabled. Joined C
 executables have no end-to-end verdict. See [transport ownership](wire-runtime/README.md).
@@ -42,14 +46,15 @@ executables have no end-to-end verdict. See [transport ownership](wire-runtime/R
 | [Opening handshake](https://www.rfc-editor.org/rfc/rfc6455.html#section-4.2) and [version field](https://www.rfc-editor.org/rfc/rfc6455.html#section-11.3.5) | Validate the example accept token, token lists, repeated version and key rejection, upgrade with an immediate frame and handler state retention | [Compatibility cases](check_conformance.py), [handler tests](check_handlers.py) |
 | [Frame format](https://www.rfc-editor.org/rfc/rfc6455.html#section-5.2) | Sweep all 256 first bytes with an empty masked frame. Test every incomplete prefix for each supported binary payload length, exact capacity and one byte short | [Compatibility cases](check_conformance.py), [codecs](tests/codecs/src/main.rt) |
 | [Masking](https://www.rfc-editor.org/rfc/rfc6455.html#section-5.3) and [examples](https://www.rfc-editor.org/rfc/rfc6455.html#section-5.7) | Masked Hello example, randomized masks, inline and coalesced replies, payload sizes 0 through 4096 | [Compatibility cases](check_conformance.py), [ABI harness](tests/wire_test.c), [host tests](check_ring.py) |
+| [Fragmentation](https://www.rfc-editor.org/rfc/rfc6455.html#section-5.4) | Per-frame masks, interleaved controls, UTF-8 across continuations, empty fragments, 4,096 one-byte continuations, cumulative overflow, nested messages, incomplete input and descriptor reuse | [Codecs](tests/codecs/src/main.rt), [compatibility cases](check_conformance.py), [application handlers](check_handlers.py), [Autobahn](AUTOBAHN.md) |
 | [Controls](https://www.rfc-editor.org/rfc/rfc6455.html#section-5.5) and [errors](https://www.rfc-editor.org/rfc/rfc6455.html#section-7.4) | Ping and Pong, peer Close, bad UTF-8, invalid Close payloads and codes, 1002/1007/1009/1011 responses | [Socket suite](check.py), [handler tests](check_handlers.py), [Node.js client](tests/interop.mjs) |
 
 The [Autobahn report](AUTOBAHN.md) records both message and Close
 verdicts for 246 cases on each of three backends. The external check
 is optional and requires Docker.
 
-Transport splits are supported. WebSocket message fragmentation,
-extensions, 64-bit lengths, request bodies, general HTTP methods, TLS
+The server supports TCP splits and fragmented WebSocket messages.
+The 4,096-byte limit applies to the whole message. WebSocket extensions, 64-bit lengths, request bodies, general HTTP methods, TLS
 and a full server-initiated Close handshake remain unsupported. The
 reference server rejects unsupported WebSocket versions with HTTP 400
 without version negotiation. The profile requires UTF-8 headers, a

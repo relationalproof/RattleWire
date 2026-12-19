@@ -30,7 +30,8 @@ target and a Host header. The target retains its query string.
 
 [websocket.rt](src/websocket.rt) handles final, masked client frames with
 at most 4,096 payload bytes. Control frames are limited to 125 bytes.
-Fragmented messages and extensions are unsupported.
+For a fragmented message use the separate assembly API below. WebSocket
+extensions remain unsupported.
 
 - `websocket::decode(&mut input)` returns `Ok(None)` without changing
   incomplete input. On `Ok(Some(frame))`, read `frame.opcode` and
@@ -47,6 +48,29 @@ Fragmented messages and extensions are unsupported.
   straight into a server frame. If `reply.inline` is true, send
   `input[4..reply.consumed]` before reusing the input. Otherwise the
   encoded reply is in the output buffer.
+
+## Fragmented WebSocket messages
+
+Use one [`wire_core::fragments::Assembly`](src/fragments.rt) per in-flight
+message. The object owns a 4,096-byte array and never opens a socket.
+The high-level server handles these steps automatically.
+
+1. Start with `Assembly::new()` when the first frame byte is 1 (text)
+   or 2 (binary). Pass the entire frame including its header to
+   `assembly.consume(input)`.
+2. Advance by exactly the returned byte count. On `Ok(0)`, retain the
+   input and wait for more. If `assembly.in_frame()` is true, the next
+   byte belongs to the current payload. Feed it to the same assembly
+   without inspecting it as an opcode.
+3. Between frames, handle Ping, Pong and Close via `websocket::decode`.
+   Handle Ping immediately. Close terminates the message. Pass continuation
+   frames to `consume` and reject a new message while assembly is active.
+4. After each successful call, `assembly.message()` returns `None` until
+   the final continuation completes. Borrow the resulting `(Opcode, &[u8])`
+   once, then call `reset()` or drop the object. Reset clears the cursors
+   and key. It does not erase the underlying array.
+5. A returned error is terminal. Invalid sequencing uses 1002, malformed
+   text uses 1007 and cumulative size above 4,096 bytes uses 1009.
 
 ## Output ownership
 

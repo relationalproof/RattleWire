@@ -58,6 +58,13 @@ scheduling. The [native loop](src/lib.rt) calls the dispatcher directly.
 The [foreign adapter](../wire-server/src/host.rt) translates the same
 result to [wire.h](c/wire.h).
 
+A [peer](../wire-server/src/lib.rt) owns its handler and any unfinished
+fragmented message. The first fragment lazily acquires an assembly with
+4,096 payload bytes. Each native event loop and the hosted session table
+cache at most one reset assembly after delivery. Partial messages are
+dropped on disconnect before descriptor or session reuse. A reset does
+not scrub storage. Only the new message's written prefix is visible.
+
 1. Assign a unique live descriptor below 4096. Create a fresh handler
    lazily. Keep it through HTTP keep-alive and upgrade. A hosted worker
    holds a mutex around its Rattle session table during dispatch. Callbacks

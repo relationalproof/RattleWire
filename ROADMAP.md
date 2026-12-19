@@ -48,13 +48,13 @@ The [compatibility matrix](CONFORMANCE.md) covers the bounded protocol
 subset. It links HTTP scan, frame header, encoding and mask contracts to
 the implementation and lists separate socket and interoperability tests.
 Public WebSocket decoding, encoding and binary forwarding carry
-contracts for payload and buffer handling. Seventeen proof mutations
+contracts for payload and buffer handling. Twenty-four proof mutations
 check that targeted changes break a corresponding proof.
 
-[Autobahn groups 1–7](AUTOBAHN.md) expose gaps for fragmented messages
-and large payloads. Future work includes a bounded reassembly design
-with interleaved controls, proving acceptance of valid inputs, handshake
-verification and the connection Close state machine. Extensions and
+[Autobahn groups 1–7](AUTOBAHN.md) cover bounded reassembly and
+interleaved controls. Six cases exceed the 4,096-byte message limit.
+Future work includes a configurable size policy, proving acceptance of
+valid inputs, handshake verification and the connection Close state machine. Extensions and
 HTTP bodies remain unsupported.
 
 The [4 KiB study](benchmarks/FORWARDING.md) measures the copy cost and

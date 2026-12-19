@@ -14,18 +14,16 @@ groups. These results describe this selection, not full RFC conformance.
 
 | Message | Close | Cases per backend | Interpretation |
 | --- | --- | ---: | --- |
-| OK | OK | 217 | Strict passes |
-| FAILED | FAILED | 19 | Six oversized messages and thirteen fragmented messages |
-| FAILED | WRONG CODE | 5 | Four fragmented UTF-8 cases and a Close during fragmentation |
-| OK | WRONG CODE | 1 | Case 6.3.2 received 1002 instead of the expected UTF-8 error or empty Close |
-| NON-STRICT | OK | 1 | Case 5.15 ends at the first fragment |
+| OK | OK | 237 | Strict passes |
+| FAILED | FAILED | 6 | Oversized text and binary messages |
 | INFORMATIONAL | INFORMATIONAL | 3 | Cases 7.1.6, 7.13.1 and 7.13.2 |
 
-The server rejects 65,535 and 65,536 byte payloads with 1009 because
-the configured limit is 4,096. It rejects a non-final data frame with
-1002 before reassembling a message or validating its UTF-8. In cases
-6.4.3 and 6.4.4 the first frame byte in the trace is `01` (FIN clear).
-Splitting a final frame across TCP reads is supported.
+Compared with the [previous matrix](https://github.com/relationalproof/RattleWire/blob/5096dd9/results/autobahn.json),
+20 cases per backend now pass strictly. They cover controls between
+fragments, UTF-8 across fragments and Close during reassembly.
+All previously strict passes were preserved. The six failures are
+1.1.6–1.1.8 and 1.2.6–1.2.8. The server rejects their 65,535 and
+65,536 byte payloads with 1009 because the message limit is 4,096 bytes.
 
 ## Reproduce on Linux
 

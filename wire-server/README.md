@@ -80,7 +80,10 @@ stops dispatching subsequent requests once the connection enters Closing.
 ## WebSocket
 
 `WebSocketHandler::on_message` receives `Message::Text(&str)` or
-`Message::Binary(&[u8])`. A message consists of one complete masked frame.
+`Message::Binary(&[u8])`. The handler receives one callback per complete
+message, including messages split over multiple masked frames. The
+4,096-byte limit is cumulative. A UTF-8 character may cross both frame
+and TCP boundaries.
 The runtime answers Ping with Pong, consumes Pong, echoes a peer Close
 and handles malformed input before application dispatch.
 
@@ -92,12 +95,13 @@ and handles malformed input before application dispatch.
 | `Action::Error`, invalid close code or oversized reply | Send Close 1011 and disconnect. |
 
 The default `forward_binary()` is false. Returning true explicitly
-bypasses the callback for binary frames and forwards their bytes.
+bypasses the callback for binary messages. A fragmented binary message
+is reassembled and sent as one final frame.
 The reference `Echo` policy uses this optimization.
 
 `Server::run` uses pure Rattle epoll. To run the same application with
 the experimental epoll or io_uring host, use the
 [host adapter](../wire-runtime/README.md). The handler API does not
-supply TLS, a full close handshake, fragmented messages or asynchronous
+supply TLS, a full close handshake or asynchronous
 handlers. The [tests](../check_handlers.py) cover behavior on real sockets.
 The [codec proofs](../CONFORMANCE.md) do not establish handler correctness.
