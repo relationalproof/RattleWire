@@ -1,5 +1,6 @@
 mod response;
 pub use response::{upgrade, switch};
+use crate::fields::Kind;
 use crate::{fields, handshake, scan, Output};
 
 fn has_token(value: &[u8], token: &[u8]) -> bool {
@@ -53,24 +54,21 @@ fn request(bytes: &[u8]) -> Option<Request<'_>> {
     let mut key = None;
     for line in lines {
         let (name, value) = fields::split(line.as_bytes())?;
-        if name.eq_ignore_ascii_case(b"Host") {
-            if value.is_empty() {
-                return None;
+        match fields::identify(name)? {
+            Kind::Host => {
+                if value.is_empty() {
+                    return None;
+                }
+                handshake::unique(&mut host, ())?;
             }
-            handshake::unique(&mut host, ())?;
-        } else if name.eq_ignore_ascii_case(b"Upgrade") {
-            upgrade = upgrade || has_token(value, b"websocket");
-        } else if name.eq_ignore_ascii_case(b"Connection") {
-            connection = connection || has_token(value, b"upgrade");
-            close = close || has_token(value, b"close");
-        } else if name.eq_ignore_ascii_case(b"Sec-WebSocket-Version") {
-            handshake::unique(&mut version, handshake::version13(value))?;
-        } else if name.eq_ignore_ascii_case(b"Sec-WebSocket-Key") {
-            handshake::unique(&mut key, value)?;
-        } else if name.eq_ignore_ascii_case(b"Transfer-Encoding")
-            || name.eq_ignore_ascii_case(b"Content-Length")
-        {
-            return None;
+            Kind::Upgrade => upgrade = upgrade || has_token(value, b"websocket"),
+            Kind::Connection => {
+                connection = connection || has_token(value, b"upgrade");
+                close = close || has_token(value, b"close");
+            }
+            Kind::Version => handshake::unique(&mut version, handshake::version13(value))?,
+            Kind::Key => handshake::unique(&mut key, value)?,
+            Kind::Other => {}
         }
     }
     let accept = match handshake::select(host.is_some(), upgrade, connection, close, version, key)? {

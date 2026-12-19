@@ -73,3 +73,45 @@ pub fn split(line: &[u8]) -> Option<(&[u8], &[u8])>
     }
     Some((&line[..n], raw.trim_ascii()))
 }
+
+#[derive(Clone, Copy)]
+pub enum Kind {
+    Host,
+    Upgrade,
+    Connection,
+    Version,
+    Key,
+    Other,
+}
+
+#[total]
+#[inline]
+pub fn identify(name: &[u8]) -> Option<Kind>
+    ensures host { result ≡ Some types.Host ↔ specs.isHost name.now }
+    ensures upgrade { result ≡ Some types.Upgrade ↔ specs.isUpgrade name.now }
+    ensures connection { result ≡ Some types.Connection ↔ specs.isConnection name.now }
+    ensures version { result ≡ Some types.Version ↔ specs.isVersion name.now }
+    ensures key { result ≡ Some types.Key ↔ specs.isKey name.now }
+    ensures blocked {
+        result ≡ None ↔ (specs.isTransfer name.now) ⊎ (specs.isLength name.now)
+    }
+    ensures other {
+        result ≡ Some types.Other ↔
+        (¬ (specs.isHost name.now)) ×
+        (¬ (specs.isUpgrade name.now)) ×
+        (¬ (specs.isConnection name.now)) ×
+        (¬ (specs.isVersion name.now)) ×
+        (¬ (specs.isKey name.now)) ×
+        (¬ (specs.isTransfer name.now)) ×
+        (¬ (specs.isLength name.now))
+    }
+{
+    if name.eq_ignore_ascii_case(b"Host") { return Some(Kind::Host); }
+    if name.eq_ignore_ascii_case(b"Upgrade") { return Some(Kind::Upgrade); }
+    if name.eq_ignore_ascii_case(b"Connection") { return Some(Kind::Connection); }
+    if name.eq_ignore_ascii_case(b"Sec-WebSocket-Version") { return Some(Kind::Version); }
+    if name.eq_ignore_ascii_case(b"Sec-WebSocket-Key") { return Some(Kind::Key); }
+    if name.eq_ignore_ascii_case(b"Transfer-Encoding") { return None; }
+    if name.eq_ignore_ascii_case(b"Content-Length") { return None; }
+    Some(Kind::Other)
+}

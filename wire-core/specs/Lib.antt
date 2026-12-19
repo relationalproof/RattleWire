@@ -1,5 +1,6 @@
 from Rattle.core.specs.Sequences.Search use DropsLeading, DropsTrailing
 from Rattle.core.specs.Text.Char use is_ascii_whitespace
+from Rattle.core.specs.Text.Str use SameButCase
 from native.Bool use eqb
 from std.Bool use Bool, cond, false
 from native.List use get_or, replicate
@@ -135,3 +136,26 @@ abbrev pub Trim : List ℕ → List ℕ → Type 0
 Trim raw value =
   (middle : List ℕ) × DropsLeading is_ascii_whitespace raw middle ×
   DropsTrailing is_ascii_whitespace middle value
+
+-- Case-insensitive HTTP field names.
+-- Host
+abbrev pub isHost : List ℕ → Type 0
+isHost name = SameButCase name [ 72, 111, 115, 116 ]
+-- Upgrade
+abbrev pub isUpgrade : List ℕ → Type 0
+isUpgrade name = SameButCase name [ 85, 112, 103, 114, 97, 100, 101 ]
+-- Connection
+abbrev pub isConnection : List ℕ → Type 0
+isConnection name = SameButCase name [ 67, 111, 110, 110, 101, 99, 116, 105, 111, 110 ]
+-- Sec-WebSocket-Version
+abbrev pub isVersion : List ℕ → Type 0
+isVersion name = SameButCase name [ 83, 101, 99, 45, 87, 101, 98, 83, 111, 99, 107, 101, 116, 45, 86, 101, 114, 115, 105, 111, 110 ]
+-- Sec-WebSocket-Key
+abbrev pub isKey : List ℕ → Type 0
+isKey name = SameButCase name [ 83, 101, 99, 45, 87, 101, 98, 83, 111, 99, 107, 101, 116, 45, 75, 101, 121 ]
+-- Transfer-Encoding
+abbrev pub isTransfer : List ℕ → Type 0
+isTransfer name = SameButCase name [ 84, 114, 97, 110, 115, 102, 101, 114, 45, 69, 110, 99, 111, 100, 105, 110, 103 ]
+-- Content-Length
+abbrev pub isLength : List ℕ → Type 0
+isLength name = SameButCase name [ 67, 111, 110, 116, 101, 110, 116, 45, 76, 101, 110, 103, 116, 104 ]
