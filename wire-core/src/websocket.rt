@@ -1,4 +1,4 @@
-use crate::{limits, mask, Output};
+use crate::{framing::header, mask, Output};
 
 #[derive(Clone, Copy)]
 pub enum Opcode {
@@ -13,51 +13,6 @@ pub struct Frame<'a> {
     pub opcode: Opcode,
     pub payload: &'a [u8],
     pub consumed: usize,
-}
-
-struct Header {
-    op: u8,
-    start: usize,
-    end: usize,
-    key: [u8; 4],
-}
-
-#[inline(always)]
-fn header(buf: &[u8]) -> Result<Option<Header>, u16> {
-    if buf.len() < 2 {
-        return Ok(None);
-    }
-    let op = buf[0];
-    let tag = buf[1] & 127;
-    if buf[1] < 128
-        || !matches!(op, 129 | 130 | 136 | 137 | 138)
-        || (op >= 136 && tag > 125)
-        || (op == 136 && tag == 1)
-    {
-        return Err(1002);
-    }
-    if tag == 127 {
-        return Err(1009);
-    }
-    let size = if tag == 126 {
-        if buf.len() < 4 {
-            return Ok(None);
-        }
-        u16::from_be_bytes([buf[2], buf[3]]) as usize
-    } else {
-        tag as usize
-    };
-    let end = limits::frame_size(size, tag == 126);
-    if end == 0 {
-        return Err(if size > 4096 { 1009 } else { 1002 });
-    }
-    if buf.len() < end {
-        return Ok(None);
-    }
-    let start = end - size;
-    let k = start - 4;
-    let key = [buf[k], buf[k + 1], buf[k + 2], buf[k + 3]];
-    Ok(Some(Header { op, start, end, key }))
 }
 
 fn validate(op: u8, data: &[u8]) -> Result<(), u16> {

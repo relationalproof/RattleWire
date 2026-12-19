@@ -1,0 +1,111 @@
+#![dialect(Rattle)]
+
+use crate::limits::frame_size;
+
+ghost { from native.List use get_elem? as at_byte };
+ghost { from Rattle.core.specs.Numbers.Bits use big_endian };
+
+// A legal but incomplete frame consumes zero bytes. A positive end
+// includes the entire mask and exactly the declared payload.
+#[total]
+#[inline(always)]
+fn client_end(payload: usize, extended: bool, available: usize) -> Result<usize, u16>
+    ensures fits { (n : ℕ) → result ≡ Ok n → n ≤ available }
+    ensures bound { (n : ℕ) → result ≡ Ok n → n ≤ 4104 }
+    ensures short { (n : ℕ) → result ≡ Ok n → 0 < n → extended ≡ false → n ≡ payload + 6 }
+    ensures long { (n : ℕ) → result ≡ Ok n → 0 < n → extended ≡ true → n ≡ payload + 8 }
+    ensures partial_short { extended ≡ false → payload ≤ 125 → available < payload + 6 → result ≡ Ok 0 }
+    ensures partial_long { extended ≡ true → 126 ≤ payload → payload ≤ 4096 → available < payload + 8 → result ≡ Ok 0 }
+    ensures complete_short { extended ≡ false → payload ≤ 125 → payload + 6 ≤ available → result ≡ Ok (payload + 6) }
+    ensures complete_long { extended ≡ true → 126 ≤ payload → payload ≤ 4096 → payload + 8 ≤ available → result ≡ Ok (payload + 8) }
+    ensures maximum { (n : ℕ) → result ≡ Ok n → payload ≤ 4096 }
+    ensures oversize { 4096 < payload → result ≡ Err 1009 }
+    ensures nonminimal { extended ≡ true → payload < 126 → result ≡ Err 1002 }
+    ensures wrong_tag { extended ≡ false → 125 < payload → payload ≤ 4096 → result ≡ Err 1002 }
+{
+    let end = frame_size(payload, extended);
+    if end == 0 {
+        return Err(if payload > 4096 { 1009 } else { 1002 });
+    }
+    if available < end {
+        return Ok(0);
+    }
+    Ok(end)
+}
+
+#[derive(Clone, Copy)]
+pub struct Header {
+    pub op: u8,
+    pub start: usize,
+    pub end: usize,
+    pub key: [u8; 4],
+}
+
+#[total]
+#[inline(always)]
+pub fn header(buf: &[u8]) -> Result<Option<Header>, u16>
+    ensures prefix { length buf.now < 2 → result ≡ Ok None }
+    ensures fits { (h : _) → result ≡ Ok (Some h) → h.end ≤ length buf.now }
+    ensures progress { (h : _) → result ≡ Ok (Some h) → 6 ≤ h.start }
+    ensures ordered { (h : _) → result ≡ Ok (Some h) → h.start ≤ h.end }
+    ensures opcode { (h : _) → result ≡ Ok (Some h) → at_byte buf.now 0 ≡ Some h.op }
+    ensures masked {
+        (h : _) (b : ℕ) → result ≡ Ok (Some h) → at_byte buf.now 1 ≡ Some b → 128 ≤ b
+    }
+    ensures supported {
+        (h : _) → result ≡ Ok (Some h) →
+        (h.op ≡ 129) ⊎ (h.op ≡ 130) ⊎ (h.op ≡ 136) ⊎ (h.op ≡ 137) ⊎ (h.op ≡ 138)
+    }
+    ensures unmasked { (b : ℕ) → at_byte buf.now 1 ≡ Some b → b < 128 → result ≡ Err 1002 }
+    ensures control { (h : _) → result ≡ Ok (Some h) → 136 ≤ h.op → h.end - h.start ≤ 125 }
+    ensures size { (h : _) → result ≡ Ok (Some h) → h.end - h.start ≤ 4096 }
+    ensures short {
+        (h : _) (b : ℕ) → result ≡ Ok (Some h) → at_byte buf.now 1 ≡ Some b →
+        bit_and b 127 ≢ 126 → (h.start ≡ 6) × (h.end ≡ bit_and b 127 + 6)
+    }
+    ensures extended {
+        (h : _) (b hi lo : ℕ) → result ≡ Ok (Some h) → at_byte buf.now 1 ≡ Some b →
+        bit_and b 127 ≡ 126 → at_byte buf.now 2 ≡ Some hi → at_byte buf.now 3 ≡ Some lo →
+        (h.start ≡ 8) × (big_endian 2 (h.end - 8) ≡ hi ∷ lo ∷ [])
+    }
+    ensures mask {
+        (h : _) (a b c d : ℕ) → result ≡ Ok (Some h) →
+        at_byte buf.now (h.start - 4) ≡ Some a → at_byte buf.now (h.start - 3) ≡ Some b →
+        at_byte buf.now (h.start - 2) ≡ Some c → at_byte buf.now (h.start - 1) ≡ Some d →
+        h.key ≡ a ∷ b ∷ c ∷ d ∷ []
+    }
+    ensures bounded { (h : _) → result ≡ Ok (Some h) → h.end ≤ 4104 }
+{
+    if buf.len() < 2 {
+        return Ok(None);
+    }
+    let op = buf[0];
+    let tag = buf[1] & 127;
+    if buf[1] < 128
+        || !matches!(op, 129 | 130 | 136 | 137 | 138)
+        || (op >= 136 && tag > 125)
+        || (op == 136 && tag == 1)
+    {
+        return Err(1002);
+    }
+    if tag == 127 {
+        return Err(1009);
+    }
+    let size = if tag == 126 {
+        if buf.len() < 4 {
+            return Ok(None);
+        }
+        u16::from_be_bytes([buf[2], buf[3]]) as usize
+    } else {
+        tag as usize
+    };
+    let end = match client_end(size, tag == 126, buf.len()) {
+        Err(code) => return Err(code),
+        Ok(0) => return Ok(None),
+        Ok(end) => end,
+    };
+    let start = end - size;
+    let k = start - 4;
+    let key = [buf[k], buf[k + 1], buf[k + 2], buf[k + 3]];
+    Ok(Some(Header { op, start, end, key }))
+}

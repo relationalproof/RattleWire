@@ -1,24 +1,33 @@
-"""A one-byte bug in an isolated copy must fail the frame length contract."""
+"""Check that targeted changes to production code fail the expected proof."""
 import shutil
 import subprocess
 import tempfile
 from pathlib import Path
 
+# File, original source, incorrect replacement, expected failed obligation.
+MUTATIONS = [
+    ("limits", "return payload + 8;", "return payload + 7;", "long"),
+    ("framing", "if available < end", "if available <= end", "complete_short"),
+    ("framing", "buf[k + 3]", "buf[k + 2]", "mask"),
+    ("framing", "buf[2], buf[3]", "buf[3], buf[2]", "extended"),
+]
 
-def check_rejection():
+
+def check_rejection(module, original, changed, clause):
     with tempfile.TemporaryDirectory(dir=".", prefix="mutation_") as tmp:
         package = Path(tmp)
         shutil.copytree("wire-core", package, dirs_exist_ok=True)
-        limits = package / "src/limits.rt"
-        source = limits.read_text()
-        assert source.count("return payload + 8;") == 1
-        limits.write_text(source.replace("return payload + 8;", "return payload + 7;"))
+        path = package / f"src/{module}.rt"
+        source = path.read_text()
+        assert source.count(original) == 1, original
+        path.write_text(source.replace(original, changed))
         result = subprocess.run(["./bazelw", "build", f"//{package.name}:wire_core"],
                                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
-        if result.returncode == 0 or "clause-long" not in result.stdout:
+        if result.returncode == 0 or f"clause-{clause}" not in result.stdout:
             raise AssertionError(result.stdout)
-        print("Rejected the off-by-one mutation in frame_size (clause-long)")
+        print(f"Rejected {module}.rt mutation {changed!r} (clause-{clause})", flush=True)
 
 
 if __name__ == "__main__":
-    check_rejection()
+    for mutation in MUTATIONS:
+        check_rejection(*mutation)
