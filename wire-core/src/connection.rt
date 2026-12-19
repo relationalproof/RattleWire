@@ -1,0 +1,72 @@
+#![dialect(Rattle)]
+
+use crate::{websocket::{encode, Opcode}, Output};
+ghost { from Rattle.core.specs.Numbers.Bits use big_endian };
+
+#[derive(Clone, Copy)]
+pub enum Mode {
+    Http,
+    Open,
+    Closing,
+}
+
+#[derive(Clone, Copy)]
+pub enum Step {
+    Write,
+    Disconnect,
+    Read,
+    Request,
+    Frame,
+}
+
+/// Pending writes take precedence even when a stale resume flag is set.
+#[total]
+#[inline(always)]
+pub fn next(mode: Mode, pending: usize, resume: bool) -> Step
+    ensures drain { 0 < pending → result ≡ types.Write }
+    ensures terminal { mode ≡ types.Closing → pending ≡ 0 → result ≡ types.Disconnect }
+    ensures read { result ≡ types.Read → (pending ≡ 0) × (mode ≢ types.Closing) × (resume ≡ false) }
+    ensures request { result ≡ types.Request → (pending ≡ 0) × (mode ≡ types.Http) × (resume ≡ true) }
+    ensures frame { result ≡ types.Frame → (pending ≡ 0) × (mode ≡ types.Open) × (resume ≡ true) }
+    ensures live {
+        mode ≢ types.Closing → pending ≡ 0 →
+        (result ≢ types.Write) × (result ≢ types.Disconnect)
+    }
+{
+    if pending != 0 {
+        return Step::Write;
+    }
+    match mode {
+        Mode::Closing => Step::Disconnect,
+        Mode::Http if resume => Step::Request,
+        Mode::Open if resume => Step::Frame,
+        _ => Step::Read,
+    }
+}
+
+/// Commit a peer Close, handler Close or protocol failure only once.
+/// An invalid handler code falls back to 1011. Overflow remains terminal.
+#[total]
+pub fn finish(mode: &mut Mode, out: &mut Output<'_>, payload: &[u8]) -> bool
+    ensures terminal { mode.old ≡ types.Open → mode.new ≡ types.Closing }
+    ensures once { mode.old ≢ types.Open → (mode.new ≡ mode.old) × (out.new ≡ out.old) × (result ≡ false) }
+    ensures failed { result ≡ false → (out.new.len ≡ out.old.len) × (out.new.bytes.old ≡ out.old.bytes.old) }
+    ensures prefix { take out.old.len out.new.bytes.old ≡ take out.old.len out.old.bytes.old }
+    ensures reply {
+        result ≡ true → (mode.old ≡ types.Open) × (out.new.len ≤ length out.old.bytes.old) ×
+        ((body : List ℕ) × ((body ≡ payload.now) ⊎ (body ≡ big_endian 2 1011)) ×
+         (length body ≤ 125) × specs.close_payload body ×
+         (out.new.len ≡ out.old.len + length body + 2) ×
+         (out.new.bytes.old ≡ take out.old.len out.old.bytes.old ++
+          ((136 ∷ length body ∷ []) ++ body ++ drop out.new.len out.old.bytes.old)))
+    }
+{
+    if !matches!(*mode, Mode::Open) {
+        return false;
+    }
+    *mode = Mode::Closing;
+    if encode(out, Opcode::Close, payload) {
+        return true;
+    }
+    encode(out, Opcode::Close, &1011u16.to_be_bytes())
+}

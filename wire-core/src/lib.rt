@@ -3,6 +3,7 @@
 mod accept;
 pub mod batch;
 mod codec;
+pub mod connection;
 mod decoding;
 mod framing;
 pub mod fragments;
