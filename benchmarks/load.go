@@ -50,47 +50,74 @@ func upgrade(c net.Conn) {
 	}
 }
 
+// Construct the exact unmasked reply, including continuation and FIN
+// bits. This reference workload counts logical messages, not windows.
+func expectedEcho(payload []byte) []byte {
+	var reply []byte
+	for offset := 0; offset < len(payload); offset += 4096 {
+		end := min(offset+4096, len(payload))
+		n := end - offset
+		op := byte(0)
+		if offset == 0 {
+			op = 2
+		}
+		if end == len(payload) {
+			op |= 128
+		}
+		reply = append(reply, op, byte(min(n, 126)))
+		if n > 125 {
+			reply = binary.BigEndian.AppendUint16(reply, uint16(n))
+		}
+		reply = append(reply, payload[offset:end]...)
+	}
+	return reply
+}
+
+func maskedHeader(wire []byte, op byte, size int) int {
+	wire[0] = op
+	switch {
+	case size <= 125:
+		wire[1] = 128 | byte(size)
+		return 2
+	case size <= 65535:
+		wire[1] = 254
+		binary.BigEndian.PutUint16(wire[2:], uint16(size))
+		return 4
+	default:
+		wire[1] = 255
+		binary.BigEndian.PutUint64(wire[2:], uint64(size))
+		return 10
+	}
+}
+
 func client(port, size, batch int, duration time.Duration, fragmented bool) func() {
 	c, err := net.DialTimeout("tcp4", fmt.Sprintf("127.0.0.1:%d", port), 3*time.Second)
 	must(err)
 	must(c.SetDeadline(time.Now().Add(duration + 15*time.Second)))
 	req := []byte("GET /health HTTP/1.1\r\nHost: localhost\r\n\r\n")
 	want := []byte("HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok")
-	head := 2
+	parts, fragmentSize, fragmentHead, firstByte := 1, size, 0, 2
+	var data []byte
 	if size != 0 {
 		upgrade(c)
+		data = make([]byte, size)
+		rand.Read(data)
+		want = expectedEcho(data)
 		if size > 125 {
-			head = 4
+			firstByte = 4
 		}
-		want = make([]byte, head+size)
-		want[0] = 130
-		want[1] = byte(min(size, 126))
-		if head == 4 {
-			binary.BigEndian.PutUint16(want[2:], uint16(size))
+		opcodes := []byte{130}
+		if fragmented {
+			parts, fragmentSize = 2, size/2
+			opcodes = []byte{2, 128}
 		}
-		rand.Read(want[head:])
-		req = make([]byte, len(want)+4)
-		copy(req, want[:head])
-		req[1] |= 128
-	}
-	parts := 1
-	fragmentSize, fragmentHead := size, head
-	if fragmented {
-		parts = 2
-		fragmentSize = size / 2
-		fragmentHead = 2
-		if fragmentSize > 125 {
-			fragmentHead = 4
-		}
+		var header [10]byte
+		fragmentHead = maskedHeader(header[:], opcodes[0], fragmentSize)
 		stride := fragmentHead + 4 + fragmentSize
-		req = make([]byte, 2*stride)
-		for i, opcode := range []byte{2, 128} {
-			wire := req[i*stride:]
-			wire[0] = opcode
-			wire[1] = 128 | byte(min(fragmentSize, 126))
-			if fragmentHead == 4 {
-				binary.BigEndian.PutUint16(wire[2:], uint16(fragmentSize))
-			}
+		req = make([]byte, parts*stride)
+		for i, opcode := range opcodes {
+			header[0] = opcode
+			copy(req[i*stride:], header[:fragmentHead])
 		}
 	}
 	response, request := len(want), len(req)
@@ -105,9 +132,9 @@ func client(port, size, batch int, duration time.Duration, fragmented bool) func
 		if size != 0 {
 			rand.Read(masks)
 			for j := 0; j < batch; j++ {
-				data := want[j*response+head : (j+1)*response]
 				seq++
 				data[0] = seq
+				want[j*response+firstByte] = seq
 				for part := 0; part < parts; part++ {
 					offset := j*request + part*(fragmentHead+4+fragmentSize) + fragmentHead
 					wire := req[offset : offset+4+fragmentSize]
@@ -194,7 +221,7 @@ func main() {
 	if *reconnect && (*batch != 1 || (*size != 0 && *size != 64)) {
 		panic("reconnect supports only HTTP or WS 64 bytes, one at a time")
 	}
-	if *conns < 1 || *size < 0 || *size > 4096 || *duration <= 0 || *batch < 1 || *batch > 256 {
+	if *conns < 1 || *size < 0 || *size > 65536 || *duration <= 0 || *batch < 1 || *batch > 256 || *size > (1<<20) / *batch {
 		panic("invalid load parameters")
 	}
 	var ready sync.WaitGroup

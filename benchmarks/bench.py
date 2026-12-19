@@ -99,8 +99,8 @@ def main():
         return
     if args.rounds < 1 or args.seconds <= 0:
         parser.error("rounds and seconds must be positive")
-    if args.case and (not 0 <= args.case[0] <= 4096 or args.case[1] < 1):
-        parser.error("use 0..4096 bytes and at least one connection")
+    if args.case and (not 0 <= args.case[0] <= 65536 or args.case[1] < 1):
+        parser.error("use 0..65536 bytes and at least one connection")
     cases = [tuple(args.case)] if args.case else CASES
     rows = []
     data = dict(kernel=platform.release(), cpu=args.cpu, clients=args.clients,

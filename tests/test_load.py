@@ -43,9 +43,9 @@ def handshake(sock, bad_token=False):
 
 
 def decode(sock, size, op=130):
-    assert receive(sock, 2) == bytes([op, 128 | min(size, 126)])
+    assert receive(sock, 2) == bytes([op, 128 | (127 if size >= 65536 else min(size, 126))])
     if size >= 126:
-        assert int.from_bytes(receive(sock, 2), "big") == size
+        assert int.from_bytes(receive(sock, 8 if size >= 65536 else 2), "big") == size
     mask = receive(sock, 4)
     return bytes(b ^ mask[i % 4] for i, b in enumerate(receive(sock, size)))
 
@@ -96,6 +96,52 @@ class LoadTests(unittest.TestCase):
                 self.assertTrue(row["fragmented"])
                 self.assertEqual(row["count"] + row["warmup_count"], messages)
                 self.assertEqual(row["count"], 2 * row["batches"])
+
+    def test_large_echo_requires_every_window_and_final_bit(self):
+        for size, fragmented, corrupt in [(4097, False, False), (65535, False, False),
+                                         (65536, True, False), (65536, False, False),
+                                         (8192, False, True)]:
+            with self.subTest(size=size, fragmented=fragmented, corrupt=corrupt), \
+                    load(size, 2, fragmented=fragmented) as (listener, proc):
+                with listener.accept()[0] as sock:
+                    sock.settimeout(5)
+                    handshake(sock)
+                    messages = 0
+                    while sock.recv(1, socket.MSG_PEEK):
+                        replies = bytearray()
+                        for _ in range(2):
+                            if fragmented:
+                                data = decode(sock, size // 2, 2) + decode(sock, size // 2, 128)
+                            else:
+                                data = decode(sock, size)
+                            messages += 1
+                            self.assertEqual(data[0], messages % 256)
+                            for pos in range(0, size, 4096):
+                                op = 2 if pos == 0 else (128 if pos + 4096 >= size else 0)
+                                if corrupt and op == 128:
+                                    op = 0
+                                replies.extend(frame(op, data[pos:pos + 4096], False))
+                        sock.sendall(replies)
+                        if corrupt:
+                            break
+                stdout, stderr = proc.communicate(timeout=5)
+                if corrupt:
+                    self.assertNotEqual(proc.returncode, 0)
+                    self.assertIn(b"wrong echo", stderr)
+                    self.assertEqual(stdout, b"")
+                else:
+                    self.assertEqual(proc.returncode, 0, stderr)
+                    row = json.loads(stdout)
+                    self.assertGreater(row["count"], 0)
+                    self.assertEqual(row["count"] + row["warmup_count"], messages)
+
+    def test_large_load_size_and_batch_limits(self):
+        for size, batch in ((65537, 1), (65536, 17)):
+            with load(size, batch) as (_, proc):
+                stdout, stderr = proc.communicate(timeout=5)
+                self.assertNotEqual(proc.returncode, 0)
+                self.assertIn(b"invalid load parameters", stderr)
+                self.assertEqual(stdout, b"")
 
     def test_fragmented_load_rejects_incompatible_options(self):
         for size, reconnect in [(0, False), (125, False), (64, True)]:

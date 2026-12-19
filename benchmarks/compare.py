@@ -152,9 +152,9 @@ def main():
     cases = CASES
     if args.case:
         cases = [("ws_echo", 1, size, batch) for size, batch in args.case]
-        if len(set(cases)) != len(cases) or any(not 0 <= s <= 4096 or not 1 <= b <= 256
+        if len(set(cases)) != len(cases) or any(not 0 <= s <= 65536 or not 1 <= b <= 256 or s * b > 1 << 20
                                                 for s, b in args.case):
-            parser.error("use unique cases with 0..4096 bytes and batch size 1..256")
+            parser.error("use unique cases with 0..65536 bytes, batch size 1..256 and at most 1 MiB per batch")
     if (args.fragment_after or args.fragment_both) and any(not size or size % 2 for _, _, size, _ in cases):
         parser.error("fragmentation requires explicit even WebSocket sizes")
     versions = {"before": args.baseline, "after": args.candidate}
