@@ -1,0 +1,61 @@
+#![dialect(Rust)]
+
+use std::io;
+use wire_server::{Action, HttpHandler, Message, Request, Response, Server, WebSocketHandler};
+
+struct Probe {
+    serial: u32,
+    bytes: [u8; 4097],
+}
+
+impl Default for Probe {
+    fn default() -> Self {
+        Self { serial: 0, bytes: [42; 4097] }
+    }
+}
+
+impl Probe {
+    fn next(&mut self) -> &[u8] {
+        self.serial += 1;
+        self.bytes[..4].copy_from_slice(&self.serial.to_be_bytes());
+        &self.bytes[..4096]
+    }
+}
+
+impl HttpHandler for Probe {
+    fn on_request<'a>(&'a mut self, request: &'a Request<'_>) -> Response<'a> {
+        match request.target {
+            "/large" => Response::Ok(self.next()),
+            "/oversize" => Response::Ok(&self.bytes),
+            "/error" => Response::Error,
+            "/ws" => Response::Upgrade,
+            _ => Response::Ok(request.target.as_bytes()),
+        }
+    }
+}
+
+impl WebSocketHandler for Probe {
+    fn on_message<'a>(&'a mut self, message: Message<'a>) -> Action<'a> {
+        match message {
+            Message::Text("large") => Action::Binary(self.next()),
+            Message::Text("oversize") => Action::Binary(&self.bytes),
+            Message::Text("error") => Action::Error,
+            Message::Text("bad-code") => Action::Close(1005),
+            Message::Text(text) => Action::Text(text),
+            Message::Binary(bytes) => Action::Binary(&bytes[bytes.len().min(1)..]),
+        }
+    }
+}
+
+fn main() -> io::Result<()> {
+    let mut args = std::env::args();
+    args.next();
+    let workers = args.next().unwrap().parse::<usize>().unwrap();
+    let port = args.next().unwrap().parse::<u16>().unwrap();
+    if workers == 0 || workers > 64 {
+        let result = Server::new(port).workers(workers).run::<Probe>();
+        assert!(result.unwrap_err().kind() == io::ErrorKind::InvalidInput);
+        return Ok(());
+    }
+    Server::new(port).workers(workers).reuse_port(workers > 1).run::<Probe>()
+}

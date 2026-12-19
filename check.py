@@ -49,9 +49,9 @@ def headers(s):
     return bytes(data)
 
 
-def upgrade(s, extra=b"", split=False):
+def upgrade(s, extra=b"", split=False, path=b"/ws"):
     key = base64.b64encode(os.urandom(16))
-    request = (b"GET /ws HTTP/1.1\r\nHost: localhost\r\nUpgrade: WebSocket\r\n"
+    request = (b"GET " + path + b" HTTP/1.1\r\nHost: localhost\r\nUpgrade: WebSocket\r\n"
                b"Connection: keep-alive, Upgrade\r\nSec-WebSocket-Version: 13\r\n"
                b"sec-websocket-key: " + key + b"\r\n\r\n")
     if split:
