@@ -1,9 +1,9 @@
 -- A complete scalar prefix and the recoverable tail of a text window.
-from RattleGenerated.Prelude use List, ℕ, Some, None, drop, take, length, [], ◌∷◌, ◌++◌, ◌+◌, ◌<◌, ◌≤◌, ◌≡◌, ◌⊎◌, inl, inr
+from RattleGenerated.Prelude use Bool, true, false, List, ℕ, Some, None, drop, take, length, [], ◌∷◌, ◌++◌, ◌+◌, ◌<◌, ◌≤◌, ◌≡◌, ◌⊎◌, inl, inr
 from Rattle.core.specs.Text.Utf8 use IsUtf8, IsScalar, AreScalars, encode_all, encode
 from Rattle.core.specs.Text.Utf8Error use IsError, IsLongestValid, BeginsCharacter
 from Rattle.core.specs.Lemmas.Text.Utf8 use utf8_after, utf8_encode, utf8_append, encode_length
-from Rattle.wire_core.specs use Extendible
+from Rattle.wire_core.specs use Extendible, InvalidText
 from native.List use lengths, take-add, take-length, take-append_of_le, take-append-drop, drop-append_of_le
 from std.List use append_assoc, append-nil
 from std.Path use ap, sym, subst, ◌∙◌
@@ -74,3 +74,15 @@ impossible {xs} {n} {k} err extension =
   in err.2.3 (char.0, drop (k + 1) (drop n xs) ++ char.1, char.2,
     char.3 ∙ ap (λ prefix. prefix ++ char.1) (sym (take-append-drop (k + 1) (drop n xs)))
       ∙ append_assoc _ _ char.1)
+
+-- A checked prefix cannot hide or create an error in the remainder.
+pub reject : (xs : List ℕ) (i : ℕ) (last : Bool) (left : ℕ) →
+  IsUtf8 (take i xs) → ¬ IsUtf8 (drop i xs) →
+  ((¬ ((last ≡ true) × (left ≡ 0))) → ¬ Extendible (drop i xs)) →
+  InvalidText xs last left
+reject xs i last left prefix invalid stuck tail done valid =
+  let same : take i xs ++ (drop i xs ++ tail) ≡ xs ++ tail =
+        sym (append_assoc (take i xs) (drop i xs) tail)
+          ∙ ap (λ front. front ++ tail) (take-append-drop i xs)
+  in let suffix = cancel prefix (rw same valid)
+  in stuck (λ end. invalid (rw (done end.0 end.1, append-nil) at suffix)) (tail, suffix)

@@ -16,6 +16,7 @@ struct Start {
 
 #[total]
 fn start(kind: u8, used: usize, op: u8, size: usize) -> Result<Start, u16>
+    ensures code { result ≢ Err 1007 }
     ensures bound {
         (s : _) → result ≡ Ok s → (s.end ≡ used + size) × (s.end ≤ 4096)
     }
@@ -63,6 +64,7 @@ struct Piece {
 // Parse the header alone. A message can span reads even inside one frame.
 #[total]
 fn piece(buf: &[u8], kind: u8, used: usize) -> Result<Option<Piece>, u16>
+    ensures code { result ≢ Err 1007 }
     ensures accepts {
         (size : ℕ) → specs.FrameSize buf.now size → specs.FragmentOp buf.now kind →
         used + size ≤ 4096 → (p : _) × (result ≡ Ok (Some p)) × (p.next.end ≡ used + size)
@@ -293,6 +295,12 @@ impl Assembly {
             specs.Assembled self.old.kind self.old.used self.old.end self.old.checked →
             self.old.used < self.old.end → 0 < length buf.now →
             (result ≡ Err 1007) ⊎ ((n : ℕ) × (result ≡ Ok n) × (0 < n))
+        }
+        ensures rejected {
+            result ≡ Err 1007 → specs.TextWindow self.old.kind self.old.checked self.old.bytes →
+            (self.new.kind ≡ 1) × (self.old.kind ≢ 0 → self.old.kind ≡ 1) ×
+            (self.old.kind ≡ 0 → specs.opByte buf.now ≡ 1) ×
+            specs.InvalidText (take self.new.used self.new.bytes) self.new.last (self.new.end - self.new.used)
         }
         ensures promote { result ≡ Err 1009 → self.new ≡ self.old }
         ensures boundary { result ≡ Err 1009 → self.old.used ≡ self.old.end }

@@ -1,5 +1,8 @@
 from RattleGenerated.Prelude use ThisTarget
 mod proofs ⦃this_target : ThisTarget⦄ where
+from Rattle.wire_core.crate.needs use fragments-streaming-impl-Stream-consume-returns-in-Err-2-clause-rejected-goal
+from Rattle.wire_core.crate.needs use fragments-streaming-impl-Stream-fill-returns-in-Err-clause-rejected-goal
+from Rattle.wire_core.crate.needs use fragments-impl-Assembly-consume-returns-in-Err-2-clause-rejected-goal
 from Rattle.wire_core.crate.needs use fragments-streaming-impl-Stream-consume-returns-then-total-le4096-clause-accepts-goal
 from Rattle.wire_core.crate.needs use fragments-streaming-impl-Stream-consume-returns-then-limit-le4096-clause-accepts-goal
 from Rattle.wire_core.crate.needs use fragments-streaming-impl-Stream-consume-returns-in_default-clause-accepts-goal
@@ -670,3 +673,33 @@ fragments-streaming-impl-Stream-consume-returns-then-total-le4096-clause-accepts
     ]
     | inr path ↦ absurd (grind auto)
   ]
+
+pub fragments-impl-Assembly-consume-returns-in-Err-2-clause-rejected {𝓁} : fragments-impl-Assembly-consume-returns-in-Err-2-clause-rejected-goal {𝓁}
+fragments-impl-Assembly-consume-returns-in-Err-2-clause-rejected known failed old =
+  let i = known.if-done.from
+  in let xs = known.borrow-append.new
+  in let p = known.args.self.new
+  in let front : IsUtf8 (take i xs) =
+       grind (utf8_empty, take-take i known.args.self.old.used xs, take-take i known.args.self.old.used known.args.self.old.bytes)
+  in (grind, grind, grind byte_at,
+      Utf8.reject (take p.used p.bytes) i p.last (p.end - p.used)
+        (grind (take-take i p.used p.bytes)) (grind)
+        (λ waiting. grind (known.validate.ensures.partial (grind))))
+
+pub fragments-streaming-impl-Stream-fill-returns-in-Err-clause-rejected {𝓁} : fragments-streaming-impl-Stream-fill-returns-in-Err-clause-rejected-goal {𝓁}
+fragments-streaming-impl-Stream-fill-returns-in-Err-clause-rejected known failed =
+  (grind, grind, λ old.
+    let i = known.if-ready.p-checked
+    in let xs = known.borrow-append.new
+    in let p = known.args.self.new.parts
+    in let front : IsUtf8 (take i xs) =
+         grind (utf8_empty, take-take i known.if-ready.p-used xs, take-take i known.if-ready.p-used known.if-ready.p-bytes)
+    in Utf8.reject (take p.used p.bytes) i p.last known.args.self.new.remaining
+         (grind (take-take i p.used p.bytes)) (grind)
+         (λ waiting. grind (known.validate.ensures.partial (grind))))
+
+pub fragments-streaming-impl-Stream-consume-returns-in-Err-2-clause-rejected {𝓁} : fragments-streaming-impl-Stream-consume-returns-in-Err-2-clause-rejected-goal {𝓁}
+fragments-streaming-impl-Stream-consume-returns-in-Err-2-clause-rejected known failed old =
+  let bad = known.fill.ensures.rejected (grind)
+  in let invalid = bad.2 (grind utf8_empty)
+  in (grind, grind, grind, λ tail done. invalid tail (λ fin empty. done fin (grind auto)))

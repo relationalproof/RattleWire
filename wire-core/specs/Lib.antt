@@ -477,3 +477,8 @@ Live total remaining ready kind used end checked =
   ((total ≡ 0) × (remaining ≡ 0) × (ready ≡ false) × Assembled kind used end checked) ⊎
   ((4096 < total) × (kind ≢ 0) × (kind ≤ 2) × (checked ≤ used) × (used ≤ 4096) ×
    (used ≤ checked + 3) × (remaining ≢ 0 → used ≡ 4096 → ready ≡ true))
+
+-- At the end of a message the only permitted suffix is empty.
+abbrev pub InvalidText : List ℕ → Bool → ℕ → Type 0
+InvalidText xs last left =
+  (tail : List ℕ) → (last ≡ true → left ≡ 0 → tail ≡ []) → ¬ IsUtf8 (xs ++ tail)

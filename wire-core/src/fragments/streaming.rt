@@ -22,6 +22,11 @@ struct Header {
 // The subtraction is guarded even when the handler supplies u64::MAX.
 #[total]
 fn header(buf: &[u8], kind: u8, total: u64, limit: u64) -> Result<Option<Header>, u16>
+    ensures code { result ≢ Err 1007 }
+    ensures opener {
+        (h : _) → result ≡ Ok (Some h) → kind ≡ 0 → h.kind ≡ 1 →
+        (specs.opByte buf.now ≡ 1) ⊎ (specs.opByte buf.now ≡ 129)
+    }
     ensures accepts {
         (size : ℕ) → specs.FrameSize buf.now size → specs.DataOp buf.now kind →
         kind ≤ 2 → total + size ≤ limit →
@@ -258,6 +263,14 @@ impl Stream {
             (result ≡ Err 1007) ⊎ ((n : ℕ) × (result ≡ Ok n) × (0 < n) ×
               (128 ≤ specs.opByte buf.now → self.new.parts.last ≡ true))
         }
+        ensures rejected {
+            result ≡ Err 1007 →
+            specs.StreamWindow self.old.total self.old.parts.kind self.old.parts.checked self.old.parts.bytes →
+            (self.new.parts.kind ≡ 1) × (self.old.parts.kind ≢ 0 → self.old.parts.kind ≡ 1) ×
+            (self.old.parts.kind ≡ 0 → (specs.opByte buf.now ≡ 1) ⊎ (specs.opByte buf.now ≡ 129)) ×
+            specs.InvalidText (take self.new.parts.used self.new.parts.bytes) self.new.parts.last
+              (specs.unread self.new.total self.new.remaining self.new.parts.end self.new.parts.used)
+        }
         ensures cursors {
             (n : ℕ) → result ≡ Ok n →
             specs.cursors self.old.total self.old.remaining self.old.ready
@@ -396,6 +409,11 @@ impl Stream {
             self.new.ready ≡ true
         }
         ensures code { (c : ℕ) → result ≡ Err c → c ≡ 1007 }
+        ensures rejected {
+            result ≡ Err 1007 → (self.old.parts.kind ≡ 1) × (self.new.parts.kind ≡ 1) ×
+            (IsUtf8 (take self.old.parts.checked self.old.parts.bytes) →
+              specs.InvalidText (take self.new.parts.used self.new.parts.bytes) self.new.parts.last self.new.remaining)
+        }
         ensures total_bytes { self.new.total ≡ self.old.total }
         ensures progress {
             (n : ℕ) → result ≡ Ok n → n < length bytes.now → self.new.remaining ≢ 0 →
