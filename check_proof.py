@@ -6,6 +6,14 @@ from pathlib import Path
 
 # File, original source, incorrect replacement, expected diagnostic.
 MUTATIONS = [
+    ("connection", "if pending != 0", "if pending > 1", "clause-drain"),
+    ("connection", "Mode::Closing => Step::Disconnect", "Mode::Closing => Step::Read", "clause-terminal"),
+    ("connection", "Mode::Open if resume", "Mode::Open if !resume", "clause-frame"),
+    ("connection", "*mode = Mode::Closing;", "*mode = Mode::Open;", "clause-terminal"),
+    ("connection", "if !matches!(*mode, Mode::Open)", "if false", "clause-once"),
+    ("connection", "Opcode::Close, payload", "Opcode::Close, &[]", "clause-echo"),
+    ("connection", "1011u16.to_be_bytes()", "1000u16.to_be_bytes()", "clause-reply"),
+    ("connection", "*sent += n;", "*sent += 1;", "clause-advanced"),
     ("batch", "used..len, 0", "0..len, 0", "get_or (take n known.args.buf.new) i 0 ≡ get_or (drop known.args.used known.args.buf.old) i 0"),
     ("batch", "queued > OUTPUT_SIZE", "queued >= OUTPUT_SIZE", "clause-resume"),
     ("proofs/Stream.antt", "take e.consumed e.input ++ wire es", "take 0 e.input ++ wire es", "wire (e ∷ es) ++ suffix ≡ input"),
