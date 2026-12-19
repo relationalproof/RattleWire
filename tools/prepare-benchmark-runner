@@ -1,0 +1,27 @@
+#!/usr/bin/env bash
+# Install an unregistered GitHub runner on a fresh dedicated x86-64 Linux host.
+set -euo pipefail
+umask 077
+dest="$HOME/rattlewire-runner"
+if [[ $# != 0 || $(uname -sm) != "Linux x86_64" || -e "$dest" || -L "$dest" ]]; then
+    echo "Expected a fresh Linux x86-64 runner account and no arguments." >&2
+    exit 2
+fi
+if [[ $EUID == 0 ]]; then
+    echo "Use the unprivileged runner account." >&2
+    exit 2
+fi
+version=2.339.1
+digest=54f810059f43463d2caf9d57fec2fc04fab8f57fd207c6d77be57ff7f07ba11f
+tmp=$(mktemp -d "$HOME/.runner-install.XXXXXXXX")
+trap 'rm -rf -- "$tmp"' EXIT
+cd "$tmp"
+curl --proto '=https' --proto-redir '=https' -fsSL --retry 3 \
+    "https://github.com/actions/runner/releases/download/v$version/actions-runner-linux-x64-$version.tar.gz" \
+    -o runner.tar.gz
+echo "$digest  runner.tar.gz" | sha256sum --check
+mkdir runner
+tar -xzf runner.tar.gz -C runner
+test -x runner/run.sh
+test -x runner/bin/Runner.Listener
+mv -T runner "$dest"
