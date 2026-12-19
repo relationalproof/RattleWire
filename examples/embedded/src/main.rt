@@ -1,0 +1,31 @@
+#![dialect(Rust)]
+
+// No listener, event loop or foreign host. The application owns the bytes.
+use wire_core::{http, websocket, Output};
+use wire_core::websocket::Opcode;
+
+fn main() {
+    let input = b"GET /greet?who=world HTTP/1.1\r\nHost: local\r\n\r\nnext";
+    let request = http::parse(input).unwrap().unwrap();
+    assert!(request.target == "/greet?who=world");
+    assert!(&input[request.consumed..] == b"next");
+
+    let mut response = [0u8; 256];
+    let mut out = Output::new(&mut response);
+    http::ok(&mut out, b"Hello, world!", request.close);
+    assert!(!out.overflowed());
+    let written = out.length();
+    assert!(&response[..written] == b"HTTP/1.1 200 OK\r\nContent-Length: 13\r\n\r\nHello, world!");
+
+    // A masked client text frame carrying "hi", followed by a partial frame.
+    let mut incoming = [129u8, 130, 1, 2, 3, 4, b'h' ^ 1, b'i' ^ 2, 130];
+    assert!(websocket::decode(&mut incoming[..7]).unwrap().is_none());
+    let frame = websocket::decode(&mut incoming).unwrap().unwrap();
+    assert!(matches!(frame.opcode, Opcode::Text));
+    assert!(frame.payload == b"hi" && frame.consumed == 8);
+    let mut out = Output::new(&mut response);
+    assert!(websocket::encode(&mut out, Opcode::Text, b"welcome"));
+    let written = out.length();
+    assert!(&response[..written] == b"\x81\x07welcome");
+    println!("Embedded HTTP and WebSocket codecs passed");
+}
