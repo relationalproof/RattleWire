@@ -1,6 +1,7 @@
 from RattleGenerated.Prelude use ThisTarget
 mod proofs ⦃this_target : ThisTarget⦄ where
 
+from Rattle.wire_core.crate.needs use accept-challenge-returns-clause-padded-goal, accept-token-returns-clause-padding-goal
 from Rattle.wire_core.crate.needs use handshake-valid_key-returns-then-not-digit-clause-complete-goal, handshake-valid_key-digits-preserved-goal
 from Rattle.wire_core.crate.needs use connection-written-returns-clause-bytes-goal
 from Rattle.wire_core.crate.needs use connection-finish-returns-clause-fallback-goal
@@ -196,3 +197,11 @@ handshake-valid_key-returns-then-not-digit-clause-complete known canonical =
 pub handshake-valid_key-digits-preserved {𝓁} : handshake-valid_key-digits-preserved-goal {𝓁}
 handshake-valid_key-digits-preserved known =
   (grind_qf, λ j inside. grind (elements, get_elem?-eq-get_or known.args.key.now 0))
+
+pub accept-challenge-returns-clause-padded {𝓁} : accept-challenge-returns-clause-padded-goal {𝓁}
+accept-challenge-returns-clause-padded known =
+  ext_get_or 0 _ _ (grind lengths) (λ i inside. grind (lengths, elements, get_or-replicate))
+
+pub accept-token-returns-clause-padding {𝓁} : accept-token-returns-clause-padding-goal {𝓁}
+accept-token-returns-clause-padding known t ok =
+  grind (lengths, elements, get_elem?-eq-get_or t 0)

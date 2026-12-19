@@ -1,8 +1,14 @@
+#![dialect(Rattle)]
+
 // WebSocket opening handshake only. A 24-byte key plus the GUID always
 // takes exactly two SHA-1 blocks including padding and the bit count.
+ghost { from native.List use get_elem? as at_byte };
 const ALPHABET: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 
-fn compress(h: &mut [u32; 5], block: &[u8]) {
+#[total]
+fn compress(h: &mut [u32; 5], block: &[u8])
+    requires { length block.now ≡ 64 }
+{
     let mut w = [0u32; 80];
     for i in 0..16 {
         let j = i * 4;
@@ -40,15 +46,32 @@ fn compress(h: &mut [u32; 5], block: &[u8]) {
     }
 }
 
-pub fn token(key: &[u8]) -> Option<[u8; 28]> {
+#[total]
+#[inline(always)]
+fn challenge(key: &[u8]) -> [u8; 128]
+    requires { length key.now ≡ 24 }
+    ensures padded { result ≡ specs.challenge key.now }
+{
+    let mut input = [0u8; 128];
+    let (text, rest) = input.split_at_mut(24);
+    text.copy_from_slice(key);
+    let (guid, padding) = rest.split_at_mut(36);
+    guid.copy_from_slice(b"258EAFA5-E914-47DA-95CA-C5AB0DC85B11");
+    padding[0] = 128;
+    padding[66..].copy_from_slice(&480u16.to_be_bytes());
+    input
+}
+
+#[total]
+pub fn token(key: &[u8]) -> Option<[u8; 28]>
+    ensures ready { length key.now ≡ 24 → result ≢ None }
+    ensures reject { length key.now ≢ 24 → result ≡ None }
+    ensures padding { (t : _) → result ≡ Some t → at_byte t 27 ≡ Some 61 }
+{
     if key.len() != 24 {
         return None;
     }
-    let mut input = [0u8; 128];
-    input[..24].copy_from_slice(key);
-    input[24..60].copy_from_slice(b"258EAFA5-E914-47DA-95CA-C5AB0DC85B11");
-    input[60] = 128;
-    input[126..].copy_from_slice(&480u16.to_be_bytes());
+    let input = challenge(key);
     let mut h = [
         0x67452301u32,
         0xefcdab89,

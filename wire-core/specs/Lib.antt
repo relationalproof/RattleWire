@@ -1,6 +1,6 @@
 from native.Bool use eqb
 from std.Bool use Bool, cond, false
-from native.List use get_or
+from native.List use get_or, replicate
 from RattleGenerated.Prelude use bit_and, bit_xor, ◌%◌, ◌+◌
 from RattleGenerated.Prelude use List, Some, drop, take, ◌<◌, ◌≢◌, length, ℕ, ◌++◌, ◌-◌, ◌≡◌, ◌≤◌, [], ◌∷◌, ◌⊎◌
 from Rattle.core.specs.Numbers.Bits use big_endian
@@ -95,3 +95,9 @@ switching token suffix =
    67 ∷ 111 ∷ 110 ∷ 110 ∷ 101 ∷ 99 ∷ 116 ∷ 105 ∷ 111 ∷ 110 ∷ 58 ∷ 32 ∷ 85 ∷ 112 ∷ 103 ∷ 114 ∷ 97 ∷ 100 ∷ 101 ∷ 13 ∷ 10 ∷
    83 ∷ 101 ∷ 99 ∷ 45 ∷ 87 ∷ 101 ∷ 98 ∷ 83 ∷ 111 ∷ 99 ∷ 107 ∷ 101 ∷ 116 ∷ 45 ∷ 65 ∷ 99 ∷ 99 ∷ 101 ∷ 112 ∷ 116 ∷ 58 ∷ 32 ∷
    []) ++ (token ++ ((13 ∷ 10 ∷ 13 ∷ 10 ∷ []) ++ suffix))
+
+-- The original Base64 text, WebSocket GUID, padding and 480-bit length.
+abbrev pub challenge : List ℕ → List ℕ
+challenge key =
+  key ++ ((50 ∷ 53 ∷ 56 ∷ 69 ∷ 65 ∷ 70 ∷ 65 ∷ 53 ∷ 45 ∷ 69 ∷ 57 ∷ 49 ∷ 52 ∷ 45 ∷ 52 ∷ 55 ∷ 68 ∷ 65 ∷ 45 ∷ 57 ∷ 53 ∷ 67 ∷ 65 ∷ 45 ∷ 67 ∷ 53 ∷ 65 ∷ 66 ∷ 48 ∷ 68 ∷ 67 ∷ 56 ∷ 53 ∷ 66 ∷ 49 ∷ 49 ∷ []) ++
+    ((128 ∷ []) ++ (replicate 65 0 ++ (1 ∷ 224 ∷ []))))
