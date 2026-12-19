@@ -54,6 +54,27 @@ class ProfileTests(unittest.TestCase):
             self.assertEqual(samples["connections"], 512)
             self.assertGreater(samples["streaming"]["Rss"], 0)
 
+    def test_native_lifetime_baseline_and_memory_samples(self):
+        previous = json.loads(Path("results/native-backpressure.json").read_text())
+        data = json.loads(Path("results/native-lifetime.json").read_text())
+        self.assertEqual(data["sha256"]["before"], previous["sha256"]["after"])
+        self.assertEqual(data["sha256"]["after"]["load"], data["sha256"]["before"]["load"])
+        self.assertNotEqual(data["sha256"]["after"]["ws_echo"], data["sha256"]["before"]["ws_echo"])
+        self.assertFalse(data["fragment_both"] or data["fragment_after"])
+        self.assertTrue(data["streaming_memory"] and data["perf"])
+        repeat = json.loads(Path("results/native-lifetime-repeat.json").read_text())
+        self.assertNotEqual(data["first_cpu"], repeat["first_cpu"])
+        for field in ("cases", "sha256", "commits", "fragment_both", "fragment_after", "streaming_memory"):
+            self.assertEqual(data[field], repeat[field])
+        for run in (data, repeat):
+            self.assertEqual(run["rounds"], 4)
+            self.assertEqual(len(summarize(run)), 8)
+            for version in ("before", "after"):
+                samples = run["memory_kib"][version]
+                self.assertEqual(samples["connections"], 512)
+                for stage in ("start", "upgraded", "streaming"):
+                    self.assertGreater(samples[stage]["Rss"], 0)
+
     def test_http_parser_profiles(self):
         fields = json.loads(Path("results/http-fields.json").read_text())
         request = json.loads(Path("results/http-request.json").read_text())

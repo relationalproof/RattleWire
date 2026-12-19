@@ -244,6 +244,10 @@ measured 2.8–8.7% more user instructions per reply. Both versions used
 8,432 KiB RSS during the 512-peer streaming probe. Shared-host throughput
 varied by payload size, including a 9.5% drop at 4 KiB.
 
+The [connection lifetime comparison](benchmarks/LIFETIME.md) measured
+72 KiB more RSS during the same 512-peer probe. Single 4 KiB WebSocket
+replies lost 4.5–8.3% throughput across two CPU placements.
+
 The [fragmentation study](benchmarks/FRAGMENTS.md) covers 120 socket
 trials. Reusing one assembly per event loop improved throughput for
 two-fragment messages in 64 B × 64 batches by 43.1% over the initial
