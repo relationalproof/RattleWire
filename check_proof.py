@@ -221,6 +221,10 @@ MUTATIONS = [
     ("transfer", "self.tx.reset();", "self.drain_tcp = false;", "clause-fresh"),
     ("proofs/Drain.antt", "take e.count e.before ++ accepted es",
      "take 0 e.before ++ accepted es", "accepted (e ∷ es) ++ rest"),
+    ("transfer", "if self.tx.pending() {", "if !self.tx.pending() {", "clause-priority"),
+    ("transfer", "Some(dispatch)", "Some(Step::Request)", "clause-scheduled"),
+    ("transfer", "self.filled = self.tx.begin(", "let _left = self.tx.begin(", "clause-suffix"),
+    ("transfer", "&& self.filled != 0 && length_out != 0", "&& length_out != 0", "clause-drain"),
 ]
 
 
