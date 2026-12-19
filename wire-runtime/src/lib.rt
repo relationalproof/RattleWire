@@ -352,7 +352,7 @@ pub fn run_with_capacity<H: HttpHandler + WebSocketHandler + Default + 'static>(
     } else if bytes == BATCH_RECEIVE_CAPACITY {
         start::<H, BATCH_RECEIVE_CAPACITY>(port, count, reuse)
     } else {
-        Err(io::Error::from(io::ErrorKind::InvalidInput))
+        Err(io::Error::new(io::ErrorKind::InvalidInput, "expected receive capacity 8192 or 8256"))
     }
 }
 

@@ -10,11 +10,12 @@ pub struct Server {
     port: u16,
     workers: usize,
     reuse: bool,
+    receive_capacity: usize,
 }
 
 impl Server {
     pub fn new(port: u16) -> Self {
-        Self { port, workers: 1, reuse: false }
+        Self { port, workers: 1, reuse: false, receive_capacity: wire_runtime::DEFAULT_RECEIVE_CAPACITY }
     }
 
     pub fn workers(mut self, count: usize) -> Self {
@@ -27,8 +28,15 @@ impl Server {
         self
     }
 
+    /// Native input bytes per session. Accepts 8192 (default) or 8256.
+    /// Unsupported capacities return InvalidInput from run before binding.
+    pub fn receive_capacity(mut self, bytes: usize) -> Self {
+        self.receive_capacity = bytes;
+        self
+    }
+
     /// Each connection gets a fresh H. A successful upgrade retains it.
     pub fn run<H: HttpHandler + WebSocketHandler + Default + 'static>(self) -> io::Result<()> {
-        wire_runtime::run::<H>(self.port, self.workers, self.reuse)
+        wire_runtime::run_with_capacity::<H>(self.port, self.workers, self.reuse, self.receive_capacity)
     }
 }

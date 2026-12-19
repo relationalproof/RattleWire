@@ -13,13 +13,14 @@ from select import select
 
 
 @contextmanager
-def server(binary, cpu=None, workers=None, mode=None):
+def server(binary, cpu=None, workers=None, mode=None, extra_args=()):
     cmd = [binary] if cpu is None else ["taskset", "-c", str(cpu), binary]
     if workers is not None:
         cmd.append(str(workers))
     if mode is not None:
         assert workers is not None
         cmd.append(mode)
+    cmd.extend(extra_args)
     proc = subprocess.Popen(cmd, stdout=subprocess.PIPE)
     try:
         assert select([proc.stdout], [], [], 5)[0], "server startup timed out"

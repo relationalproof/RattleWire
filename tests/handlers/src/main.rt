@@ -11,10 +11,17 @@ fn main() -> io::Result<()> {
     args.next();
     let workers = args.next().unwrap().parse::<usize>().unwrap();
     let port = args.next().unwrap().parse::<u16>().unwrap();
-    if workers == 0 || workers > 64 {
-        let result = Server::new(port).workers(workers).run::<Probe>();
+    let mut server = Server::new(port).workers(workers).reuse_port(workers > 1);
+    let mut invalid = workers == 0 || workers > 64;
+    if let Some(arg) = args.next() {
+        let bytes = arg.parse::<usize>().unwrap();
+        server = server.receive_capacity(bytes);
+        invalid = invalid || (bytes != 8192 && bytes != 8256);
+    }
+    if invalid {
+        let result = server.run::<Probe>();
         assert!(result.unwrap_err().kind() == io::ErrorKind::InvalidInput);
         return Ok(());
     }
-    Server::new(port).workers(workers).reuse_port(workers > 1).run::<Probe>()
+    server.run::<Probe>()
 }

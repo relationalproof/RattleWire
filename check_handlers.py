@@ -440,6 +440,12 @@ if __name__ == "__main__":
         subprocess.run([PROBE, str(n), "0"], check=True, timeout=5)
     with server(PROBE, workers=1, mode="0") as (addr, _):
         port = addr[1]
+        # A busy port distinguishes validation before bind from AddrInUse.
+        for size in (0, 8191, 8208, 8257, 2**64 - 1):
+            subprocess.run([PROBE, "1", str(port), str(size)], check=True, timeout=5)
+    with server(PROBE, workers=2, mode="0", extra_args=["8256"]) as (addr, proc):
+        check_tcp_drain(addr, proc)
+        check_callback_trace(addr)
     check_probe(1, port)
     check_probe(4, 0)
     for backend in ("epoll", 1, 64, 256):
