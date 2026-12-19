@@ -4,6 +4,7 @@ import struct
 import subprocess
 import time
 from pathlib import Path
+from select import select
 
 from check import expect, frame, headers, receive, server, upgrade
 
@@ -53,6 +54,7 @@ def check_example(binary=EXAMPLE, backend=None):
             expect(s, 130, b"binary")
             s.sendall(frame(129, b"bye") + frame(129, b"ignored"))
             expect(s, 136, (1000).to_bytes(2, "big"))
+            s.sendall(frame(136, b""))
             assert s.recv(1) == b""
         # A handler without streaming keeps the original cumulative cap.
         for wire in (b"\x82\xff", b"\x81\xfe\x10\x01", frame(2, b"a" * 4096) + b"\x80\x81"):
@@ -74,10 +76,73 @@ def numbered(i):
     return i.to_bytes(4, "big") + b"*" * 4092
 
 
+def check_close_wait(addr):
+    local = frame(129, b"close")
+    reason = struct.pack(">H", 1008)
+    ack = frame(136, reason + "再見".encode())
+
+    # A split reply and other in-flight frames cannot call the handler,
+    # generate a Pong, or lead to a second Close.
+    with connect(addr) as s:
+        upgrade(s, local)
+        expect(s, 136, reason)
+        s.sendall(frame(129, b"after-close") + frame(137, b"late") +
+                  frame(130, b"x" * 65536) + ack[:-1])
+        assert not select([s], [], [], .04)[0]
+        s.sendall(ack[-1:])
+        assert select([s], [], [], .35)[0] and s.recv(1) == b""
+
+    # Initiation in on_chunk can leave masked payload on the wire.
+    # The last six bytes look exactly like an empty masked Close.
+    with connect(addr) as s:
+        upgrade(s, b"\x82\xfe\x10\x06" + bytes(4) + b"\x01" * 4096)
+        expect(s, 136, reason)
+        s.sendall(b"\x88\x80" + bytes(4))
+        assert not select([s], [], [], .04)[0]
+        s.sendall(ack)
+        assert select([s], [], [], .35)[0] and s.recv(1) == b""
+
+    # Bad acknowledgement and peer EOF both retire their timers.
+    for bad in (b"\x88\x00", frame(136, b"\x03\xe8\xff"), None):
+        with connect(addr) as s:
+            upgrade(s, local)
+            expect(s, 136, reason)
+            if bad is None:
+                s.shutdown(socket.SHUT_WR)
+            else:
+                s.sendall(bad)
+            assert select([s], [], [], .35)[0] and s.recv(1) == b""
+
+    # Deadlines are absolute. A trickle of frames cannot extend a wait,
+    # and a cancelled timer cannot expire a reused descriptor.
+    with connect(addr) as silent, connect(addr) as active:
+        upgrade(silent, local)
+        expect(silent, 136, reason)
+        start = time.monotonic()
+        with connect(addr) as cancelled:
+            upgrade(cancelled, local)
+            expect(cancelled, 136, reason)
+            upgrade(active, local)
+            expect(active, 136, reason)
+            cancelled.sendall(ack)
+            assert cancelled.recv(1) == b""
+        with connect(addr) as live:
+            upgrade(live)
+            for _ in range(3):
+                assert not select([silent, active], [], [], .09)[0]
+                active.sendall(frame(129, b"after-close"))
+            assert silent.recv(1) == b""
+            assert .4 <= time.monotonic() - start < 1.5
+            assert select([active], [], [], .16)[0] and active.recv(1) == b""
+            live.sendall(frame(137, b"live"))
+            expect(live, 138, b"live")
+
+
 def check_probe(workers, port=None, binary=PROBE):
     with server(binary, workers=workers, mode=None if port is None else str(port)) as (addr, proc):
         if port:
             assert addr[1] == port
+        check_close_wait(addr)
         for route in (b"/error", b"/oversize"):
             with connect(addr) as s:
                 s.sendall(get(b"/first") + get(route) + get(b"/never"))
@@ -106,6 +171,8 @@ def check_probe(workers, port=None, binary=PROBE):
                 if code == 1011:
                     expect(s, 2, b"a" * 4096)
                 expect(s, 136, code.to_bytes(2, "big"))
+                if code == 1008:
+                    s.sendall(frame(136, b""))
                 assert s.recv(1) == b""
         for text in (b"error", b"oversize", b"bad-code"):
             with connect(addr) as s:
@@ -113,6 +180,8 @@ def check_probe(workers, port=None, binary=PROBE):
                 s.sendall(frame(130, b"abc") + frame(129, text))
                 expect(s, 130, b"bc")
                 expect(s, 136, (1011).to_bytes(2, "big"))
+                if text == b"bad-code":
+                    s.sendall(frame(136, b""))
                 assert s.recv(1) == b""
         with connect(addr) as s:
             # The 16 KiB output buffer fills several times in one read.
