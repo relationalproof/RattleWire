@@ -1,0 +1,5 @@
+#![dialect(Rust)]
+
+mod app;
+
+wire_server::export_handler!(app::Probe);

@@ -4,6 +4,8 @@ cd "$(dirname "$0")"
 unset PYTHONOPTIMIZE
 ./bazelw build //wire-core:wire_core //wire-server:wire_server \
     //tests/codecs:codecs //tests/handlers:handler_checks \
+    //tests/handlers:checks_host_wire //tests/handlers:checks_host \
+    //examples/handlers:handlers_host_wire //examples/handlers:handlers_host \
     //examples/embedded:embedded //examples/handlers:handlers \
     //:rattlewire //:ws_echo //:ws_wire //:ws_ring //:wire_test
 ./tools/test-fast

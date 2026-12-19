@@ -1,12 +1,16 @@
 """End-to-end checks for the public wire_server API on actual sockets."""
 import socket
+import struct
 import subprocess
 import time
+from pathlib import Path
 
 from check import expect, frame, headers, receive, server, upgrade
 
 EXAMPLE = "bazel-bin/examples/handlers/handlers"
 PROBE = "bazel-bin/tests/handlers/handler_checks"
+HOST_EXAMPLE = "bazel-bin/examples/handlers/handlers_host"
+HOST_PROBE = "bazel-bin/tests/handlers/checks_host"
 
 
 def connect(addr):
@@ -28,8 +32,8 @@ def response(sock, status, body=b"", close=False):
         assert sock.recv(1) == b""
 
 
-def check_example(binary=EXAMPLE):
-    with server(binary) as (addr, _):
+def check_example(binary=EXAMPLE, backend=None):
+    with server(binary, workers=backend) as (addr, _):
         with connect(addr) as s:
             s.sendall(get(b"/hello") + get(b"/missing") + get(b"/visit") * 2)
             response(s, 200, b"Hello, RattleWire!")
@@ -58,15 +62,15 @@ def check_example(binary=EXAMPLE):
         with connect(addr) as s:
             s.sendall(get(b"/chat"))
             response(s, 400, close=True)
-    print(binary, "custom routing, upgrade, controls and state isolation passed")
+    print(binary, backend or "native", "custom routing, upgrade, controls and state isolation passed")
 
 
 def numbered(i):
     return i.to_bytes(4, "big") + b"*" * 4092
 
 
-def check_probe(workers, port):
-    with server(PROBE, workers=workers, mode=str(port)) as (addr, _):
+def check_probe(workers, port=None, binary=PROBE):
+    with server(binary, workers=workers, mode=None if port is None else str(port)) as (addr, proc):
         if port:
             assert addr[1] == port
         for route in (b"/error", b"/oversize"):
@@ -101,7 +105,25 @@ def check_probe(workers, port):
                 expect(slow, 130, numbered(i))
             slow.sendall(partial[3:])
             expect(slow, 129, b"last")
-    print(PROBE, workers, "workers, batching, backpressure and failures passed")
+
+        # Abandon a connection with replies in flight. Wait for teardown so
+        # the next accept can reuse the same descriptor and handler slot.
+        fds = Path(f"/proc/{proc.pid}/fd")
+        with connect(addr) as abandoned:
+            abandoned.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 8192)
+            abandoned.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack("ii", 1, 0))
+            upgrade(abandoned)
+            abandoned.sendall(frame(129, b"large") * 2048)
+            expect(abandoned, 130, numbered(1))
+            live = len(list(fds.iterdir()))
+        deadline = time.monotonic() + 5
+        while len(list(fds.iterdir())) >= live and time.monotonic() < deadline:
+            time.sleep(.01)
+        assert len(list(fds.iterdir())) < live
+        with connect(addr) as fresh:
+            fresh.sendall(get(b"/large", True))
+            response(fresh, 200, numbered(1), close=True)
+    print(binary, workers, "batching, backpressure, reset and failures passed")
 
 
 if __name__ == "__main__":
@@ -112,3 +134,6 @@ if __name__ == "__main__":
         port = addr[1]
     check_probe(1, port)
     check_probe(4, 0)
+    for backend in ("epoll", 1, 64, 256):
+        check_example(HOST_EXAMPLE, backend)
+        check_probe(backend, binary=HOST_PROBE)
