@@ -1,5 +1,6 @@
 load("@rules_cc//cc:cc_binary.bzl", "cc_binary")
-load("@rattle//bazel:rules.bzl", "rattle_binary", "rattle_exports", "rattle_join", "rattle_library")
+load("@rattle//bazel:rules.bzl", "rattle_binary", "rattle_join")
+load("//wire-runtime:host.bzl", "wire_host")
 
 rattle_binary(
     name = "rattlewire",
@@ -16,35 +17,10 @@ rattle_binary(
     deps = ["//wire-server:wire_server", "@rattle//library/std"],
 )
 
-# Check the protocol library before linking to an external I/O host.
-rattle_library(
-    name = "ws_wire",
-    const_eval = True,
-    root = "src/wire.rt",
-    deps = ["//wire-server:wire_server", "@rattle//library/std"],
-)
-
-rattle_exports(
-    name = "wire_exports",
-    crate = ":ws_wire",
-    tags = ["manual"],
-)
-
-cc_binary(
-    name = "ring_image",
-    srcs = ["//wire-runtime:c/ring.c", "//wire-runtime:c/stream.c", "//wire-runtime:c/stream.h", "//wire-runtime:c/wire.h"],
-    copts = ["-O3", "-Wall", "-Wextra"],
-    linkopts = ["-luring"],
-    tags = ["manual"],
-    deps = [":wire_exports"],
-)
-
-rattle_join(
+wire_host(
     name = "ws_ring",
-    crate = ":ws_wire",
-    image = ":ring_image",
-    o3 = True,
-    tags = ["manual"],
+    crate_name = "ws_wire",
+    root = "src/wire.rt",
 )
 
 cc_binary(
@@ -52,7 +28,7 @@ cc_binary(
     srcs = ["tests/wire_test.c", "//wire-runtime:c/wire.h"],
     copts = ["-Wall", "-Wextra", "-Werror", "-UNDEBUG"],
     tags = ["manual"],
-    deps = [":wire_exports"],
+    deps = [":ws_ring_exports"],
 )
 
 rattle_join(

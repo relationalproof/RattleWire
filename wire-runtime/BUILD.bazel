@@ -1,6 +1,6 @@
 load("@rattle//bazel:rules.bzl", "rattle_library")
 
-# Internal epoll runtime for the reference server.
+# Pure Rattle epoll implementation behind Server::run.
 rattle_library(
     name = "wire_runtime",
     visibility = ["//wire-server:__pkg__"],
@@ -9,5 +9,5 @@ rattle_library(
 
 exports_files(
     ["c/ring.c", "c/stream.c", "c/stream.h", "c/wire.h"],
-    visibility = ["//:__pkg__"],
+    visibility = ["//visibility:public"],
 )
