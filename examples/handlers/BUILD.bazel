@@ -1,0 +1,8 @@
+load("@rattle//bazel:rules.bzl", "rattle_binary")
+
+rattle_binary(
+    name = "handlers",
+    fallback = False,
+    o3 = True,
+    deps = ["@rattlewire//wire-server:wire_server", "@rattle//library/std"],
+)
