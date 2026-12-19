@@ -53,3 +53,7 @@ Open work includes specifying the complete public decode and forwarding
 operations, verifying handshake and close behavior, and testing against a
 broader interoperability suite. Fragmented WebSocket messages, extensions
 and HTTP bodies remain unsupported.
+
+The [v0.4 benchmark](benchmarks/PROOFS.md) also leaves a performance
+question open. Recheck the higher 4 KiB p99 with longer runs and
+isolated cores before drawing conclusions about tail latency.

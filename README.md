@@ -182,6 +182,12 @@ backend fails the full suite.
 
 ## Benchmark findings
 
+The [v0.4 protocol study](benchmarks/PROOFS.md) records 164 trials against
+v0.3. The final build reduced user instructions per WebSocket reply in
+all four workloads. Batches of 32 × 126 bytes gained 2.1% throughput
+and won all four pairs. HTTP throughput fell 0.9% with stricter field
+checks. The 4 KiB p99 rose from 138 to 152 µs on this shared host.
+
 The [v0.3 runtime study](benchmarks/RUNTIME.md) includes 188 trials.
 With 32 connections, io_uring at a completion limit of 64 led native
 epoll by 15.1% on 64-byte messages and 0.6% on 4 KiB messages. With 512

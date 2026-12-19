@@ -1,0 +1,85 @@
+# Protocol verification and runtime costs
+
+Does the [expanded proof scope](../CONFORMANCE.md) come with a runtime
+cost? We compared four builds against the same v0.3 native epoll server
+(`d7f6135`). The builds change executable code as well as contracts,
+so the measurements cannot isolate the cost of verification itself.
+
+## Final comparison
+
+Four alternating rounds per workload with the same Go client. Each arrow
+shows the v0.3 median followed by the median at `de28f76`. Wins count
+rounds in which the candidate completed more replies per second. Each
+p99 is for the entire batch.
+
+| Payload × batch | Replies/s | Change | Wins | p99 µs | User instructions/reply |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| HTTP GET /health | 499,431 → 495,174 | −0.9% | 1/4 | 121.6 → 123.4 | 1,325 → 1,423 |
+| 64 B × 1 | 477,935 → 513,163 | +7.4% | 3/4 | 165.2 → 122.1 | 250 → 223 |
+| 64 B × 64 | 25,221,501 → 26,204,292 | +3.9% | 3/4 | 195.5 → 149.8 | 152 → 141 |
+| 126 B × 32 | 12,929,179 → 13,201,754 | +2.1% | 4/4 | 152.4 → 147.8 | 326 → 269 |
+| 4096 B × 1 | 459,263 → 457,010 | −0.5% | 2/4 | 138.0 → 151.8 | 779 → 725 |
+
+WebSocket replies took fewer user instructions across these four cases.
+The 126-byte batch had the most consistent throughput result. On the
+64-byte single-message case, the median time spent waiting to run fell
+from 21.84 to 2.91 ns per reply. Scheduling could explain part of that
+gain. The 4 KiB p99 increased, and the [earlier 4 KiB regression](RUNTIME.md)
+against v0.1 remains open. In a separate snapshot after batch traffic on
+512 upgraded sockets, RSS was 5,824 → 5,832 KiB.
+
+## What the intermediate builds revealed
+
+| Candidate | Change under test | Rounds | Raw trials |
+| --- | --- | ---: | ---: |
+| `5da2866` | Frame contracts and masking in 32-byte, 4-byte and scalar steps | 4 | [32](../results/proofs-initial.json) |
+| `fc5fe89` | HTTP boundary scanner and additional 16-byte and 8-byte masking steps | 4 | [32](../results/proofs-vectors.json) |
+| `5ff29f1` | Stricter field and upgrade checks | 6 | [60](../results/proofs-http.json) |
+| `de28f76` | Split on LF, require CR on each line and check Host first | 4 | [40](../results/proofs.json) |
+
+- The first masking loop lost all four 126-byte batch pairs (−13.1%).
+  After three 32-byte steps, 30 bytes remained. Adding 16-byte and
+  8-byte steps cut the candidate from 340 to 269 instructions per reply.
+  The final build retained that reduction.
+- The first strict HTTP parser took 1,569 instructions per response
+  against 1,328 for v0.3 and lost 11.5% throughput. The final parser kept
+  the checks and narrowed the instruction gap to 98.
+- Load varied substantially on this shared host. In the vector run, the
+  4 KiB median rate rose 21.6% but only two pairs favored the candidate.
+  The baseline waited 253 ns per reply to run versus 58 ns for the
+  candidate. Compare within each run and treat small changes cautiously.
+
+## Reproduce
+
+AMD Ryzen AI MAX+ 395, Linux 7.2.15-1-omarchy, Rattle `3237c149`.
+One worker on CPU 10 served 32 persistent loopback connections from
+CPUs 11–15. Each trial used a fresh server, 350 ms of warmup and one
+timed second. Rates and latency exclude warmup. Server counters include
+setup and warmup and are divided by all verified replies. The Linux
+scheduler reports worker CPU time including kernel work and time waiting
+on the run queue. The perf counters cover user mode only.
+
+From the repository root with the [toolchain](../README.md#quick-start)
+and an absolute `RATTLE_ROOT`, use a full checkout containing the archived
+results. The following commands use Bash and require access to perf.
+
+```sh
+python3 -B compare.py --report results/proofs.json
+mkdir -p build/v03-final
+git worktree add --detach build/v03-source d7f6135
+build/v03-source/bazelw build //:ws_echo //:ws_wire //:ws_ring
+cp build/v03-source/bazel-bin/{ws_echo,ws_ring} build/v03-final/
+git worktree remove build/v03-source
+./tools/build-load
+git worktree add --detach build/proof-source de28f76
+build/proof-source/bazelw build //:ws_echo //:ws_wire //:ws_ring
+python3 -B compare.py --baseline build/v03-final --candidate build/proof-source/bazel-bin \
+  --first-cpu 10 --clients 11-15 --connections 32 --rounds 4 --seconds 1 \
+  --perf --case 0 1 --case 64 64 --case 126 32 --case 4096 1 --case 64 1 \
+  --out build/proofs.json
+git worktree remove build/proof-source
+```
+
+The first two runs used the case order `64 1`, `4096 1`, `64 64`, `126 32`.
+The six-round run prepended `0 1` for HTTP. Each archive records all
+cases in order, binary hashes, CPU placement and the memory snapshots.
