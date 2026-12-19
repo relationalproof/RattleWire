@@ -6,7 +6,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
-from benchmarks.compare import main, summarize
+from benchmarks.compare import CACHE_EVENTS, PERF_EVENTS, main, perf_counters, summarize
 
 
 class ProfileTests(unittest.TestCase):
@@ -21,6 +21,33 @@ class ProfileTests(unittest.TestCase):
     def test_cpu_counters_include_warmup_but_rate_does_not(self):
         stats = summarize(self.data)[self.case, "after"]
         self.assertEqual(stats, dict(cycles=2, instructions=5, rps=128, p99_us=10, wins=0, ratio=1))
+
+    def test_cache_counters_include_warmup_and_allow_zero_misses(self):
+        self.data["cache"] = True
+        for row in self.data["rows"]:
+            row.update(dict.fromkeys(CACHE_EVENTS, 384))
+            row["dTLB-load-misses"] = 0
+        stats = summarize(self.data)[self.case, "after"]
+        self.assertEqual(stats["dTLB-load-misses"], 0)
+        self.assertEqual(stats["L1-dcache-load-misses"], 2)
+        for bad in (None, -1, False, 1.5):
+            self.data["rows"][1]["cache-misses"] = bad
+            with self.assertRaisesRegex(ValueError, "invalid perf counter"):
+                summarize(self.data)
+        self.data["perf"] = False
+        with self.assertRaisesRegex(ValueError, "require perf"):
+            summarize(self.data)
+
+    def test_perf_output_requires_each_requested_event_once(self):
+        events = PERF_EVENTS + CACHE_EVENTS
+        lines = [f"{i},,{name}:u,123,100.00,," for i, name in enumerate(events)]
+        self.assertEqual(perf_counters("\n".join(["note", *reversed(lines)]), events),
+                         {name: i for i, name in enumerate(events)})
+        for replacement in ("", "<not supported>,,cycles:u,0,0.00,,",
+                            "42,,cycles:u,123,81.5,,", "42,,cycles,123,100.00,,",
+                            lines[0] + "\n" + lines[0]):
+            with self.assertRaises(ValueError):
+                perf_counters("\n".join([replacement, *lines[1:]]), events)
 
     def test_throughput_without_perf(self):
         self.data["perf"] = False

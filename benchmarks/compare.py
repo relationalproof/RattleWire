@@ -19,6 +19,30 @@ CASES += [("ws_echo", n, 64, batch) for n in (4, 8) for batch in (1, 64)]
 CASES += [("ws_ring", 1, size, batch) for size, batch in [(0, 1), (64, 1), (64, 64)]]
 
 
+PERF_EVENTS = ("cycles", "instructions")
+CACHE_EVENTS = ("L1-dcache-loads", "L1-dcache-load-misses", "dTLB-load-misses", "cache-misses")
+
+
+def perf_counters(output, events):
+    counters = {}
+    for line in output.splitlines():
+        fields = line.split(",")
+        if len(fields) < 3:
+            continue
+        name = fields[2].removesuffix(":u")
+        if name not in events or fields[2] != name + ":u":
+            continue
+        if name in counters or len(fields) < 5 or not fields[0].isdigit():
+            raise ValueError(f"invalid perf counter {name}: {line}")
+        if float(fields[4]) != 100:
+            raise ValueError(f"multiplexed perf counter {name}: {line}")
+        counters[name] = int(fields[0])
+    missing = set(events) - counters.keys()
+    if missing:
+        raise ValueError(f"missing perf counters: {sorted(missing)}")
+    return counters
+
+
 def measure(path, load, case, args, fragmented=False):
     backend, workers, size, batch = case
     cpus = ",".join(str(args.first_cpu + i) for i in range(workers))
@@ -30,7 +54,8 @@ def measure(path, load, case, args, fragmented=False):
         if fragmented:
             cmd.append("-fragmented")
         if args.perf:
-            cmd = ["perf", "stat", "-x,", "-e", "cycles:u,instructions:u",
+            events = PERF_EVENTS + (CACHE_EVENTS if getattr(args, "cache", False) else ())
+            cmd = ["perf", "stat", "-x,", "-e", ",".join(e + ":u" for e in events),
                    "-p", str(proc.pid), "--", *cmd]
         if workers == 1:
             start = schedstat(proc.pid)
@@ -46,10 +71,7 @@ def measure(path, load, case, args, fragmented=False):
         if not valid_sample(row, batch):
             raise ValueError("invalid client counts")
         if args.perf:
-            counters = {line.split(",")[2]: int(line.split(",")[0])
-                        for line in result.stderr.splitlines()
-                        if ",cycles:u," in line or ",instructions:u," in line}
-            row.update(cycles=counters["cycles:u"], instructions=counters["instructions:u"])
+            row.update(perf_counters(result.stderr, events))
         return row
 
 
@@ -60,6 +82,8 @@ def uses_fragments(data, version):
 def summarize(data):
     if data.get("fragment_both") and data.get("fragment_after"):
         raise ValueError("ambiguous fragmentation mode")
+    if data.get("cache") and not data["perf"]:
+        raise ValueError("cache counters require perf")
     cpu = has_cpu(data["rows"])
     rounds = data["rounds"]
     groups = {(tuple(case), version): {} for case in data["cases"] for version in ("before", "after")}
@@ -86,7 +110,9 @@ def summarize(data):
         if cpu and key[0][1] == 1:
             stats.update(cpu_summary(trials.values()))
         if data["perf"]:
-            for field in ("cycles", "instructions"):
+            for field in PERF_EVENTS + (CACHE_EVENTS if data.get("cache") else ()):
+                if any(type(r.get(field)) is not int or r[field] < 0 for r in trials.values()):
+                    raise ValueError(f"invalid perf counter {field}")
                 stats[field] = median(r[field] / (r["count"] + r["warmup_count"])
                                       for r in trials.values())
         summaries[key] = stats
@@ -139,6 +165,8 @@ def main():
     fragments.add_argument("--fragment-after", action="store_true",
                            help="send two equal fragments per message on the candidate only")
     parser.add_argument("--perf", action="store_true")
+    parser.add_argument("--cache", action="store_true",
+                        help="include L1 data, dTLB and cache counters (implies --perf)")
     parser.add_argument("--streaming-memory", action="store_true",
                         help="sample RSS after 65,535 bytes of an unfinished message per peer")
     parser.add_argument("--case", nargs=2, type=int, action="append", metavar=("BYTES", "BATCH"),
@@ -146,6 +174,7 @@ def main():
     parser.add_argument("--out", type=Path, default=Path("build/comparison.json"))
     parser.add_argument("--report", type=Path)
     args = parser.parse_args()
+    args.perf = args.perf or args.cache
     if args.report:
         report(json.loads(args.report.read_text()))
         return
@@ -163,7 +192,7 @@ def main():
     loads = {"before": args.baseline_load or args.load, "after": args.load}
     data = dict(kernel=platform.release(), rounds=args.rounds, seconds=args.seconds,
                 first_cpu=args.first_cpu, clients=args.clients, connections=args.connections,
-                perf=args.perf, fragment_after=args.fragment_after, fragment_both=args.fragment_both,
+                perf=args.perf, cache=args.cache, fragment_after=args.fragment_after, fragment_both=args.fragment_both,
                 streaming_memory=args.streaming_memory, sha256={}, memory_kib={}, cases=cases, rows=[])
     binaries = {}
     for version, path in versions.items():
