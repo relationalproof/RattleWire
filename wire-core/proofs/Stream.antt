@@ -157,3 +157,26 @@ frame e es prior key tail chain inside =
   in let whole : decode (drop head (wire (e ∷ es))) (take 4 (drop (head - 4) e.input)) 0 ≡ decoded (e ∷ es) =
         grind (body, mask, join, more.1)
   in ap (λ xs. prior ++ xs) whole ∙ conserve (e ∷ es) prior key 0 tail 0 chain
+
+-- Each consecutive data read starts at the previous cursor. Stop at
+-- any boundary (wait, control frame, flush or end of input).
+pub Batch : List Event → List ℕ → List ℕ → Type 0
+Batch [] input suffix = input ≡ suffix
+Batch (e ∷ es) input suffix =
+  (input ≡ e.input) × Batch es (drop e.consumed e.input) suffix
+
+pub partition : (es : List Event) (input suffix : List ℕ) →
+  Batch es input suffix → wire es ++ suffix ≡ input
+unfolding Batch wire
+partition [] input suffix batch = sym batch
+partition (e ∷ es) input suffix batch =
+  append_assoc (take e.consumed e.input) (wire es) suffix
+    ∙ ap (λ tail. take e.consumed e.input ++ tail)
+         (partition es (drop e.consumed e.input) suffix batch.1)
+    ∙ take-append-drop e.consumed e.input
+    ∙ sym batch.0
+
+pub progress : (es : List Event) → length es ≤ length (wire es)
+unfolding wire
+progress [] = grind lengths
+progress (e ∷ es) = grind (lengths, e.positive, e.read.3, progress es)
