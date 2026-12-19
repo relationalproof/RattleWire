@@ -1,4 +1,4 @@
-"""Check that targeted changes to production code fail the expected proof."""
+"""Check that targeted changes to the implementation and delivery model fail the expected proof."""
 import shutil
 import subprocess
 import tempfile
@@ -6,6 +6,17 @@ from pathlib import Path
 
 # File, original source, incorrect replacement, expected proof diagnostic.
 MUTATIONS = [
+    ("fragments/streaming", "p.checked..p.used, 0", "0..p.used, 0",
+     "take (length (drop (cond known.args.self.old.ready known.args.self.old.parts.checked 0)"),
+    ("fragments/streaming", "rotate(p.key, n)", "rotate(p.key, 0)",
+     "get_or known.args.self.new.parts.key i 0 ≡ get_or known.args.self.old.parts.key ((n + i) % 4) 0"),
+    ("fragments/streaming", "Ok(head + n)", "Ok(n)", "known.after-if-remaining-eq0.head ≤ n"),
+    ("fragments/streaming", "if self.parts.last && !self.in_frame()", "if false", "clause-finished"),
+    ("fragments/streaming", "self.first = false;", "self.first = true;", "clause-metadata"),
+    ("fragments/streaming", "if self.last { op + 128 }", "if self.last { op }", "clause-frame"),
+    ("fragments/streaming", "if !self.ready ||", "if self.ready ||", "clause-available"),
+    ("proofs/Stream.antt", "take e.cut e.window ++ delivered es",
+     "take e.cut e.window ++ take e.cut e.window ++ delivered es", "delivered es ++ tail"),
     ("fragments/streaming", "buf[8], buf[9]", "buf[9], buf[8]", "clause-long"),
     ("fragments/streaming", "size > limit - total", "size > limit", "clause-bound"),
     ("fragments/streaming", "self.remaining -= n as u64;", "self.remaining -= 0;", "clause-fits"),
@@ -41,7 +52,7 @@ def check_rejection(module, original, changed, diagnostic):
     with tempfile.TemporaryDirectory(dir=".", prefix="mutation_") as tmp:
         package = Path(tmp)
         shutil.copytree("wire-core", package, dirs_exist_ok=True)
-        path = package / f"src/{module}.rt"
+        path = package / (module if module.endswith(".antt") else f"src/{module}.rt")
         source = path.read_text()
         assert source.count(original) == 1, original
         path.write_text(source.replace(original, changed))
@@ -49,7 +60,7 @@ def check_rejection(module, original, changed, diagnostic):
                                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
         if result.returncode == 0 or diagnostic not in result.stdout:
             raise AssertionError(result.stdout)
-        print(f"Rejected {module}.rt mutation {changed!r} ({diagnostic})", flush=True)
+        print(f"Rejected {path.relative_to(package)} mutation {changed!r} ({diagnostic})", flush=True)
 
 
 if __name__ == "__main__":
