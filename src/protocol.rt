@@ -1,0 +1,201 @@
+use crate::{accept, limits};
+
+#[derive(Clone, Copy)]
+pub enum Mode {
+    Http,
+    Open,
+    Closing,
+}
+
+fn has_token(value: &str, token: &str) -> bool {
+    for part in value.split(',') {
+        if part.trim().eq_ignore_ascii_case(token) {
+            return true;
+        }
+    }
+    false
+}
+
+fn request(bytes: &[u8], out: &mut Vec<u8>) -> Option<Mode> {
+    let mut lines = std::str::from_utf8(bytes).ok()?.lines();
+    let path = lines.next()?;
+    let mut upgrade = false;
+    let mut connection = false;
+    let mut close = false;
+    let mut version = false;
+    let mut host = false;
+    let mut key = None;
+    for line in lines {
+        if line.is_empty() {
+            break;
+        }
+        let (name, raw) = line.split_once(':')?;
+        let value = raw.trim();
+        if name.eq_ignore_ascii_case("Upgrade") {
+            upgrade = value.eq_ignore_ascii_case("websocket");
+        } else if name.eq_ignore_ascii_case("Connection") {
+            connection = has_token(value, "upgrade");
+            close = has_token(value, "close");
+        } else if name.eq_ignore_ascii_case("Sec-WebSocket-Version") {
+            version = value == "13";
+        } else if name.eq_ignore_ascii_case("Sec-WebSocket-Key") {
+            if key.is_some() {
+                return None;
+            }
+            key = Some(value);
+        } else if name.eq_ignore_ascii_case("Host") {
+            host = !value.is_empty();
+        } else if name.eq_ignore_ascii_case("Transfer-Encoding")
+            || name.eq_ignore_ascii_case("Content-Length")
+        {
+            return None;
+        }
+    }
+    if host && path == "GET /health HTTP/1.1" {
+        out.extend_from_slice(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n");
+        if close {
+            out.extend_from_slice(b"Connection: close\r\n");
+        }
+        out.extend_from_slice(b"\r\nok");
+        return Some(if close { Mode::Closing } else { Mode::Http });
+    }
+    if host && path == "GET /ws HTTP/1.1" && upgrade && version && connection && !close {
+        let token = accept::token(key?.as_bytes())?;
+        out.extend_from_slice(b"HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ");
+        out.extend_from_slice(&token);
+        out.extend_from_slice(b"\r\n\r\n");
+        return Some(Mode::Open);
+    }
+    None
+}
+
+fn bad_request(mode: &mut Mode, out: &mut Vec<u8>) {
+    out.extend_from_slice(
+        b"HTTP/1.1 400 Bad Request\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+    );
+    *mode = Mode::Closing;
+}
+
+fn http(mode: &mut Mode, buf: &[u8], out: &mut Vec<u8>) -> usize {
+    for end in 4..=buf.len() {
+        if &buf[end - 4..end] == b"\r\n\r\n" {
+            match request(&buf[..end], out) {
+                Some(next) => *mode = next,
+                None => bad_request(mode, out),
+            }
+            return end;
+        }
+    }
+    if buf.len() == 8192 {
+        bad_request(mode, out);
+    }
+    0
+}
+
+fn close(mode: &mut Mode, out: &mut Vec<u8>, code: u16) -> usize {
+    out.extend_from_slice(&[136, 2]);
+    out.extend_from_slice(&code.to_be_bytes());
+    *mode = Mode::Closing;
+    0
+}
+
+fn frame(mode: &mut Mode, buf: &mut [u8], out: &mut Vec<u8>, inline: &mut bool) -> usize {
+    if buf.len() < 2 {
+        return 0;
+    }
+    let op = buf[0];
+    let tag = buf[1] & 127;
+    if buf[1] < 128
+        || !matches!(op, 129 | 130 | 136 | 137 | 138)
+        || (op >= 136 && tag > 125)
+        || (op == 136 && tag == 1)
+    {
+        return close(mode, out, 1002);
+    }
+    if tag == 127 {
+        return close(mode, out, 1009);
+    }
+    let size = if tag == 126 {
+        if buf.len() < 4 {
+            return 0;
+        }
+        u16::from_be_bytes([buf[2], buf[3]]) as usize
+    } else {
+        tag as usize
+    };
+    let end = limits::frame_size(size, tag == 126);
+    if end == 0 {
+        return close(mode, out, if size > 4096 { 1009 } else { 1002 });
+    }
+    if buf.len() < end {
+        return 0;
+    }
+    if op == 138 {
+        return end;
+    }
+    let start = end - size;
+    let mask = start - 4;
+    let key = [buf[mask], buf[mask + 1], buf[mask + 2], buf[mask + 3]];
+    crate::mask::apply(&mut buf[start..end], key);
+    // For a final binary frame with no earlier replies, reuse the four
+    // bytes freed by the mask. The new header always starts at offset 4.
+    if op == 130 && buf.len() == end && out.is_empty() {
+        buf[4] = op;
+        buf[5] = tag;
+        if tag == 126 {
+            buf[6] = buf[2];
+            buf[7] = buf[3];
+        }
+        *inline = true;
+        return end;
+    }
+    let data = &buf[start..end];
+    if op == 129 && std::str::from_utf8(data).is_err() {
+        return close(mode, out, 1007);
+    }
+    if op == 136 {
+        if size >= 2 {
+            let code = u16::from_be_bytes([data[0], data[1]]);
+            if code < 1000
+                || matches!(code, 1004 | 1005 | 1006)
+                || (code > 1014 && code < 3000)
+                || code >= 5000
+            {
+                return close(mode, out, 1002);
+            }
+            if std::str::from_utf8(&data[2..]).is_err() {
+                return close(mode, out, 1007);
+            }
+        }
+        *mode = Mode::Closing;
+    }
+    out.push(if op == 137 { 138 } else { op });
+    out.push(tag);
+    if tag == 126 {
+        out.extend_from_slice(&buf[2..4]);
+    }
+    out.extend_from_slice(data);
+    end
+}
+
+// Process coalesced requests. Leave an incomplete suffix for the next read.
+// Return the number consumed and, for an in-place reply, its start offset.
+pub fn consume(mode: &mut Mode, buf: &mut [u8], out: &mut Vec<u8>) -> (usize, Option<usize>) {
+    let mut inline = false;
+    let mut used = 0;
+    while used < buf.len() {
+        let n = match *mode {
+            Mode::Http => http(mode, &buf[used..], out),
+            Mode::Open => frame(mode, &mut buf[used..], out, &mut inline),
+            Mode::Closing => break,
+        };
+        if inline {
+            return (buf.len(), Some(used + 4));
+        }
+        if n == 0 {
+            break;
+        }
+        used += n;
+    }
+    (used, None)
+}

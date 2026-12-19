@@ -1,0 +1,62 @@
+use std::os::linux;
+
+pub fn create() -> isize {
+    linux::epoll_create1(0)
+}
+
+pub fn watch(ep: u32, fd: u32, add: bool, writing: bool) -> bool {
+    let mut event = [0u8; 12];
+    event[0] = if writing { 4 } else { 1 };
+    event[4..8].copy_from_slice(&fd.to_le_bytes());
+    if add {
+        linux::epoll_ctl_add(ep, 1, fd, Some(&event)) == 0
+    } else {
+        linux::epoll_ctl_mod(ep, 3, fd, Some(&event)) == 0
+    }
+}
+
+pub fn wait(ep: u32, events: &mut [u8; 768]) -> isize {
+    linux::epoll_wait(ep, events, 64, u32::MAX)
+}
+
+use std::io;
+use std::net::{TcpListener, TcpStream};
+use std::os::fd::{AsRawFd, FromRawFd};
+
+// Translate the Linux wrappers' negative errno before adopting an fd.
+fn checked(answer: isize) -> io::Result<i32> {
+    if answer < 0 {
+        return Err(io::Error::from_raw_os_error(-answer as i32));
+    }
+    Ok(answer as i32)
+}
+
+// x86-64 Linux SOCK_CLOEXEC | SOCK_NONBLOCK.
+const FLAGS: u32 = 0x80800;
+
+pub fn shared_port(port: u16) -> io::Result<TcpListener> {
+    let raw = checked(linux::socket(2, 1 | FLAGS, 0))?;
+    // SAFETY: socket returned a fresh descriptor. The listener is its
+    // sole owner and closes it even on an early return below.
+    let listener = unsafe { TcpListener::from_raw_fd(raw) };
+    let fd = raw as u32;
+    checked(linux::setsockopt_reuseport(
+        fd,
+        1,
+        15,
+        Some(&1u32.to_ne_bytes()),
+        4,
+    ))?;
+    let [hi, lo] = port.to_be_bytes();
+    let addr = [2u8, 0, hi, lo, 127, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0];
+    checked(linux::bind(fd, Some(&addr), 16))?;
+    checked(linux::listen(fd, 128))?;
+    Ok(listener)
+}
+
+pub fn accept(listener: &TcpListener) -> io::Result<TcpStream> {
+    let fd = listener.as_raw_fd() as u32;
+    let raw = checked(linux::accept4_no_address(fd, 0, 0, FLAGS))?;
+    // SAFETY: accept4 returned a fresh connected socket, adopted exactly once.
+    Ok(unsafe { TcpStream::from_raw_fd(raw) })
+}

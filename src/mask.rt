@@ -1,0 +1,18 @@
+// The mask repeats every four bytes. Each vector starts at phase zero.
+use std::simd::{Simd, ToBytes};
+
+#[inline]
+pub fn apply(data: &mut [u8], key: [u8; 4]) {
+    let pattern = Simd::<u32, 8>::splat(u32::from_le_bytes(key)).to_le_bytes();
+    let mut i = 0;
+    while data.len() - i >= 32 {
+        let chunk = &mut data[i..i + 32];
+        let lanes = Simd::<u8, 32>::from_slice(chunk);
+        (lanes ^ pattern).copy_to_slice(chunk);
+        i += 32;
+    }
+    while i < data.len() {
+        data[i] ^= key[i & 3];
+        i += 1;
+    }
+}

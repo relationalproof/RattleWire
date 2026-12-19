@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")"
+rattle=${RATTLE_ROOT:-../../rattle/rattle}
+rattle=$(realpath "$rattle")
+bazel=${BAZEL:-"$rattle/build/bazel"}
+if [[ ! -x "$bazel" && -z ${BAZEL:-} ]]; then bazel=bazel; fi
+cmd=$1
+shift
+exec "$bazel" "$cmd" --override_module=rattle="$rattle" "$@"

@@ -1,0 +1,24 @@
+#![dialect(Rattle)]
+
+// A client frame has 2 or 4 header bytes and a 4-byte masking key.
+// Zero is a rejection sentinel, including for non-minimal lengths.
+#[total]
+pub fn frame_size(payload: usize, extended: bool) -> usize
+    ensures bound { result ≤ 4104 }
+    ensures short { extended ≡ false → payload ≤ 125 → result ≡ payload + 6 }
+    ensures long { extended ≡ true → 126 ≤ payload → payload ≤ 4096 → result ≡ payload + 8 }
+    ensures reject { 4096 < payload → result ≡ 0 }
+    ensures minimal { extended ≡ true → payload < 126 → result ≡ 0 }
+    ensures fits { extended ≡ false → 125 < payload → result ≡ 0 }
+{
+    if extended {
+        if payload < 126 || payload > 4096 {
+            return 0;
+        }
+        return payload + 8;
+    }
+    if payload > 125 {
+        return 0;
+    }
+    payload + 6
+}

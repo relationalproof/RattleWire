@@ -1,0 +1,269 @@
+#![dialect(Rust)]
+
+mod accept;
+mod limits;
+mod mask;
+mod poller;
+mod protocol;
+
+use protocol::Mode;
+use std::io::{self, Read, Write};
+use std::net::{TcpListener, TcpStream};
+use std::os::fd::AsRawFd;
+use std::sync::{Arc, Mutex};
+
+const LIMIT: usize = 4096;
+type Pending = Arc<Mutex<Vec<Option<TcpStream>>>>;
+
+struct Buffers {
+    mode: Mode,
+    input: [u8; 8192],
+    filled: usize,
+    output: Vec<u8>,
+    sent: usize,
+    inline_end: usize,
+}
+
+impl Buffers {
+    // Level triggering allows one input batch per turn. Pause reads while
+    // a slow peer has outstanding output, without dropping partial writes.
+    fn ready(&mut self, socket: &mut TcpStream, ep: u32, fd: u32) -> bool {
+        let writing = self.inline_end != 0 || !self.output.is_empty();
+        if !writing {
+            match socket.read(&mut self.input[self.filled..]) {
+                Ok(0) => return false,
+                Ok(n) => self.filled += n,
+                Err(e) => {
+                    return e.kind() == io::ErrorKind::WouldBlock
+                        || e.kind() == io::ErrorKind::Interrupted;
+                }
+            }
+            let (used, inline) = protocol::consume(
+                &mut self.mode,
+                &mut self.input[..self.filled],
+                &mut self.output,
+            );
+            if let Some(start) = inline {
+                self.sent = start;
+                self.inline_end = used;
+            }
+            if used > 0 && used < self.filled {
+                self.input.copy_within(used..self.filled, 0);
+            }
+            self.filled -= used;
+        }
+        // Reads are disabled until even a partial in-place reply drains.
+        let bytes = if self.inline_end != 0 {
+            &self.input[..self.inline_end]
+        } else {
+            self.output.as_slice()
+        };
+        while self.sent < bytes.len() {
+            match socket.write(&bytes[self.sent..]) {
+                Ok(0) => return false,
+                Ok(n) => self.sent += n,
+                Err(e) => {
+                    if e.kind() == io::ErrorKind::Interrupted {
+                        continue;
+                    }
+                    return e.kind() == io::ErrorKind::WouldBlock
+                        && (writing || poller::watch(ep, fd, false, true));
+                }
+            }
+        }
+        self.output.clear();
+        self.sent = 0;
+        self.inline_end = 0;
+        !matches!(self.mode, Mode::Closing) && (!writing || poller::watch(ep, fd, false, false))
+    }
+}
+
+// The descriptor never enters the pool. Idle sockets wait until the first
+// event before allocating buffers. Only bytes below filled can be parsed.
+struct Client {
+    socket: TcpStream,
+    buffers: Option<Box<Buffers>>,
+}
+
+fn acquire(pool: &mut Vec<Box<Buffers>>) -> Box<Buffers> {
+    if let Some(mut b) = pool.pop() {
+        b.mode = Mode::Http;
+        b.filled = 0;
+        b.output.clear();
+        b.sent = 0;
+        b.inline_end = 0;
+        return b;
+    }
+    Box::new(Buffers {
+        mode: Mode::Http,
+        input: [0; 8192],
+        filled: 0,
+        output: Vec::new(),
+        sent: 0,
+        inline_end: 0,
+    })
+}
+
+struct Acceptor {
+    listener: TcpListener,
+    workers: Vec<u32>,
+    next: usize,
+}
+
+impl Acceptor {
+    fn accept(
+        &mut self,
+        ep: u32,
+        pending: &Option<Pending>,
+        slots: &mut [Option<Client>],
+    ) -> io::Result<()> {
+        for _ in 0..64 {
+            match poller::accept(&self.listener) {
+                Ok(socket) => {
+                    let fd = socket.as_raw_fd() as usize;
+                    if fd >= LIMIT || socket.set_nodelay(true).is_err() {
+                        continue;
+                    }
+                    if let Some(inbox) = pending {
+                        // Publish before registration can wake the destination.
+                        let target = self.workers[self.next];
+                        self.next = (self.next + 1) % self.workers.len();
+                        let mut table = inbox.lock().unwrap();
+                        table[fd] = Some(socket);
+                        if !poller::watch(target, fd as u32, true, false) {
+                            table[fd] = None;
+                        }
+                    } else if poller::watch(ep, fd as u32, true, false) {
+                        slots[fd] = Some(Client {
+                            socket,
+                            buffers: None,
+                        });
+                    }
+                }
+                Err(e) => {
+                    if e.kind() == io::ErrorKind::WouldBlock {
+                        break;
+                    }
+                    if e.kind() != io::ErrorKind::Interrupted
+                        && e.kind() != io::ErrorKind::ConnectionAborted
+                    {
+                        return Err(e);
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
+fn serve(ep: u32, pending: Option<Pending>, mut acceptor: Option<Acceptor>) -> io::Result<()> {
+    let mut slots: Vec<Option<Client>> = Vec::new();
+    let mut pool = Vec::new();
+    for _ in 0..LIMIT {
+        slots.push(None);
+    }
+    let mut events = [0u8; 768];
+    loop {
+        let count = poller::wait(ep, &mut events);
+        if count == -4 {
+            continue;
+        }
+        assert!(count >= 0);
+        for i in 0..count as usize {
+            let p = i * 12 + 4;
+            let fd = u32::from_le_bytes([events[p], events[p + 1], events[p + 2], events[p + 3]]);
+            if let Some(owner) = &mut acceptor {
+                if fd == owner.listener.as_raw_fd() as u32 {
+                    owner.accept(ep, &pending, &mut slots)?;
+                    continue;
+                }
+            }
+            let slot = &mut slots[fd as usize];
+            if slot.is_none() {
+                let inbox = pending.as_ref().unwrap();
+                let socket = inbox.lock().unwrap()[fd as usize].take().unwrap();
+                *slot = Some(Client {
+                    socket,
+                    buffers: None,
+                });
+            }
+            let client = slot.as_mut().unwrap();
+            if client.buffers.is_none() {
+                client.buffers = Some(acquire(&mut pool));
+            }
+            let state = client.buffers.as_mut().unwrap();
+            if !state.ready(&mut client.socket, ep, fd) {
+                // Avoid retaining large queues or an unbounded high-water mark.
+                if pool.len() < 32 && state.output.capacity() <= 16384 {
+                    pool.push(client.buffers.take().unwrap());
+                }
+                *slot = None;
+            }
+        }
+    }
+}
+
+fn watch_listener(ep: u32, listener: TcpListener, workers: Vec<u32>) -> Acceptor {
+    assert!(poller::watch(ep, listener.as_raw_fd() as u32, true, false));
+    Acceptor {
+        listener,
+        workers,
+        next: 0,
+    }
+}
+
+fn main() -> io::Result<()> {
+    let mut args = std::env::args();
+    args.next();
+    let count = match args.next() {
+        Some(arg) => arg.parse::<usize>().expect("expected a worker count"),
+        None => 1,
+    };
+    assert!(count >= 1 && count <= 64);
+    let reuse = match args.next() {
+        Some(arg) => {
+            assert!(arg == "reuseport" || arg == "round-robin");
+            arg == "reuseport"
+        }
+        None => false,
+    };
+    assert!(args.next().is_none());
+    let listener = if reuse {
+        poller::shared_port(0)?
+    } else {
+        let socket = TcpListener::bind("127.0.0.1:0")?;
+        socket.set_nonblocking(true)?;
+        socket
+    };
+    let port = listener.local_addr()?.port();
+    let pending = if !reuse && count > 1 {
+        let mut table: Vec<Option<TcpStream>> = Vec::new();
+        for _ in 0..LIMIT {
+            table.push(None);
+        }
+        Some(Arc::new(Mutex::new(table)))
+    } else {
+        None
+    };
+    let mut workers = Vec::new();
+    for i in 0..count {
+        let ep = poller::create();
+        assert!(ep >= 0);
+        let ep = ep as u32;
+        workers.push(ep);
+        if i != 0 {
+            let local = if reuse {
+                Some(watch_listener(ep, poller::shared_port(port)?, Vec::new()))
+            } else {
+                None
+            };
+            let inbox = pending.clone();
+            drop(std::thread::spawn(move || serve(ep, inbox, local).unwrap()));
+        }
+    }
+    let ep = workers[0];
+    let first = watch_listener(ep, listener, workers);
+    println!("{}", port);
+    io::stdout().flush()?;
+    serve(ep, pending, Some(first))
+}
