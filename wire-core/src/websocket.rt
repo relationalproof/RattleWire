@@ -10,6 +10,11 @@ ghost { from Rattle.core.specs.Numbers.Bits use big_endian };
 pub fn encode(out: &mut Output<'_>, opcode: Opcode, payload: &[u8]) -> bool
     ensures preserve { result ≡ false → out.new.bytes.old ≡ out.old.bytes.old }
     ensures failed_len { result ≡ false → out.new.len ≡ out.old.len }
+    ensures close_accept {
+        opcode ≡ types.Close → specs.close_payload payload.now → length payload.now ≤ 125 →
+        out.old.overflow ≡ false → out.old.len + length payload.now + 2 ≤ length out.old.bytes.old →
+        result ≡ true
+    }
     ensures close {
         opcode ≡ types.Close → result ≡ true →
         (length payload.now ≤ 125) × specs.close_payload payload.now

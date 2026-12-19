@@ -25,6 +25,7 @@ pub fn validate(op: u8, data: &[u8]) -> Result<(), u16>
     ensures text { op ≡ 129 → result ≡ Ok tt → IsUtf8 data.now }
     ensures bad_text { op ≡ 129 → ¬ (IsUtf8 data.now) → result ≡ Err 1007 }
     ensures close { op ≡ 136 → result ≡ Ok tt → specs.close_payload data.now }
+    ensures close_accept { op ≡ 136 → specs.close_payload data.now → result ≡ Ok tt }
     ensures other { op ≢ 129 → op ≢ 136 → result ≡ Ok tt }
 {
     if op == 129 && std::str::from_utf8(data).is_err() {
