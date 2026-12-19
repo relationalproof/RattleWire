@@ -33,6 +33,10 @@ abbrev pub masking-decode_into {𝓁} : masking-decode_into-given {𝓁, _}
 masking-decode_into = record {
   vectors = λ now. (now.i % 4 ≡ 0) × copied now.src.now now.dst.old now.key now.i;
   vectors-measure = λ now. length now.src - now.i;
+  half = λ now. (now.i % 4 ≡ 0) × copied now.src.now now.dst.old now.key now.i;
+  half-measure = λ now. length now.src - now.i;
+  quarter = λ now. (now.i % 4 ≡ 0) × copied now.src.now now.dst.old now.key now.i;
+  quarter-measure = λ now. length now.src - now.i;
   words = λ now. (now.i % 4 ≡ 0) × copied now.src.now now.dst.old now.key now.i;
   words-measure = λ now. length now.src - now.i;
   tail = λ now. copied now.src.now now.dst.old now.key now.i;

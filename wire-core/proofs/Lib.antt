@@ -6,7 +6,8 @@ from Rattle.core.specs.Lemmas.Auto use auto
 from Rattle.core.specs.Lemmas.Numbers.Simd use get_or-zip_with
 from Rattle.wire_core.crate.needs use
     masking-decode_into-vectors-preserved-goal, masking-decode_into-words-preserved-goal,
-    masking-decode_into-tail-preserved-goal,
+    masking-decode_into-tail-preserved-goal, masking-decode_into-half-preserved-goal,
+    masking-decode_into-quarter-preserved-goal,
     masking-apply-vectors-preserved-goal, masking-apply-tail-preserved-goal,
     masking-pattern-returns-clause-repeated-goal, masking-xor-returns-clause-lane-goal
 from native.List use lengths, elements, get_elem?-eq-get_or, get_elem?-eq-none, get_or, get_or-drop, get_or-replicate, get_or-take
@@ -43,10 +44,23 @@ masking-decode_into-vectors-preserved known =
     λ j below. grind (lengths, elements, known.xor.ensures.lane (j - known.vectors.i),
       known.pattern-pattern.ensures.repeated (j - known.vectors.i))))
 
+pub masking-decode_into-half-preserved {𝓁} : masking-decode_into-half-preserved-goal {𝓁}
+masking-decode_into-half-preserved known =
+  (grind_qf, (grind_qf,
+    λ j below. grind (lengths, elements, known.xor-2.ensures.lane (j - known.half.i),
+      known.pattern-pattern.ensures.repeated (j - known.half.i))))
+
+pub masking-decode_into-quarter-preserved {𝓁} : masking-decode_into-quarter-preserved-goal {𝓁}
+masking-decode_into-quarter-preserved known =
+  (grind_qf, (grind_qf,
+    λ j below. grind (lengths, elements, known.xor-3.ensures.lane (j - known.quarter.i),
+      known.pattern-pattern.ensures.repeated (j - known.quarter.i))))
+
 pub masking-decode_into-words-preserved {𝓁} : masking-decode_into-words-preserved-goal {𝓁}
 masking-decode_into-words-preserved known =
   (grind_qf, (grind_qf,
-    λ j below. grind (lengths, elements, known.xor-2.ensures.lane (j - known.words.i))))
+    λ j below. grind (lengths, elements, known.xor-4.ensures.lane (j - known.words.i),
+      known.pattern-pattern.ensures.repeated (j - known.words.i))))
 
 pub masking-decode_into-tail-preserved {𝓁} : masking-decode_into-tail-preserved-goal {𝓁}
 masking-decode_into-tail-preserved known =

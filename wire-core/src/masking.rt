@@ -70,9 +70,23 @@ pub fn decode_into(src: &[u8], dst: &mut [u8], key: [u8; 4]) -> bool
         xor(lanes, pattern).copy_to_slice(&mut dst[i..i + 32]);
         i += 32;
     }
-    let word = Simd::<u8, 4>::from_array(key);
+    // The 126-byte boundary leaves 30 bytes after the last full vector.
+    // Cover 24 of them without entering a loop over single mask words.
+    'half: while src.len() - i >= 16 {
+        let lanes = Simd::<u8, 16>::from_slice(&src[i..i + 16]);
+        let part = Simd::<u8, 16>::from_slice(&pattern.to_array());
+        xor(lanes, part).copy_to_slice(&mut dst[i..i + 16]);
+        i += 16;
+    }
+    'quarter: while src.len() - i >= 8 {
+        let lanes = Simd::<u8, 8>::from_slice(&src[i..i + 8]);
+        let part = Simd::<u8, 8>::from_slice(&pattern.to_array());
+        xor(lanes, part).copy_to_slice(&mut dst[i..i + 8]);
+        i += 8;
+    }
     'words: while src.len() - i >= 4 {
         let lanes = Simd::<u8, 4>::from_slice(&src[i..i + 4]);
+        let word = Simd::<u8, 4>::from_slice(&pattern.to_array());
         xor(lanes, word).copy_to_slice(&mut dst[i..i + 4]);
         i += 4;
     }
