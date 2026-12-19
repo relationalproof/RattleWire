@@ -76,7 +76,7 @@ def association(rates, values):
 
 
 def sensitivity(rates, values):
-    """Show how far the correlation moves when any one pair is omitted."""
+    """Show how far the correlation moves when any one observation is omitted."""
     if len(rates) < 3:
         return "n/a"
     try:

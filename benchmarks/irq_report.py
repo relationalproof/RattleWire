@@ -8,6 +8,7 @@ from benchmarks.compare import summarize
 from benchmarks.confirm_capacity import validate_intervals
 from benchmarks.irq_watch import INTERVAL_MS
 from benchmarks.isolation import BUSY_FIELDS, SCHEDULING_LIMIT
+from benchmarks.sensor_report import association, sensitivity
 
 
 def read_trace(path):
@@ -67,6 +68,7 @@ def report(data, meta, records):
             print(f"  Trial {row['trial']} {row['version']}", *row["case"][2:],
                   f"busy {busy[index]:.2%}, NIC IRQ/s {irq[index]:.1f}, NET_RX/s {receive[index]:.1f}",
                   *(f"{k}={ticks[k]}" for k in (*BUSY_FIELDS, "rest")))
+    return list(zip(busy, irq, receive))
 
 
 def tick_summary(rows, cpu):
@@ -83,14 +85,19 @@ def main():
     args = parser.parse_args()
     meta, records = read_trace(args.trace)
     rows = []
+    observations = []
     for path in args.stages:
         data = json.loads(path.read_text())
         print(path.name)
-        report(data, meta, records)
+        observations.extend(report(data, meta, records))
         rows.extend(data["rows"])
     totals = tick_summary(rows, meta["cpu"])
     print(f"CPU {meta['cpu']} across {len(rows)} trials, {sum(totals.values())} busy ticks",
           *(f"{k}={v}" for k, v in totals.items()))
+    busy, irq, receive = zip(*observations)
+    for label, values in (("NIC IRQ/s", irq), ("NET_RX/s", receive)):
+        print(label, f"median {median(values):.1f}, busy correlation {association(busy, values)},",
+              f"leave-one-trial-out range {sensitivity(busy, values)}")
 
 
 if __name__ == "__main__":
