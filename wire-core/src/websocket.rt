@@ -1,9 +1,36 @@
+#![dialect(Rattle)]
+
 use crate::{codec, decoding::validate, framing, Output};
 pub use crate::decoding::{decode, Frame, Opcode};
+ghost { from Rattle.core.specs.Numbers.Bits use big_endian };
 
 /// Append one unmasked final server frame. False means invalid content
 /// or insufficient output space. Discard the batch in either case.
-pub fn encode(out: &mut Output<'_>, opcode: Opcode, payload: &[u8]) -> bool {
+#[total]
+pub fn encode(out: &mut Output<'_>, opcode: Opcode, payload: &[u8]) -> bool
+    ensures preserve { result ≡ false → out.new.bytes.old ≡ out.old.bytes.old }
+    ensures bound { result ≡ true → out.new.len ≤ length out.old.bytes.old }
+    ensures short {
+        result ≡ true → length payload.now ≤ 125 →
+        (out.new.len ≡ out.old.len + length payload.now + 2) ×
+        (out.new.bytes.old ≡ take out.old.len out.old.bytes.old ++
+          (((elim opcode [
+            | types.Text ↦ 129 | types.Binary ↦ 130 | types.Close ↦ 136
+            | types.Ping ↦ 137 | types.Pong ↦ 138
+          ]) ∷ length payload.now ∷ []) ++ payload.now ++ drop out.new.len out.old.bytes.old))
+    }
+    ensures long {
+        result ≡ true → 126 ≤ length payload.now →
+        (out.new.len ≡ out.old.len + length payload.now + 4) ×
+        (out.new.bytes.old ≡ take out.old.len out.old.bytes.old ++
+          (((elim opcode [
+            | types.Text ↦ 129 | types.Binary ↦ 130 | types.Close ↦ 136
+            | types.Ping ↦ 137 | types.Pong ↦ 138
+          ]) ∷ 126 ∷ []) ++ big_endian 2 (length payload.now) ++ payload.now ++ drop out.new.len out.old.bytes.old))
+    }
+    ensures grows { result ≡ true → out.old.len < out.new.len }
+    ensures prefix { take out.old.len out.new.bytes.old ≡ take out.old.len out.old.bytes.old }
+{
     let op = match opcode {
         Opcode::Text => 129,
         Opcode::Binary => 130,
@@ -11,7 +38,7 @@ pub fn encode(out: &mut Output<'_>, opcode: Opcode, payload: &[u8]) -> bool {
         Opcode::Ping => 137,
         Opcode::Pong => 138,
     };
-    if out.overflowed() || payload.len() > 4096 || validate(op, payload).is_err() {
+    if out.overflow || out.len > out.bytes.len() || payload.len() > 4096 || validate(op, payload).is_err() {
         return false;
     }
     match framing::write_frame(&mut out.bytes[out.len..], op, payload) {
@@ -29,14 +56,38 @@ pub fn encode(out: &mut Output<'_>, opcode: Opcode, payload: &[u8]) -> bool {
 
 /// Optimized client-to-server binary frame conversion for the reference
 /// server. An inline reply occupies buf[4..consumed], otherwise use out.
+#[derive(Drop)]
 pub struct Forward {
     pub consumed: usize,
     pub inline: bool,
 }
 
+#[total]
 #[inline(always)]
-pub fn forward_binary(buf: &mut [u8], out: &mut Output<'_>) -> Result<Option<Forward>, u16> {
-    if out.overflowed() {
+pub fn forward_binary(buf: &mut [u8], out: &mut Output<'_>) -> Result<Option<Forward>, u16>
+    ensures partial { result ≡ Ok None → (buf.new ≡ buf.old) × (out.new ≡ out.old) }
+    ensures rejected {
+        (c : ℕ) → result ≡ Err c → (buf.new ≡ buf.old) × (out.new.bytes.old ≡ out.old.bytes.old)
+    }
+    ensures range {
+        (r : _) → result ≡ Ok (Some r) →
+        (6 ≤ r.consumed) × (r.consumed ≤ length buf.old) × (out.new.len ≤ length out.old.bytes.old)
+    }
+    ensures inline_reply {
+        (r : _) → result ≡ Ok (Some r) → r.inline ≡ true →
+        (out.old.len ≡ 0) × (out.new ≡ out.old) × (r.consumed ≡ length buf.old)
+    }
+    ensures suffix {
+        (r : _) → result ≡ Ok (Some r) → r.inline ≡ false →
+        drop out.new.len out.new.bytes.old ≡ drop out.new.len out.old.bytes.old
+    }
+    ensures appended {
+        (r : _) → result ≡ Ok (Some r) → r.inline ≡ false →
+        (buf.new ≡ buf.old) × (out.new.len ≡ out.old.len + (r.consumed - 4))
+    }
+    ensures prefix { take out.old.len out.new.bytes.old ≡ take out.old.len out.old.bytes.old }
+{
+    if out.overflow || out.len > out.bytes.len() {
         return Err(1011);
     }
     let transfer = match codec::forward(buf, &mut out.bytes[out.len..], out.len == 0) {

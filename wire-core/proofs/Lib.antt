@@ -13,12 +13,14 @@ from Rattle.wire_core.crate.needs use
 from Rattle.wire_core.crate.needs use decoding-decode-returns-clause-bytes-goal
 from Rattle.wire_core.crate.needs use codec-forward-returns-clause-batch_storage-goal,
     codec-forward-returns-clause-batch_bytes-goal
-from native.List use ext_get_or
+from Rattle.wire_core.crate.needs use websocket-forward_binary-returns-clause-suffix-goal
+from native.List use drop_left
+from native.List use ext_get_or, take-append-drop, take-append_of_le, take-take, drop-drop
 from Rattle.wire_core.crate.needs use codec-decode_payload-returns-clause-prefix-goal,
     codec-decode_payload-returns-clause-suffix-goal, codec-decode_payload-returns-clause-bytes-goal
 from native.List use lengths, elements, get_elem?-eq-get_or, get_elem?-eq-none, get_or, get_or-drop, get_or-replicate, get_or-take
 
-pub ruleset default_tactic = (auto, get_elem?-eq-none)
+pub ruleset default_tactic = (auto, get_elem?-eq-none, take-append-drop, take-append_of_le, take-take, drop-drop)
 
 -- Each little-endian lane recovers the original four wire bytes.
 pub masking-pattern-returns-clause-repeated {𝓁} : masking-pattern-returns-clause-repeated-goal {𝓁}
@@ -105,3 +107,11 @@ decoding-decode-returns-clause-bytes known f j ok inside =
         (get_elem?-eq-get_or src 0 (omega)) (get_elem?-eq-get_or src 0 (omega))
         (get_elem?-eq-get_or src 0 (omega)) (get_elem?-eq-get_or src 0 (omega))
   in grind (lengths, elements, known.decode_payload.ensures.bytes h j)
+
+pub websocket-forward_binary-returns-clause-suffix {𝓁} : websocket-forward_binary-returns-clause-suffix-goal {𝓁}
+websocket-forward_binary-returns-clause-suffix known r ok batch =
+  let n = known.args.out.old.len
+  in let dst = known.args.out.old.bytes.old
+  in let tail = known.index.result.new
+  in grind (lengths, drop_left (take n dst) tail, drop-drop (r.consumed - 4) n known.args.out.new.bytes.old,
+      drop-drop (r.consumed - 4) n dst)

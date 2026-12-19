@@ -21,6 +21,8 @@ MUTATIONS = [
     ("decoding", "137 => Opcode::Ping,", "137 => Opcode::Pong,", "clause-opcode"),
     ("decoding", "code >= 5000", "code > 5000", "clause-close"),
     ("decoding", "if op == 129 &&", "if op == 130 &&", "clause-bad_text"),
+    ("websocket", "out.len += consumed - 4;", "out.len += consumed - 5;", "clause-appended"),
+    ("websocket", "Opcode::Ping => 137,", "Opcode::Ping => 138,", "clause-short"),
     ("masking", "lanes ^ mask", "lanes | mask", "get_or known.bitor.result i 0 ≡ bit_xor"),
 ]
 
