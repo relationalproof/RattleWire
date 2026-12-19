@@ -44,8 +44,16 @@ int main(void) {
 
     answer = (struct reply){2, 0, 3, CLOSING, 0};
     assert(received(&s, 2));
+    size_t closing_calls = calls;
     assert(written(&s, 2));
+    assert(!received(&s, 1) && calls == closing_calls);
     assert(!written(&s, 1));  // close only after the last reply byte
+    assert(!received(&s, 1) && calls == closing_calls);
+
+    // A stale host action cannot reopen a WebSocket as HTTP.
+    s = (struct stream){.fd = 17, .mode = WEBSOCKET};
+    answer = (struct reply){1, 0, 0, HTTP, 0};
+    assert(!received(&s, 1) && s.mode == WEBSOCKET);
 
     // Resume exactly once after the final short write. The suffix can
     // be incomplete, so dispatch need not produce another reply.

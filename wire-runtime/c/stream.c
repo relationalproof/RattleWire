@@ -3,7 +3,7 @@
 
 static bool dispatch(struct stream *s) {
     struct reply r = ws_consume(s->fd, s->mode, s->input, s->filled, s->output, sizeof(s->output));
-    if (r.used > s->filled || r.mode > CLOSING)
+    if (r.used > s->filled || r.mode > CLOSING || r.mode < s->mode)
         return false;
     // A continuation must consume a proper prefix and make progress on
     // the wire. Otherwise a write completion could replay the same input.
@@ -30,7 +30,7 @@ static bool dispatch(struct stream *s) {
 }
 
 bool received(struct stream *s, size_t n) {
-    if (!n || s->pending || n > sizeof(s->input) - s->filled)
+    if (!n || s->pending || s->mode == CLOSING || n > sizeof(s->input) - s->filled)
         return false;
     s->filled += n;
     return dispatch(s);
