@@ -181,3 +181,65 @@ impl<H> Session<H> {
         self.peer.replace(Peer::fresh(handler))
     }
 }
+
+#[derive(Clone, Copy)]
+pub enum Timer {
+    Keep,
+    Arm,
+    Cancel,
+}
+
+impl Buffers {
+    #[total]
+    pub fn waiting(&self) -> bool
+        ensures drained {
+            result ≡ true ↔
+            ((self.now.drain_tcp ≡ true) ⊎ (self.now.mode ≡ AwaitClose)) ×
+            (self.now.tx.end ≤ self.now.tx.sent)
+        }
+    {
+        (self.drain_tcp || matches!(self.mode, Mode::AwaitClose)) && !self.tx.pending()
+    }
+}
+
+// Incoming data during a wait cannot move its original deadline.
+#[total]
+pub fn timer(was: bool, live: bool, waiting: bool) -> Timer
+    ensures start { result ≡ types.Arm ↔ (was ≡ false) × (live ≡ true) × (waiting ≡ true) }
+    ensures cancel {
+        result ≡ types.Cancel ↔ (was ≡ true) × ((live ≡ false) ⊎ (waiting ≡ false))
+    }
+    ensures stable { was ≡ true → live ≡ true → waiting ≡ true → result ≡ types.Keep }
+    ensures idle { was ≡ false → (live ≡ false) ⊎ (waiting ≡ false) → result ≡ types.Keep }
+{
+    if live && waiting {
+        if was { Timer::Keep } else { Timer::Arm }
+    } else if was {
+        Timer::Cancel
+    } else {
+        Timer::Keep
+    }
+}
+
+impl<T> Slot<T> {
+    // A nonzero delay leaves both the slot and queue head in place.
+    // A due entry can claim only its own client, never a successor.
+    #[total]
+    pub fn expire(&mut self, key: u64, elapsed: u128) -> (u32, Option<T>)
+        ensures delay {
+            elapsed < 500 → (result.0 + elapsed ≡ 500) × (result.1 ≡ None) × (self.new ≡ self.old)
+        }
+        ensures due { result.0 ≡ 0 ↔ 500 ≤ elapsed }
+        ensures stale { key ≢ self.old.key → (self.new ≡ self.old) × (result.1 ≡ None) }
+        ensures retire {
+            500 ≤ elapsed → key ≡ self.old.key →
+            (result.1 ≡ self.old.value) × (self.new.value ≡ None) × (self.new.key ≡ key)
+        }
+    {
+        if elapsed < 500 {
+            (500 - elapsed as u32, None)
+        } else {
+            (0, self.remove(key))
+        }
+    }
+}

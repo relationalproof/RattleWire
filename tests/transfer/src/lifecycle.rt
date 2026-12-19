@@ -42,3 +42,31 @@ pub fn check() {
         old = key;
     }
 }
+
+pub fn deadlines() {
+    use wire_runtime::lifecycle::{timer, Timer};
+    for was in [false, true] {
+        for live in [false, true] {
+            for waiting in [false, true] {
+                let active = live && waiting;
+                match timer(was, live, waiting) {
+                    Timer::Keep => assert!(was == active),
+                    Timer::Arm => assert!(!was && active),
+                    Timer::Cancel => assert!(was && !active),
+                }
+            }
+        }
+    }
+    let mut slot = Slot::new();
+    assert!(slot.insert(4101, 42).is_none());
+    for ms in 0..500 {
+        let (delay, client) = slot.expire(4101, ms as u128);
+        assert!(delay == 500 - ms && client.is_none());
+        assert!(*slot.access(4101).unwrap() == 42);
+    }
+    assert!(slot.expire(4101, 500) == (0, Some(42)));
+    assert!(slot.expire(4101, 501) == (0, None));
+    assert!(slot.insert(8197, 77).is_none());
+    assert!(slot.expire(4101, u128::MAX) == (0, None));
+    assert!(slot.expire(8197, u128::MAX) == (0, Some(77)));
+}

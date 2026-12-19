@@ -13,7 +13,7 @@ use std::os::fd::AsRawFd;
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
-use lifecycle::{LIMIT, Slot};
+use lifecycle::{LIMIT, Slot, Timer};
 type Pending = Arc<Mutex<Vec<Slot<TcpStream>>>>;
 
 struct Buffers {
@@ -25,10 +25,6 @@ struct Buffers {
 }
 
 impl Buffers {
-    fn waiting(&self) -> bool {
-        (self.drain_tcp || matches!(self.mode, Mode::AwaitClose)) && !self.tx.pending()
-    }
-
     // Level triggering allows one input batch per turn. Pause reads while
     // a slow peer has outstanding output, without dropping partial writes.
     fn ready<H: HttpHandler + WebSocketHandler>(
@@ -228,13 +224,13 @@ impl CloseTimers {
         while expired < len {
             let (key, start) = self.queue[expired];
             let elapsed = now.duration_since(start).as_millis();
-            if elapsed < 500 {
-                timeout = 500 - elapsed as u32;
+            let (delay, retired) = slots[lifecycle::index(key)].expire(key, elapsed);
+            if delay != 0 {
+                timeout = delay;
                 break;
             }
             // A timer must own this registration before it can send FIN.
-            let fd = lifecycle::index(key);
-            if let Some(client) = slots[fd].remove(key) {
+            if let Some(client) = retired {
                 std::os::linux::shutdown(client.socket.as_raw_fd() as u32, 1);
             }
             expired += 1;
@@ -290,19 +286,20 @@ fn serve<H: HttpHandler + WebSocketHandler + Default>(ep: u32, pending: Option<P
             }
             let session = client.session.as_mut().unwrap();
             let waiting = session.buffers.waiting();
-            if !session.buffers.ready(
+            let live = session.buffers.ready(
                 session.peer.as_mut().unwrap(), &mut spare, &mut client.socket, ep, key, &mut scratch,
-            ) {
-                if waiting {
-                    timers.cancel(key);
-                }
+            );
+            match lifecycle::timer(waiting, live, session.buffers.waiting()) {
+                Timer::Keep => {}
+                Timer::Arm => timers.queue.push((key, Instant::now())),
+                Timer::Cancel => timers.cancel(key),
+            }
+            if !live {
                 if pool.len() < 32 && session.buffers.tx.capacity() <= protocol::OUTPUT_SIZE {
                     drop(session.detach());
                     pool.push(client.session.take().unwrap());
                 }
                 slot.remove(key);
-            } else if !waiting && session.buffers.waiting() {
-                timers.queue.push((key, Instant::now()));
             }
         }
     }

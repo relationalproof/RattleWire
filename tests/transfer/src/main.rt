@@ -136,6 +136,7 @@ fn invalid_and_reset() {
 
 fn main() {
     lifecycle::check();
+    lifecycle::deadlines();
     split_writes();
     pipeline();
     inline_close();
