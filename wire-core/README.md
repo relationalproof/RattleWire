@@ -45,7 +45,9 @@ extensions remain unsupported.
   payload in place. Do not decode the same bytes twice.
 - `Err(code)` is terminal. The code can be sent in a Close frame.
   Invalid framing, invalid UTF-8 and oversized messages use 1002, 1007
-  and 1009 respectively.
+  and 1009 respectively. A header error leaves input intact. If content
+  validation fails, the payload may already be unmasked. The header,
+  mask and following bytes remain intact in either case.
 - `websocket::encode(&mut out, opcode, payload)` appends one unmasked
   final server frame. Use `Opcode::Text`, `Binary`, `Ping`, `Pong` or
   `Close`. On `false`, discard the batch. Control-frame policy and
@@ -161,8 +163,10 @@ the target, close flag and eligibility for a WebSocket upgrade.
 [Frame parsing and encoding](src/framing.rt)
 and [both masking paths](src/masking.rt) have functional contracts with
 [AnTT loop invariants](proofs/Invariants.antt). The public [decoder](src/decoding.rt)
-checks the original wire bytes, opcode, UTF-8 and Close content on
-success. The [encoder and forwarding API](src/websocket.rt) check
+has [exact result conditions](../CONFORMANCE.md#final-websocket-frame-decoding)
+for the single-frame API, including the precedence of framing and
+content errors. Its decoded payload is independent of any suffix.
+The [encoder and forwarding API](src/websocket.rt) check
 queued output ownership and cursor changes. [Binary forwarding](src/codec.rt)
 checks the actual frame bytes for inline and separate destinations.
 The [stream theorem](proofs/Stream.antt) relates the concatenated

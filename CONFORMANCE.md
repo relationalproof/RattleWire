@@ -177,6 +177,48 @@ the complete response between a pipelined GET and a Ping. The
 of 24 key positions and sweep 0–130 free bytes with and without a
 previously queued reply. They also exercise a previously failed queue.
 
+## Final WebSocket frame decoding
+
+The public [`websocket::decode`](wire-core/src/decoding.rt) contract
+classifies one masked, final client frame with a payload of at most
+4,096 bytes. Its [specification](wire-core/specs/Lib.antt) uses the
+original wire bytes. Each result holds if and only if the corresponding
+predicate holds. The streaming and fragmented-message APIs have separate
+contracts and limits.
+
+| Result | Condition |
+| --- | --- |
+| `Ok(None)` | `Waiting` covers fewer than two bytes, a valid 126 tag awaiting the rest of its length, or a valid size with an incomplete mask or payload. |
+| `Ok(Some(frame))` | `ValidFrame` requires a complete, minimally encoded frame and valid decoded content. Text must be UTF-8. Close must be empty or carry a permitted status and UTF-8 reason. Binary, Ping and Pong allow arbitrary bytes. |
+| `Err(1002)` | A missing mask bit, unsupported first byte, extended control length, one-byte Close, nonminimal 16-bit length or invalid Close status. |
+| `Err(1009)` | A valid data prefix carries tag 127 or a 16-bit length above 4,096. |
+| `Err(1007)` | A complete text payload is invalid UTF-8, or the reason after a valid Close status is invalid UTF-8. |
+
+The [header parser](wire-core/src/framing.rt) waits for two bytes even
+if the first byte alone would be invalid. It checks the prefix before
+the size limit. For example, a masked Ping with tag 127 gets 1002 and
+a masked binary frame with the same tag gets 1009. Both decisions are
+immediate at two bytes. The bounded API rejects the 64-bit length form
+without reading its length. Within Close content, an invalid status
+takes precedence over an invalid reason.
+
+The [unmasking step](wire-core/src/codec.rt) relates each payload byte
+to its original byte XOR the matching key byte modulo four. The
+[`body_unique` and `replace_suffix` proofs](wire-core/proofs/Lib.antt)
+show that a complete frame fixes its endpoint and payload, and that
+replacing everything after that endpoint preserves those bytes and the
+opcode. The public decoder leaves all input unchanged on a header error
+or incomplete input. On success or a content error it preserves the
+header, mask and entire unread suffix. A content error can leave the
+payload unmasked. Treat the error as terminal.
+
+The [public API tests](tests/codecs/src/main.rt) enumerate all 65,536
+two-byte prefixes, all 65,536 extended 16-bit lengths for binary frames
+and every Close status paired with a valid and an invalid reason byte.
+Each Close is followed by an untouched masked Ping. Another 25 cases
+decode two consecutive frames with different keys, crossing lengths
+0, 1, 125, 126 and 4,096 in both positions.
+
 ## Closing a connection
 
 The [connection module](wire-core/src/connection.rt) checks the
@@ -279,7 +321,8 @@ reassembled replies with 16 streamed messages. It checks the byte count
 and cumulative callback serial after each three-window message.
 
 The HTTP acceptance proof covers the bounded GET grammar above.
-Acceptance of every valid WebSocket frame, UTF-8 validity across every
+The final-frame decoder has the exact result contract above.
+Acceptance of all valid fragmented messages, UTF-8 validity across every
 streamed delivery, digest equivalence and the connection lifecycle remain
 open. The native executable has a Rattle verdict with fallback disabled.
 Joined C executables have no end-to-end verdict. See
@@ -325,8 +368,17 @@ each Bazel invocation checks up to four isolated targets. A diagnostic
 must belong to the failing target. Missing or ambiguous results are
 rechecked in a separate build. Increase concurrency only if memory allows.
 
+For a focused run, select modules by their names in the mutation list.
+For example, the following command runs 33 boundary, masking and codec
+checks. Omitting `--modules` runs all 136 cases.
+
+```sh
+python3 -B check_proof.py --jobs 4 --modules limits scan framing codec decoding websocket masking
+```
+
 `python3 -B check_conformance.py` runs the compatibility cases against
 already-built servers. Python's HTTP client always runs. The independent
 WebSocket client runs when Node.js provides a global WebSocket and prints
-a skip message otherwise. The portable GitHub Actions job checks transport
-and benchmark code. Running the Rattle proofs requires the full toolchain.
+a skip message otherwise. The portable GitHub Actions job checks transport,
+benchmark code and the source changes for all mutation fixtures. It
+checks that each edit applies once and produces a distinct source. Running the Rattle proofs requires the full toolchain.

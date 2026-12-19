@@ -47,9 +47,12 @@ shutdown are still open.
 The [compatibility matrix](CONFORMANCE.md) covers the bounded protocol
 subset. It links HTTP scan, frame header, encoding and mask contracts to
 the implementation and lists separate socket and interoperability tests.
-Public WebSocket decoding, encoding and binary forwarding carry
-contracts for payload and buffer handling. The regression suite checks 120 targeted
-changes against specific proof and type diagnostics.
+The [single-frame decoder](CONFORMANCE.md#final-websocket-frame-decoding)
+has two-way contracts for success, incomplete input and each error code.
+A separate proof allows any suffix after the first complete frame.
+Encoding and binary forwarding carry contracts for payload and buffer
+handling. The regression suite checks 136 targeted changes against
+specific proof and type diagnostics.
 
 [Autobahn groups 1–7](AUTOBAHN.md) cover bounded reassembly and
 interleaved controls. All 243 strict cases pass on each backend with the
