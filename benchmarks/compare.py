@@ -63,7 +63,7 @@ def measure(path, load, case, args, fragmented=False, extra_args=()):
         if plan:
             if os.sched_getaffinity(proc.pid) != {args.first_cpu}:
                 raise ValueError("worker affinity changed")
-            initial = isolation.snapshot(plan)
+            initial = isolation.tick_snapshot(plan)
         if workers == 1:
             start = schedstat(proc.pid)
         timed = getattr(args, "timestamps", False)
@@ -81,7 +81,10 @@ def measure(path, load, case, args, fragmented=False, extra_args=()):
         if workers == 1:
             add_cpu(row, start, schedstat(proc.pid))
         if plan:
-            activity = isolation.sibling_activity(initial, isolation.snapshot(plan))
+            final = isolation.tick_snapshot(plan)
+            activity = isolation.sibling_activity(isolation.totals(initial), isolation.totals(final))
+            if timed:
+                row["sibling_ticks"] = isolation.tick_deltas(initial, final)
             row.update(sibling_activity=activity, sibling_busy=max(activity.values(), default=0))
             if (os.sched_getaffinity(proc.pid) != {args.first_cpu} or
                     isolation.placement(args.first_cpu, args.clients, args.isolation) != plan):

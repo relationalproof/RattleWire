@@ -84,6 +84,31 @@ class RegressionTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "per-CPU"):
             self.evaluate([100] * 6)
 
+    def test_tick_breakdown_reconciles_activity_and_preserves_the_gate(self):
+        plan = self.data["isolation"]
+        plan.update(siblings=[10])
+        text = ["cpu10 1 2 3 40 5 6 7 8 90 99", "cpu10 2 2 5 130 6 7 12 8 91 99"]
+        with patch.object(Path, "read_text", side_effect=text):
+            start = isolation.tick_snapshot(plan)
+            end = isolation.tick_snapshot(plan)
+        ticks = isolation.tick_deltas(start, end)
+        self.assertEqual(ticks, {"10": dict(user=1, nice=0, system=2, irq=1, softirq=5, steal=0, rest=91)})
+        with self.assertRaisesRegex(ValueError, "topology"):
+            isolation.tick_deltas(start, {})
+        for row in self.data["rows"]:
+            row.update(sibling_busy=0, sibling_activity={"10": 0},
+                       sibling_ticks={"10": dict.fromkeys(isolation.BUSY_FIELDS, 0) | {"rest": 100}})
+        row.update(sibling_busy=.09, sibling_activity={"10": .09}, sibling_ticks=ticks)
+        with redirect_stdout(StringIO()) as out, self.assertRaises(SystemExit) as status:
+            report(self.data)
+        self.assertEqual(status.exception.code, 3)
+        self.assertIn("Trial 6 after CPU 10 ticks user=1 nice=0 system=2 irq=1 softirq=5", out.getvalue())
+        for bad in (None, {}, {"10": {}}, {"10": dict(ticks["10"], user=True)},
+                    {"10": dict(ticks["10"], irq=-1)}, {"10": dict(ticks["10"], softirq=0)}):
+            row["sibling_ticks"] = bad
+            with self.assertRaisesRegex(ValueError, "tick"):
+                self.evaluate([100] * 6)
+
     def test_gate_uses_pairs_and_rejects_noise(self):
         self.assertIn("pass", self.evaluate([95] * 6))
         with self.assertRaises(SystemExit) as result:

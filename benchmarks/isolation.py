@@ -46,7 +46,10 @@ def placement(worker, clients, mode):
                 unisolated=missing)
 
 
-def snapshot(plan):
+BUSY_FIELDS = ("user", "nice", "system", "irq", "softirq", "steal")
+
+
+def tick_snapshot(plan):
     siblings = set(plan["siblings"])
     ticks = {}
     if siblings:
@@ -55,11 +58,38 @@ def snapshot(plan):
             if name.startswith("cpu") and name[3:].isdigit() and int(name[3:]) in siblings:
                 # guest and guest_nice are already counted in user and nice.
                 user, nice, system, idle, iowait, irq, softirq, steal = map(int, fields[:8])
-                busy = user + nice + system + irq + softirq + steal
-                ticks[int(name[3:])] = (busy, idle + iowait)
+                ticks[int(name[3:])] = dict(user=user, nice=nice, system=system, irq=irq,
+                                            softirq=softirq, steal=steal, rest=idle + iowait)
     if ticks.keys() != siblings:
         raise ValueError("missing SMT sibling in /proc/stat")
     return ticks
+
+
+def totals(ticks):
+    return {cpu: (sum(values[key] for key in BUSY_FIELDS), values["rest"])
+            for cpu, values in ticks.items()}
+
+
+def snapshot(plan):
+    return totals(tick_snapshot(plan))
+
+
+def tick_deltas(start, end):
+    if start.keys() != end.keys():
+        raise ValueError("SMT topology changed")
+    return {str(cpu): {k: final[k] - initial for k, initial in start[cpu].items()}
+            for cpu, final in end.items()}
+
+
+def validate_ticks(ticks, activity):
+    if not isinstance(ticks, dict) or ticks.keys() != activity.keys():
+        raise ValueError("inconsistent sibling tick CPUs")
+    for cpu, values in ticks.items():
+        if (not isinstance(values, dict) or set(values) != {*BUSY_FIELDS, "rest"}
+                or any(type(v) is not int or v < 0 for v in values.values())
+                or not sum(values.values())
+                or (sum(values[k] for k in BUSY_FIELDS) / sum(values.values()) != activity[cpu])):
+            raise ValueError("inconsistent sibling tick counts")
 
 
 def sibling_activity(start, end):
@@ -80,7 +110,8 @@ def sibling_busy(start, end):
 
 def validate_activity(rows, siblings):
     # Older archives recorded only the maximum across all siblings.
-    if not any("sibling_activity" in row for row in rows):
+    detailed = any("sibling_ticks" in row for row in rows)
+    if not detailed and not any("sibling_activity" in row for row in rows):
         return
     expected = {str(cpu) for cpu in siblings}
     for row in rows:
@@ -89,6 +120,8 @@ def validate_activity(rows, siblings):
                 or any(type(v) not in (float, int) or not 0 <= v <= 1 for v in activity.values())
                 or max(activity.values(), default=0) != row["sibling_busy"]):
             raise ValueError("inconsistent per-CPU sibling activity")
+        if detailed:
+            validate_ticks(row.get("sibling_ticks"), activity)
 
 
 class PairedStats(NamedTuple):
@@ -168,6 +201,11 @@ def assess(data):
                 count = sum(value > SCHEDULING_LIMIT for value in busy)
                 details.append(f"CPU {cpu} busy {count}/{len(rows)} (peak {max(busy):.1%})")
             print(f"  Trials over {SCHEDULING_LIMIT:.0%} by metric", ", ".join(details))
+        for row in rows:
+            for cpu, ticks in row.get("sibling_ticks", {}).items():
+                if row["sibling_activity"][cpu] > SCHEDULING_LIMIT:
+                    print(f"  Trial {row['trial']} {row['version']} CPU {cpu} ticks",
+                          *(f"{key}={ticks[key]}" for key in (*BUSY_FIELDS, "rest")))
     if "regression" in status:
         raise SystemExit(1)
     if "inconclusive" in status:

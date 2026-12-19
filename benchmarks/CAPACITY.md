@@ -212,6 +212,14 @@ A complete run takes about 21 minutes. The default remains two seconds.
 Replay requires the matching duration. Long runs also check elapsed time
 and reject overlapping client processes across stages.
 
+New long runs also preserve each SMT sibling's
+[`/proc/stat` counters](https://docs.kernel.org/filesystems/proc.html)
+as `sibling_ticks`. Reports print the user, nice, system, IRQ, softirq,
+steal and remaining ticks for trials above the sibling limit. The
+remaining ticks combine idle and I/O wait. Replay checks that the
+fractions agree with the original busy-time calculation. Older data
+can still be replayed without the breakdown.
+
 On Linux with two reserved physical cores and a third for monitoring,
 start the optional [sampler](sensors.py) in a separate shell outside the
 reserved partition. Use a fresh output path. This example matches the
