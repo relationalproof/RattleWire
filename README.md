@@ -70,10 +70,10 @@ plus a kernel that permits io_uring with `SINGLE_ISSUER` and
 bazel-bin/ws_ring 64
 ```
 
-The [host loop](ring.c) waits for one completion, then processes up to
+The [host loop](wire-runtime/c/ring.c) waits for one completion, then processes up to
 the chosen limit (1–256, default 64) without a batching timer. It keeps
 one operation in flight per descriptor so buffers stay live through
-[partial writes](stream.c).
+[partial writes](wire-runtime/c/stream.c).
 
 ## Proof scope
 

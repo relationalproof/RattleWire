@@ -13,7 +13,7 @@ binary frames of 64 bytes each, about one third of the samples landed in
 Rattle's vector replacement code. The C host also built a fresh vector in
 the Rattle parser and copied its contents into the host's reply array.
 
-- [Pure Rattle](src/main.rt) now reuses 16 KiB of scratch space per worker.
+- [Pure Rattle](wire-runtime/src/lib.rt) now reuses 16 KiB of scratch space per worker.
   If a write blocks, the connection retains only the unsent suffix of a
   scratch-backed reply. A single complete binary frame can still be sent
   from the connection's input buffer.

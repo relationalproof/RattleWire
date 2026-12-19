@@ -5,8 +5,8 @@ cd "$(dirname "$0")/.."
 mkdir -p build/coverage
 cd build/coverage
 rm -f stream.gcda stream_test-stream_test.gcda
-gcc -std=c11 -Wall -Wextra -Werror -O0 -g --coverage -I../.. -c ../../stream.c -o stream.o
-gcc -std=c11 -Wall -Wextra -Werror -O0 -g --coverage -I../.. ../../tests/stream_test.c stream.o -o stream_test
+gcc -std=c11 -Wall -Wextra -Werror -O0 -g --coverage -I../../wire-runtime/c -c ../../wire-runtime/c/stream.c -o stream.o
+gcc -std=c11 -Wall -Wextra -Werror -O0 -g --coverage -I../../wire-runtime/c ../../tests/stream_test.c stream.o -o stream_test
 ./stream_test
 gcov -b -c stream.gcno | tee stream.txt
 grep -q '^Lines executed:100.00%' stream.txt

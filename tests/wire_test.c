@@ -1,6 +1,6 @@
 // Call the actual exported Rattle parser. A trailing byte forces a binary
 // reply into caller storage rather than the single-frame inline path.
-#include "wire.h"
+#include "wire-runtime/c/wire.h"
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>

@@ -2,10 +2,18 @@ load("@rules_cc//cc:cc_binary.bzl", "cc_binary")
 load("@rattle//bazel:rules.bzl", "rattle_binary", "rattle_exports", "rattle_join", "rattle_library")
 
 rattle_binary(
+    name = "rattlewire",
+    fallback = False,
+    o3 = True,
+    deps = ["//wire-runtime:wire_runtime", "@rattle//library/std"],
+)
+
+# Keep the original executable path for benchmarks and existing users.
+rattle_binary(
     name = "ws_echo",
     fallback = False,
     o3 = True,
-    deps = ["//wire-server:wire_echo", "@rattle//library/std"],
+    deps = ["//wire-runtime:wire_runtime", "@rattle//library/std"],
 )
 
 # Check the protocol library before linking to an external I/O host.
@@ -23,7 +31,7 @@ rattle_exports(
 
 cc_binary(
     name = "ring_image",
-    srcs = ["ring.c", "stream.c", "stream.h", "wire.h"],
+    srcs = ["//wire-runtime:c/ring.c", "//wire-runtime:c/stream.c", "//wire-runtime:c/stream.h", "//wire-runtime:c/wire.h"],
     copts = ["-O3", "-Wall", "-Wextra"],
     linkopts = ["-luring"],
     tags = ["manual"],
@@ -40,7 +48,7 @@ rattle_join(
 
 cc_binary(
     name = "wire_test_image",
-    srcs = ["tests/wire_test.c", "wire.h"],
+    srcs = ["tests/wire_test.c", "//wire-runtime:c/wire.h"],
     copts = ["-Wall", "-Wextra", "-Werror", "-UNDEBUG"],
     tags = ["manual"],
     deps = [":wire_exports"],
