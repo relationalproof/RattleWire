@@ -94,3 +94,14 @@ class ProfileTests(unittest.TestCase):
             self.assertEqual(clients["sha256"]["before"][name], clients["sha256"]["after"][name])
             for version in ("before", "after"):
                 self.assertEqual(word["sha256"][version][name], initial["sha256"][version][name])
+
+    def test_proof_profiles_share_the_v03_baseline(self):
+        baseline = json.loads(Path("results/v03-clients.json").read_text())["sha256"]["before"]
+        for name, trials in (("proofs-initial", 32), ("proofs-vectors", 32),
+                             ("proofs-http", 60), ("proofs", 40)):
+            with self.subTest(name=name):
+                run = json.loads(Path("results", name + ".json").read_text())
+                self.assertEqual(run["sha256"]["before"], baseline)
+                self.assertEqual(run["sha256"]["after"]["load"], baseline["load"])
+                self.assertEqual(len(run["rows"]), trials)
+                self.assertEqual(len(summarize(run)), 2 * len(run["cases"]))
