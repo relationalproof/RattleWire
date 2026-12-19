@@ -185,6 +185,13 @@ backend fails the full suite.
 
 ## Benchmark findings
 
+The [fragmentation study](benchmarks/FRAGMENTS.md) covers 120 socket
+trials. Reusing one assembly per event loop improved throughput for
+two-fragment messages in 64 B × 64 batches by 43.1% over the initial
+implementation. The final single-frame controls lost 5.9–14.4% against
+the previous tree on a heavily loaded host. More isolated measurements
+are needed to quantify that regression.
+
 The [4 KiB forwarding study](benchmarks/FORWARDING.md) includes 116
 socket trials and a hot-buffer benchmark. The public codec build measured
 377,582 → 379,467 replies/s (+0.5%) and 346 → 299 µs p99 against
