@@ -125,12 +125,11 @@ pub fn dispatch<H: HttpHandler + WebSocketHandler>(
     mode: &mut Mode,
     buf: &mut [u8],
     out: &mut Output<'_>,
-    can_resume: bool,
 ) -> (usize, Option<usize>, bool) {
     let mut inline = false;
     let mut used = 0;
     while used < buf.len() {
-        if can_resume && out.length() > OUTPUT_SIZE - RESPONSE_ROOM && !matches!(*mode, Mode::Closing) {
+        if out.length() > OUTPUT_SIZE - RESPONSE_ROOM && !matches!(*mode, Mode::Closing) {
             return (used, None, true);
         }
         let n = match *mode {
@@ -151,11 +150,4 @@ pub fn dispatch<H: HttpHandler + WebSocketHandler>(
         used += n;
     }
     (used, None, false)
-}
-
-// The fixed echo policy fits one 8192-byte read in the C host's storage.
-#[inline(always)]
-pub fn consume(mode: &mut Mode, buf: &mut [u8], out: &mut Output<'_>) -> (usize, Option<usize>) {
-    let (used, inline, _) = dispatch(&mut Echo, mode, buf, out, false);
-    (used, inline)
 }

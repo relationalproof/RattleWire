@@ -20,6 +20,7 @@ static void fail(const char *operation) {
 }
 
 static void discard(int fd) {
+    ws_disconnect(fd);
     close(fd);
     free(clients[fd]);
     clients[fd] = NULL;
@@ -34,6 +35,7 @@ static bool attach(int fd) {
     clients[fd] = calloc(1, sizeof(struct stream));
     if (!clients[fd])
         fail("calloc");
+    clients[fd]->fd = (size_t)fd;
     return true;
 }
 

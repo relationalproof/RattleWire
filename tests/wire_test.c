@@ -25,11 +25,11 @@ static void binary(size_t n) {
     memcpy(original, input, used + 1);
     memset(output, 0x55, sizeof(output));
 
-    struct reply r = ws_consume(WEBSOCKET, input, used + 1, output + 1, length - 1);
+    struct reply r = ws_consume(7, WEBSOCKET, input, used + 1, output + 1, length - 1);
     assert(r.mode == CLOSING && !r.length && !r.offset);
     assert(output[0] == 0x55 && output[length] == 0x55);
     memcpy(input, original, used + 1);
-    r = ws_consume(WEBSOCKET, input, used + 1, output + 1, length);
+    r = ws_consume(7, WEBSOCKET, input, used + 1, output + 1, length);
     assert(r.mode == WEBSOCKET && r.used == used && r.length == length && !r.offset);
     assert(input[used] == 130 && output[0] == 0x55 && output[length + 1] == 0x55);
     assert(output[1] == 130 && output[2] == (original[1] & 127));
@@ -40,7 +40,7 @@ static void binary(size_t n) {
 
     // A complete, isolated binary frame can still reuse its input.
     memcpy(input, original, used);
-    r = ws_consume(WEBSOCKET, input, used, output, 0);
+    r = ws_consume(7, WEBSOCKET, input, used, output, 0);
     assert(r.mode == WEBSOCKET && r.used == used && r.offset == 4 && r.length == length);
     assert(!memcmp(output + 1, input + r.offset, length));
 }
@@ -52,8 +52,13 @@ int main(void) {
     // A short output slice must suppress even an already queued prefix.
     uint8_t ping[] = {137, 128, 1, 2, 3, 4, 137, 128, 5, 6, 7, 8};
     uint8_t out[4] = {0, 0, 0, 0x55};
-    struct reply r = ws_consume(WEBSOCKET, ping, sizeof(ping), out, 3);
+    struct reply r = ws_consume(7, WEBSOCKET, ping, sizeof(ping), out, 3);
     assert(r.mode == CLOSING && !r.length && !r.offset && out[3] == 0x55);
+    r = ws_consume(4096, WEBSOCKET, ping, sizeof(ping), out, sizeof(out));
+    assert(r.mode == CLOSING && !r.length && !r.more);
+    ws_disconnect(7);
+    ws_disconnect(7);
+    ws_disconnect(4096);
     puts("Rattle parser output boundaries and inline replies passed");
     return 0;
 }

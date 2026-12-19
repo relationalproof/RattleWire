@@ -1,5 +1,6 @@
 #![dialect(Rust)]
 
+pub mod host;
 use std::io;
 
 pub use wire_echo::{Action, Echo, HttpHandler, Message, Request, Response, WebSocketHandler};

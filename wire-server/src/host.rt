@@ -1,0 +1,86 @@
+// Synchronous boundary for a foreign event loop. No input or output
+// reference survives a call. Handler storage stays entirely in Rattle.
+use wire_echo::{self, HttpHandler, Mode, Output, WebSocketHandler};
+use std::sync::Mutex;
+
+#[repr(C)]
+pub struct Reply {
+    used: usize,
+    offset: usize,
+    length: usize,
+    mode: usize,
+    more: usize,
+}
+
+pub struct Sessions<H> {
+    slots: Mutex<Vec<Option<Box<H>>>>,
+}
+
+impl<H: HttpHandler + WebSocketHandler + Default> Sessions<H> {
+    pub const fn new() -> Self {
+        Self { slots: Mutex::new(Vec::new()) }
+    }
+
+    pub fn disconnect(&self, fd: usize) {
+        let mut slots = self.slots.lock().unwrap();
+        if fd < slots.len() {
+            slots[fd] = None;
+        }
+    }
+
+    pub fn consume(&self, fd: usize, state: usize, input: &mut [u8], output: &mut [u8]) -> Reply {
+        let mut mode = match state {
+            0 => Mode::Http,
+            1 => Mode::Open,
+            _ => Mode::Closing,
+        };
+        if fd >= 4096 {
+            return Reply { used: 0, offset: 0, length: 0, mode: 2, more: 0 };
+        }
+        let mut slots = self.slots.lock().unwrap();
+        while fd >= slots.len() {
+            slots.push(None);
+        }
+        if slots[fd].is_none() {
+            slots[fd] = Some(Box::new(H::default()));
+        }
+        let handler = slots[fd].as_mut().unwrap();
+        let mut queue = Output::new(output);
+        let (used, inline, more) = wire_echo::dispatch(
+            &mut **handler, &mut mode, input, &mut queue,
+        );
+        let next = match mode {
+            Mode::Http => 0,
+            Mode::Open => 1,
+            Mode::Closing => 2,
+        };
+        let (offset, length) = match inline {
+            Some(start) => (start, used - start),
+            None => (0, queue.length()),
+        };
+        Reply { used, offset, length, mode: next, more: more as usize }
+    }
+}
+
+/// Export one application to the single-worker epoll/io_uring host.
+#[macro_export]
+macro_rules! export_handler {
+    ($handler:ty) => {
+        #[global_allocator]
+        static HEAP: std::alloc::Heap = std::alloc::Heap;
+
+        static SESSIONS: $crate::host::Sessions<$handler> = $crate::host::Sessions::new();
+
+        #[unsafe(no_mangle)]
+        pub extern "C" fn ws_consume(
+            fd: usize, mode: usize, input: &mut [u8], output: &mut [u8],
+        ) -> $crate::host::Reply {
+            SESSIONS.consume(fd, mode, input, output)
+        }
+
+        #[unsafe(no_mangle)]
+        pub extern "C" fn ws_disconnect(fd: usize) {
+            SESSIONS.disconnect(fd);
+        }
+    };
+}

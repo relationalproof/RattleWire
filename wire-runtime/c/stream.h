@@ -7,7 +7,8 @@
 // One outstanding operation owns one socket's storage from submission
 // until completion. No read may overwrite the bytes of a partial reply.
 struct stream {
-    size_t mode, filled, pending, sent;
+    size_t fd, mode, filled, pending, sent;
+    bool more;
     uint8_t *reply;
     uint8_t input[8192];
     uint8_t output[16384];

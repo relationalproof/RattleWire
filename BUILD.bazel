@@ -19,8 +19,9 @@ rattle_binary(
 # Check the protocol library before linking to an external I/O host.
 rattle_library(
     name = "ws_wire",
+    const_eval = True,
     root = "src/wire.rt",
-    deps = ["//wire-server:wire_echo", "@rattle//library/std"],
+    deps = ["//wire-server:wire_server", "@rattle//library/std"],
 )
 
 rattle_exports(

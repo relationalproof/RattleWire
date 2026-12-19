@@ -64,7 +64,6 @@ impl Buffers {
                     &mut self.mode,
                     &mut self.input[..self.filled],
                     &mut out,
-                    true,
                 );
                 let length = out.length();
                 if let Some(offset) = start {
