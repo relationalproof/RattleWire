@@ -63,14 +63,10 @@ fn challenge(key: &[u8]) -> [u8; 128]
 }
 
 #[total]
-pub fn token(key: &[u8]) -> Option<[u8; 28]>
-    ensures ready { length key.now ≡ 24 → result ≢ None }
-    ensures reject { length key.now ≢ 24 → result ≡ None }
-    ensures padding { (t : _) → result ≡ Some t → at_byte t 27 ≡ Some 61 }
+pub fn token(key: &[u8]) -> [u8; 28]
+    requires { specs.nonce key.now }
+    ensures padding { at_byte result 27 ≡ Some 61 }
 {
-    if key.len() != 24 {
-        return None;
-    }
     let input = challenge(key);
     let mut h = [
         0x67452301u32,
@@ -94,5 +90,5 @@ pub fn token(key: &[u8]) -> Option<[u8; 28]>
         }
     }
     out[27] = b'=';
-    Some(out)
+    out
 }

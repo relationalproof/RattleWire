@@ -1,5 +1,8 @@
 #![dialect(Rattle)]
 
+use crate::accept;
+ghost { from native.List use get_elem? as at_byte };
+
 #[total]
 #[inline(always)]
 fn digit(b: u8) -> bool
@@ -32,8 +35,6 @@ fn valid_key(key: &[u8]) -> bool
     }
     true
 }
-
-ghost { from native.List use get_elem? as at_byte };
 
 // A second occurrence rejects the request even when its value agrees.
 #[total]
@@ -69,15 +70,16 @@ pub fn version13(value: &[u8]) -> bool
 #[total]
 #[inline]
 pub fn select(host: bool, upgrade: bool, connection: bool, close: bool,
-              version: Option<bool>, key: Option<&[u8]>) -> Option<Option<&[u8]>>
+              version: Option<bool>, key: Option<&[u8]>) -> Option<Option<[u8; 28]>>
     ensures required {
-        (k : _) → result ≡ Some (Some k) →
+        (t : _) → result ≡ Some (Some t) →
         (host ≡ true) × (upgrade ≡ true) × (connection ≡ true) × (close ≡ false) ×
-        (version ≡ Some true) × (key ≡ Some k) × specs.nonce k.now
+        (version ≡ Some true) × (at_byte t 27 ≡ Some 61) ×
+        ((k : _) × (key ≡ Some k) × specs.nonce k.now)
     }
     ensures eligible {
         (k : _) → host ≡ true → upgrade ≡ true → connection ≡ true → close ≡ false →
-        version ≡ Some true → key ≡ Some k → specs.nonce k.now → result ≡ Some (Some k)
+        version ≡ Some true → key ≡ Some k → specs.nonce k.now → (t : _) × (result ≡ Some (Some t))
     }
     ensures missing_host { host ≡ false → result ≡ None }
     ensures missing_key {
@@ -101,7 +103,7 @@ pub fn select(host: bool, upgrade: bool, connection: bool, close: bool,
         if !valid_key(k) {
             return None;
         }
-        return Some(Some(k));
+        return Some(Some(accept::token(k)));
     }
     Some(None)
 }

@@ -1,6 +1,6 @@
 mod response;
 pub use response::{upgrade, switch};
-use crate::{accept, handshake, scan, Output};
+use crate::{handshake, scan, Output};
 
 fn has_token(value: &str, token: &str) -> bool {
     for part in value.split(',') {
@@ -86,7 +86,7 @@ fn request(bytes: &[u8]) -> Option<Request<'_>> {
         }
     }
     let accept = match handshake::select(host.is_some(), upgrade, connection, close, version, key)? {
-        Some(k) => Some(Accept { token: accept::token(k)? }),
+        Some(token) => Some(Accept { token }),
         None => None,
     };
     Some(Request { target, close, accept, consumed: bytes.len() })
