@@ -72,6 +72,7 @@ def confirm(directory, worker=None, clients=None, *, same_binary=False, long_run
         raise ValueError("baseline and candidate binaries are identical")
     environment = None
     last_finish = 0
+    stages = {}
     for name, cases in PHASES:
         for control in (True, False):
             dest = directory / f"{name}-{'control' if control else 'comparison'}.json"
@@ -108,7 +109,9 @@ def confirm(directory, worker=None, clients=None, *, same_binary=False, long_run
                 last_finish = validate_intervals(data["rows"], last_finish)
             if replay:
                 report(data)
+            stages[name, "control" if control else "comparison"] = data
     print("All four stages passed.")
+    return stages
 
 
 def main():
