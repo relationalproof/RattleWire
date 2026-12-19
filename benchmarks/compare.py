@@ -7,6 +7,7 @@ import subprocess
 from pathlib import Path
 from statistics import median
 
+from benchmarks import isolation
 from benchmarks.bench import valid_sample
 from benchmarks.metrics import (add_cpu, binary_hashes, check_binaries, cpu_summary,
                                 has_cpu, memory, schedstat)
@@ -57,6 +58,11 @@ def measure(path, load, case, args, fragmented=False):
             events = PERF_EVENTS + (CACHE_EVENTS if getattr(args, "cache", False) else ())
             cmd = ["perf", "stat", "-x,", "-e", ",".join(e + ":u" for e in events),
                    "-p", str(proc.pid), "--", *cmd]
+        plan = getattr(args, "plan", None)
+        if plan:
+            if os.sched_getaffinity(proc.pid) != {args.first_cpu}:
+                raise ValueError("worker affinity changed")
+            initial = isolation.snapshot(plan)
         if workers == 1:
             start = schedstat(proc.pid)
         result = subprocess.run(cmd, capture_output=True, text=True, timeout=args.seconds + 30,
@@ -66,6 +72,11 @@ def measure(path, load, case, args, fragmented=False):
         row = json.loads(result.stdout)
         if workers == 1:
             add_cpu(row, start, schedstat(proc.pid))
+        if plan:
+            row["sibling_busy"] = isolation.sibling_busy(initial, isolation.snapshot(plan))
+            if (os.sched_getaffinity(proc.pid) != {args.first_cpu} or
+                    isolation.placement(args.first_cpu, args.clients, args.isolation) != plan):
+                raise ValueError("CPU placement changed during comparison")
         if row.get("fragmented", False) != fragmented:
             raise ValueError("unexpected load generator fragmentation mode")
         if not valid_sample(row, batch):
@@ -144,6 +155,8 @@ def report(data):
     for version, snapshots in data["memory_kib"].items():
         print(version, "RSS KiB", *(f"{stage}={snapshots[stage]['Rss']}"
                                     for stage in snapshots if stage != "connections"))
+    if "isolation" in data:
+        isolation.assess(data)
 
 
 def main():
@@ -156,6 +169,8 @@ def main():
                         help="override only the baseline client for a load-generator comparison")
     parser.add_argument("--first-cpu", type=int, default=0)
     parser.add_argument("--clients", default="8-15")
+    parser.add_argument("--isolation", choices=("require", "observe"),
+                        help="gate on isolated physical cores or only report scheduling noise")
     parser.add_argument("--connections", type=int, default=64)
     parser.add_argument("--rounds", type=int, default=4)
     parser.add_argument("--seconds", type=float, default=1.0)
@@ -194,6 +209,16 @@ def main():
                 first_cpu=args.first_cpu, clients=args.clients, connections=args.connections,
                 perf=args.perf, cache=args.cache, fragment_after=args.fragment_after, fragment_both=args.fragment_both,
                 streaming_memory=args.streaming_memory, sha256={}, memory_kib={}, cases=cases, rows=[])
+    if args.isolation:
+        if not args.case or args.baseline_load or args.fragment_after:
+            parser.error("isolation needs explicit --case and identical workloads and client")
+        if args.isolation == "require" and (args.rounds < 6 or args.rounds % 2 or args.seconds < 1):
+            parser.error("use an even --rounds >= 6 and --seconds >= 1 for isolation checks")
+        try:
+            data["isolation"] = args.plan = isolation.placement(args.first_cpu, args.clients, args.isolation)
+        except ValueError as error:
+            parser.error(str(error))
+        print("CPU placement", args.plan, flush=True)
     binaries = {}
     for version, path in versions.items():
         binaries[version] = {backend: path / backend for backend, *_ in cases}
