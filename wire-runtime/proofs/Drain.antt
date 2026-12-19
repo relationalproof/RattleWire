@@ -1,0 +1,36 @@
+-- One queued output, or one input batch compacted across dispatches.
+-- A retry / block consumes zero bytes. On a block, write.blocked also
+-- permits the next callback to substitute arbitrary worker scratch.
+from RattleGenerated.Prelude use List, ℕ, take, [], ◌∷◌, ◌++◌, ◌≡◌
+from Rattle.wire_runtime.specs use Progress
+from native.List use take-append-drop
+from std.List use append-nil, append_assoc
+from std.Path use ap, sym, ◌∙◌
+
+pub record Event : Type 0 where
+  pub before : List ℕ
+  pub after : List ℕ
+  pub count : ℕ
+  pub step : Progress before after count
+
+pub Chain : List Event → List ℕ → List ℕ → Type 0
+Chain [] initial rest = initial ≡ rest
+Chain (e ∷ es) initial rest = (initial ≡ e.before) × Chain es e.after rest
+
+pub accepted : List Event → List ℕ
+accepted [] = []
+accepted (e ∷ es) = take e.count e.before ++ accepted es
+
+pub conserve : (es : List Event) (initial rest : List ℕ) →
+  Chain es initial rest → initial ≡ accepted es ++ rest
+unfolding Chain accepted
+conserve [] initial rest chain = chain
+conserve (e ∷ es) initial rest chain =
+  chain.0 ∙ sym (take-append-drop e.count e.before)
+  ∙ ap (λ tail. take e.count e.before ++ tail)
+      (sym e.step.1 ∙ conserve es e.after rest chain.1)
+  ∙ sym (append_assoc (take e.count e.before) (accepted es) rest)
+
+pub complete : (es : List Event) (initial : List ℕ) →
+  Chain es initial [] → initial ≡ accepted es
+complete es initial chain = conserve es initial [] chain ∙ append-nil (accepted es)

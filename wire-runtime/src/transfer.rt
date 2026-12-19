@@ -97,6 +97,9 @@ impl Transfer {
             (n + used ≡ length input.old) × (take n input.new ≡ drop used input.old) ×
             (self.new.more ≡ more) × (self.new.saved ≡ [])
         }
+        ensures consumed {
+            (n : ℕ) → result ≡ Some n → specs.Progress input.old (take n input.new) used
+        }
         ensures continuation {
             (n : ℕ) → result ≡ Some n → more ≡ true →
             (0 < used) × (0 < n) × (0 < length_out) × (offset ≡ None) ×
@@ -208,8 +211,15 @@ impl Transfer {
         }
         ensures bytes {
             (n : ℕ) → result ≡ Some (types.Wrote n) →
-            specs.remaining self.new.inline self.new.saved input.now scratch.now self.new.sent self.new.end ≡
-            drop n (specs.remaining self.old.inline self.old.saved input.now scratch.now self.old.sent self.old.end)
+            specs.Progress
+              (specs.remaining self.old.inline self.old.saved input.now scratch.now self.old.sent self.old.end)
+              (specs.remaining self.new.inline self.new.saved input.now scratch.now self.new.sent self.new.end) n
+        }
+        ensures paused {
+            (result ≡ Some types.Retry) ⊎ (result ≡ Some types.Blocked) →
+            specs.Progress
+              (specs.remaining self.old.inline self.old.saved input.now scratch.now self.old.sent self.old.end)
+              (specs.remaining self.new.inline self.new.saved input.now scratch.now self.new.sent self.new.end) 0
         }
         ensures blocked {
             result ≡ Some types.Blocked →

@@ -18,3 +18,7 @@ Fits inline saved input scratch sent end =
   (inline ≡ true → end ≤ length input) ×
   (inline ≡ false → saved ≡ [] → end ≤ length scratch) ×
   (inline ≡ false → 0 < length saved → end ≤ length saved)
+
+-- One accepted prefix, shared by input compaction and write completion.
+abbrev pub Progress : List ℕ → List ℕ → ℕ → Type 0
+Progress before after n = (n ≤ length before) × (after ≡ drop n before)
