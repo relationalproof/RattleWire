@@ -204,6 +204,53 @@ def streaming_cases(addr):
             expect(s, 136, code.to_bytes(2, "big"))
 
 
+def mixed_streams(addr):
+    # The oracle knows only message bytes, kind and Ping order. No
+    # assumptions about where the server will split a text window.
+    rng = random.Random(65536)
+    with connect(addr) as s:
+        upgrade(s)
+        for i in range(24):
+            kind = 1 + i % 2
+            if kind == 1:
+                body = "a文🌙é!".encode() * rng.randrange(400, 5900)
+            else:
+                body = rng.randbytes(rng.randrange(4097, 65537))
+            cuts = [0] + sorted(rng.randrange(len(body) + 1) for _ in range(12)) + [len(body)]
+            wire = bytearray()
+            for j, (start, end) in enumerate(zip(cuts, cuts[1:])):
+                op = kind if j == 0 else (128 if j == 12 else 0)
+                wire.extend(frame(op, body[start:end]))
+                if j in (2, 8):
+                    wire.extend(frame(137, bytes([j])))
+            offset = 0
+            while offset < len(wire):
+                end = offset + rng.randrange(1, 5100)
+                s.sendall(wire[offset:end])
+                offset = end
+            pongs = []
+            result = bytearray()
+            for _ in range(20):
+                op, size = receive(s, 2)
+                assert size <= 126
+                if size == 126:
+                    size = int.from_bytes(receive(s, 2), "big")
+                    assert 126 <= size <= 4096
+                payload = receive(s, size)
+                if op == 138:
+                    pongs.append(payload)
+                    continue
+                assert op in ((kind,) if not result else (0, 128))
+                if kind == 1:
+                    payload.decode("utf-8")
+                result.extend(payload)
+                if op & 128:
+                    break
+            else:
+                raise AssertionError("missing final continuation")
+            assert result == body and pongs == [b"\x02", b"\x08"]
+
+
 def mixed_messages(addr):
     # Generate the expected replies from complete messages, independently
     # of fragment lengths and write boundaries. Include empty continuations.
@@ -252,6 +299,7 @@ if __name__ == "__main__":
             websocket_cases(addr)
             fragmented_cases(addr)
             streaming_cases(addr)
+            mixed_streams(addr)
             mixed_messages(addr)
             if node:
                 subprocess.run([node, "tests/interop.mjs", str(addr[1])], check=True, timeout=10)
