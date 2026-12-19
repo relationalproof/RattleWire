@@ -4,8 +4,28 @@ import subprocess
 import tempfile
 from pathlib import Path
 
+# For manual AnTT steps the diagnostic quotes the failing proof expression.
+PADDED_BLOCKS = "ext_get_or 0 _ _ (grind lengths) (λ i inside. grind (lengths, elements, get_or-replicate))"
+FINAL_PAD = "get_elem?-eq-get_or (set known.loop-i-2.out 27 61) 0"
+
 # File, original source, incorrect replacement, expected diagnostic.
 MUTATIONS = [
+    ("handshake", "if slot.is_some()", "if false", "clause-duplicate"),
+    ("handshake", "value[1] == 51", "value[1] == 50", "clause-exact"),
+    ("handshake", "last != 119", "last != 120", "clause-canonical"),
+    ("handshake", "b == 47", "b == 45", "clause-sound"),
+    ("handshake", "if !host", "if false", "clause-missing_host"),
+    ("handshake", "upgrade && connection", "upgrade", "clause-required"),
+    ("handshake", "&& !close", "&& close", "clause-required"),
+    ("handshake", "if !valid_key(k)", "if false", "clause-required"),
+    ("handshake", "if upgrade &&", "if false &&", "clause-eligible"),
+    ("accept", "258EAFA5", "258EAFA6", PADDED_BLOCKS),
+    ("accept", "480u16", "481u16", PADDED_BLOCKS),
+    ("accept", "out[27] = b'='", "out[27] = b'!'", FINAL_PAD),
+    ("http/response", "101 Switching", "100 Switching", "clause-reply"),
+    ("http/response", "< 129", "<= 129", "clause-fits"),
+    ("http/response", "out.len += 129", "out.len += 128", "clause-reply"),
+    ("http/response", "if out.overflow { Mode::Closing", "if false { Mode::Closing", "clause-failed"),
     ("connection", "Mode::AwaitClose if resume => Step::PeerClose",
      "Mode::AwaitClose if resume => Step::Frame", "clause-reply_only"),
     ("connection", "*mode = Mode::AwaitClose;", "*mode = Mode::Closing;", "clause-started"),
