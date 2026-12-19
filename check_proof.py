@@ -6,6 +6,9 @@ from pathlib import Path
 
 # File, original source, incorrect replacement, expected proof diagnostic.
 MUTATIONS = [
+    ("fragments/streaming", "buf[8], buf[9]", "buf[9], buf[8]", "clause-long"),
+    ("fragments/streaming", "size > limit - total", "size > limit", "clause-bound"),
+    ("fragments/streaming", "self.remaining -= n as u64;", "self.remaining -= 0;", "clause-fits"),
     ("fragments", "size > 4096 - used", "size >= 4096 - used", "clause-accepts"),
     ("fragments", "op != 0 && op != 128", "op != 1 && op != 128", "clause-nested"),
     ("fragments", "last: op == 128", "last: op == 0", "clause-only_last"),
