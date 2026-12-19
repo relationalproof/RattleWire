@@ -173,17 +173,19 @@ isolation alone is insufficient for a default change.
 
 ## Confirm on reserved CPUs
 
-After building both servers and the load generator, use a
-[reserved runner](SCHEDULING.md#run-on-reserved-cores). Select CPUs
-for the local topology. The example places the worker on CPU 2 and
-the clients on separate cores 3–7.
+Use a [reserved runner](SCHEDULING.md#run-on-reserved-cores) and select
+CPUs for its topology. The example places the worker on CPU 2 and
+the clients on separate cores 3–7. Build one native executable and
+the checked client.
 
 ```sh
-python3 -B -m benchmarks.confirm_capacity --worker 2 --clients 3-7
+./tools/build-load
+./bazelw build //:ws_echo
+python3 -B -m benchmarks.confirm_capacity --same-binary --worker 2 --clients 3-7
 ```
 
 The [confirmation script](confirm_capacity.py) starts with six
-same-build pairs of individual 4 KiB messages on the 8,256 build.
+A/A pairs of individual 4 KiB messages at 8,256 bytes on both sides.
 If that control is stable, it compares the 8,192 baseline against
 8,256 with the same workload. The other four cases then get their
 own control and comparison. Each trial uses 32 peers and two seconds
@@ -193,8 +195,55 @@ stage and preserves its measurements. A strict pass uses the existing
 or a bound on tail latency.
 
 Every invocation prints a fresh directory under `build/capacity/`.
-The two server hashes and one client hash are recorded before the
-first control. To review a run, pass that directory to
+The script records the server and client hashes before the first control.
+The timed runs and RSS probes both use the selected settings. To repeat
+the earlier two-build experiment after `./tools/build-capacities`, omit
+`--same-binary`. To review either kind of run, pass its directory to
 `python3 -B -m benchmarks.confirm_capacity --report DIRECTORY`.
 Replay verifies the order of the pairs, binary hashes, kernel and CPU
-placement across stages. Missing stages cannot produce a pass.
+placement across stages. It also checks the capacity in each trial
+against the settings for its stage. Missing stages cannot produce a pass.
+
+## Custom paired runs
+
+Use `--receive-capacities BEFORE AFTER` with `--isolation observe` on a
+shared host. Both sides run the same `ws_echo` from `--candidate`
+(default `bazel-bin`) and the same `--load` client. The CLI accepts 8192
+and 8256 in either order. Equal settings give an A/A control. Repeat
+`--case BYTES BATCH` to select workloads. Each pair alternates its
+starting setting by round and workload.
+
+```bash
+common=(--isolation observe --first-cpu 2 --clients 3-7 --connections 32
+        --rounds 6 --seconds 2 --case 4096 1 --case 4096 2 --case 1024 8)
+python3 -B compare.py "${common[@]}" --receive-capacities 8256 8256 --out build/options-aa.json
+python3 -B compare.py "${common[@]}" --receive-capacities 8192 8256 --out build/options-ab.json
+python3 -B compare.py --report build/options-ab.json
+```
+
+Observation mode collects both runs even on a busy host. A zero exit
+status indicates successful collection. For a custom strict run, use
+`--isolation require` with at least six pairs, an even round count and
+at least one second per trial. Run the control first and proceed only
+on success. The four-stage command above automates this for the standard
+capacity workloads.
+
+### Shared-host observations
+
+The commands above produced the [A/A control](../results/options-aa.json)
+and [A/B comparison](../results/options-ab.json) on the same executable
+as the [socket trace](../results/native-options.json). All 72 timed
+trials are included. Each percentage is the median of six within-round
+rate changes. A/B wins count rounds where 8,256 was faster than 8,192.
+
+| Payload × batch | A/A paired change | A/B paired change | A/B wins | A/B relative MAD |
+| --- | ---: | ---: | ---: | ---: |
+| 4 KiB × 1 | −4.2% | +7.9% | 5/6 | 4.9% |
+| 4 KiB × 2 | −17.3% | +23.4% | 6/6 | 9.6% |
+| 1 KiB × 8 | −3.7% | +14.9% | 4/6 | 12.1% |
+
+**All three controls exceeded the noise limits.** Peak worker runnable
+wait reached 76.0% and peak sibling activity reached 100%. The host
+reported no isolated CPUs for this placement. Strict preflight exited
+2 before starting any trials. The observed differences cannot establish
+a throughput gain or rule out a regression. Keep the 8,192-byte default.

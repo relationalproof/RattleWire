@@ -270,6 +270,12 @@ measured 9.03% and 8.28% higher paired throughput for those two batch
 sizes. On a separate VM, individual 4 KiB messages were slower in ten
 of twelve measured pairs. The native default remains 8,192 bytes.
 
+To compare both capacities in one executable, run
+`python3 -B -m benchmarks.confirm_capacity --same-binary --worker 2 --clients 3-7`
+on [reserved CPUs](benchmarks/CAPACITY.md#confirm-on-reserved-cpus).
+The [custom paired runs](benchmarks/CAPACITY.md#custom-paired-runs)
+support other workloads and replayable observations on shared hosts.
+
 The [native regression runner and profiles](benchmarks/SCHEDULING.md)
 check CPU isolation and repeatability before comparing throughput.
 In a fixed-count trace, a batch of 117 masked 64 B messages fit in one
