@@ -244,6 +244,11 @@ measured 2.8–8.7% more user instructions per reply. Both versions used
 8,432 KiB RSS during the 512-peer streaming probe. Shared-host throughput
 varied by payload size, including a 9.5% drop at 4 KiB.
 
+The [native regression runner and profiles](benchmarks/SCHEDULING.md)
+check CPU isolation and repeatability before comparing throughput.
+In a fixed-count trace, a batch of 117 masked 64 B messages fit in one
+read. At 118 the same worker needed two reads and two sends per batch.
+
 The [4 KiB follow-up](benchmarks/LOCALITY.md) measured a 3.1–4.9%
 drop in CPU time for isolated forwarding with aligned payloads.
 Initializing descriptor slots on demand helped lower RSS by 248–252 KiB
