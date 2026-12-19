@@ -1,4 +1,5 @@
 #![dialect(Rattle)]
+pub mod streaming;
 
 use crate::{decoding::Opcode, masking};
 ghost { from native.List use get_or, get_elem? as at_byte };
@@ -163,6 +164,7 @@ fn append(storage: &mut [u8], used: usize, bytes: &[u8], key: [u8; 4])
 // Recheck from the last scalar boundary on the next read.
 #[total]
 fn validate(bytes: &[u8], last: bool) -> Result<usize, u16>
+    ensures code { (c : ℕ) → result ≡ Err c → c ≡ 1007 }
     ensures bound { (n : ℕ) → result ≡ Ok n → n ≤ length bytes.now }
     ensures complete {
         (n : ℕ) → result ≡ Ok n → last ≡ true →
@@ -242,6 +244,7 @@ impl Assembly {
     pub fn consume(&mut self, buf: &[u8]) -> Result<usize, u16>
         ensures fits { (n : ℕ) → result ≡ Ok n → n ≤ length buf.now }
         ensures wait { result ≡ Ok 0 → self.new ≡ self.old }
+        ensures promote { result ≡ Err 1009 → self.new ≡ self.old }
         ensures bound {
             (n : ℕ) → result ≡ Ok n →
             (self.old.used ≤ self.new.used) × (self.new.used ≤ self.new.end) ×

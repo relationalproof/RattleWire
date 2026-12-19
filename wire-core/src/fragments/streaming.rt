@@ -1,0 +1,105 @@
+#![dialect(Rattle)]
+
+use super::{append, rotate, validate, Assembly, Opcode};
+use crate::{framing, Output};
+ghost { from Rattle.core.specs.Numbers.Bits use big_endian };
+ghost { from native.List use get_elem? as at_byte };
+
+#[derive(Clone, Copy)]
+struct Header {
+    kind: u8,
+    last: bool,
+    size: u64,
+    head: usize,
+    key: [u8; 4],
+}
+
+// Check the declared aggregate before waiting for a mask or payload.
+// The subtraction is guarded even when the handler supplies u64::MAX.
+#[total]
+fn header(buf: &[u8], kind: u8, total: u64, limit: u64) -> Result<Option<Header>, u16>
+    ensures bound {
+        (h : _) → result ≡ Ok (Some h) →
+        (h.head ≤ length buf.now) × (total + h.size ≤ limit) × (h.size < 9223372036854775808)
+    }
+    ensures layout {
+        (h : _) → result ≡ Ok (Some h) →
+        ((h.head ≡ 6) × (h.size ≤ 125)) ⊎ ((h.head ≡ 8) × (126 ≤ h.size) × (h.size ≤ 65535)) ⊎
+        ((h.head ≡ 14) × (65536 ≤ h.size))
+    }
+    ensures long {
+        (h : _) → result ≡ Ok (Some h) → h.head ≡ 14 →
+        big_endian 8 h.size ≡ take 8 (drop 2 buf.now)
+    }
+    ensures masked {
+        (h : _) (b : ℕ) → result ≡ Ok (Some h) → at_byte buf.now 1 ≡ Some b → 128 ≤ b
+    }
+    ensures key {
+        (h : _) (a b c d : ℕ) → result ≡ Ok (Some h) →
+        at_byte buf.now (h.head - 4) ≡ Some a → at_byte buf.now (h.head - 3) ≡ Some b →
+        at_byte buf.now (h.head - 2) ≡ Some c → at_byte buf.now (h.head - 1) ≡ Some d →
+        h.key ≡ a ∷ b ∷ c ∷ d ∷ []
+    }
+    ensures data {
+        (h : _) → result ≡ Ok (Some h) → (h.kind ≡ 1) ⊎ (h.kind ≡ 2)
+    }
+    ensures continuation {
+        (h : _) → result ≡ Ok (Some h) → kind ≢ 0 →
+        (h.kind ≡ kind) × ((at_byte buf.now 0 ≡ Some 0) ⊎ (at_byte buf.now 0 ≡ Some 128))
+    }
+    ensures final_bit {
+        (h : _) → result ≡ Ok (Some h) → h.last ≡ true →
+        (at_byte buf.now 0 ≡ Some 128) ⊎ (at_byte buf.now 0 ≡ Some 129) ⊎ (at_byte buf.now 0 ≡ Some 130)
+    }
+{
+    if buf.len() < 2 {
+        return Ok(None);
+    }
+    let op = buf[0];
+    if buf[1] < 128 || kind > 2 {
+        return Err(1002);
+    }
+    let next = if kind == 0 {
+        match op {
+            1 | 129 => 1,
+            2 | 130 => 2,
+            _ => return Err(1002),
+        }
+    } else {
+        if op != 0 && op != 128 {
+            return Err(1002);
+        }
+        kind
+    };
+    let (size, k) = match buf[1] & 127 {
+        127 => {
+            if buf.len() < 10 {
+                return Ok(None);
+            }
+            let n = u64::from_be_bytes([buf[2], buf[3], buf[4], buf[5], buf[6], buf[7], buf[8], buf[9]]);
+            if n < 65536 || n >= 9223372036854775808 {
+                return Err(1002);
+            }
+            (n, 10)
+        }
+        126 => {
+            if buf.len() < 4 {
+                return Ok(None);
+            }
+            let n = u16::from_be_bytes([buf[2], buf[3]]) as u64;
+            if n < 126 {
+                return Err(1002);
+            }
+            (n, 4)
+        }
+        n => (n as u64, 2),
+    };
+    if total > limit || size > limit - total {
+        return Err(1009);
+    }
+    if buf.len() < k + 4 {
+        return Ok(None);
+    }
+    let key = [buf[k], buf[k + 1], buf[k + 2], buf[k + 3]];
+    Ok(Some(Header { kind: next, last: op >= 128, size, head: k + 4, key }))
+}
