@@ -278,13 +278,13 @@ on [reserved CPUs](benchmarks/CAPACITY.md#confirm-on-reserved-cpus).
 The [custom paired runs](benchmarks/CAPACITY.md#custom-paired-runs)
 support other workloads and replayable observations on shared hosts.
 
-On a [two-core host](benchmarks/CAPACITY.md#two-core-pilot), the first
-[ten-second run](benchmarks/CAPACITY.md#ten-second-two-core-follow-up)
-was inconclusive after three trials exceeded the SMT activity limit.
-A [repeat with interrupt counters](benchmarks/CAPACITY.md#ten-second-repeat-with-interrupt-counters)
-passed all four stages. At 8,256 bytes, median paired throughput rose
-25.13% for 4 KiB × 2 and 25.05% for 1 KiB × 8. Each won six of six
-pairs. The other three workloads changed by at most 0.60%.
+In a [cross-core confirmation](benchmarks/CAPACITY.md#cross-core-confirmation),
+two disjoint pairs of physical cores on one host passed all four
+stages. At 8,256 bytes, median paired throughput rose 25.1–25.9%
+for 4 KiB × 2 and 24.8–25.0% for 1 KiB × 8. The larger buffer won all
+24 pairs for those batches. Changes on the other three workloads
+stayed within 1%. The [core selector](benchmarks/CAPACITY.md#selecting-different-physical-cores)
+avoided active network interrupt targets on the repeat.
 
 The [native regression runner and profiles](benchmarks/SCHEDULING.md)
 check CPU isolation and repeatability before comparing throughput.

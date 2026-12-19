@@ -634,3 +634,72 @@ python3 -B -m benchmarks.confirm_capacity --long --report "$DIR"
 python3 -B -m benchmarks.irq_report "$DIR/irq.jsonl" "$DIR"/*-*.json
 python3 -B -m benchmarks.sensor_report "$DIR/sensors.jsonl" "$DIR"/*-*.json
 ```
+
+### Cross-core confirmation
+
+**Both placements passed all four stages.** The second placement
+reproduced the two batch gains with the [same binaries](../results/options-2core-cross/hashes.json)
+on two different physical cores of the same host. Each run used
+32 connections, one worker, one client core with `GOMAXPROCS=1` and
+six alternating pairs of ten-second trials per workload and stage.
+All 120 trials from each placement are retained.
+
+Each rate is the median of the six within-round throughput changes
+from 8,192 to 8,256 bytes on that placement. The MAD and win count
+refer to the repeat. Compare the changes within each run because
+the sessions took place at different times.
+
+| Payload × batch | [CPUs 1, 2](../results/options-2core-irq) | [CPUs 3, 4](../results/options-2core-cross) | Repeat relative MAD | Repeat wins |
+| --- | ---: | ---: | ---: | ---: |
+| 4 KiB × 1 | +0.124% | −0.003% | 0.17% | 3/6 |
+| 4 KiB × 2 | +25.131% | +25.912% | 0.84% | 6/6 |
+| 1 KiB × 8 | +25.049% | +24.805% | 0.99% | 6/6 |
+| 64 B × 64 | −0.104% | +0.645% | 1.16% | 4/6 |
+| 64 B × 118 | +0.605% | −0.891% | 1.40% | 2/6 |
+
+The larger buffer won all 24 pairs for the two batches that can fit
+in one read at 8,256. In the [repeat](../results/options-2core-cross/batches-comparison.json),
+median worker CPU time per message fell by 34.98% for 4 KiB × 2 and
+34.18% for 1 KiB × 8. The corresponding median batch p99 fell by
+20.49% and 19.17%. At 64 B × 118, median batch p99 rose by 1.66%.
+
+**Default decision.** Prefer `--receive-capacity 8256` when the two
+benefiting batches are common. Keep 8,192 as the general default.
+The benefits concentrate around a read boundary. Single-message
+rates were similar on this host and [varied on a separate VM](GUEST.md#individual-4-kib-messages).
+The larger buffer also adds 64 bytes of input storage per session.
+These runs cover WebSocket echo traffic on one physical machine.
+
+#### IRQ placement during the repeat
+
+The [selector](#selecting-different-physical-cores) excluded the
+previous worker and client cores, the observer core and active
+network IRQ targets. It picked CPU 3 for the worker and CPU 4 for the
+client. Their SMT siblings were 11 and 12. The [temporary partition](../results/options-2core-cross/partition.json)
+reserved all four logical CPUs and was removed after the run.
+
+The [counter audit](../results/options-2core-cross/selection.json)
+covered 17 network device vectors, including 16 on a down interface.
+The totals across the audit interval were 465,016 on CPU 10 and
+1,268 on CPU 8. The four reserved CPUs recorded zero network device
+interrupts. CPU 0 ran the observers. The [one-second trace](../results/options-2core-cross/irq.jsonl)
+monitored CPU 10 outside the partition, with all 1,252 polls showing
+the same effective target. IRQ routing was left unchanged.
+
+The largest interval recorded 25,651 NIC interrupts in 1.0001 seconds
+during the second 64 B × 118 control pair. Across that client lifetime
+CPU 11 was 0.10% busy and CPU 12 recorded zero busy ticks. Peak
+sibling activity across the entire repeat was 0.19%, compared with
+1.93% on the previous placement. This demonstrates low sibling
+activity during a busy network interval. Differences between sessions
+cannot establish the effect of core placement alone.
+
+Replay both gates, the selection and the external interrupt trace
+together. The [sensor report](#ten-second-trials-and-cpu-sensors)
+also works independently on the new placement.
+
+```sh
+DIR=results/options-2core-cross
+python3 -B -m benchmarks.cross_core_report results/options-2core-irq "$DIR"
+python3 -B -m benchmarks.sensor_report "$DIR/sensors.jsonl" "$DIR"/*-*.json
+```
