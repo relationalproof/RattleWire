@@ -14,11 +14,14 @@ class ProfileTests(unittest.TestCase):
 
     def test_cpu_counters_include_warmup_but_rate_does_not(self):
         stats = summarize(self.data)[self.case, "after"]
-        self.assertEqual(stats, dict(cycles=2, instructions=5, rps=128, p99_us=10))
+        self.assertEqual(stats, dict(cycles=2, instructions=5, rps=128, p99_us=10, wins=0, ratio=1))
 
     def test_throughput_without_perf(self):
         self.data["perf"] = False
-        self.assertEqual(summarize(self.data)[self.case, "after"], dict(rps=128, p99_us=10))
+        self.data["rows"][1].update(elapsed=0.5, rps=256)
+        self.data["rows"].reverse()
+        stats = summarize(self.data)[self.case, "after"]
+        self.assertEqual(stats, dict(rps=256, p99_us=10, wins=1, ratio=2))
 
     def test_incomplete_pair(self):
         self.data["rows"].pop()

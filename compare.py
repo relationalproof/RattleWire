@@ -95,6 +95,12 @@ def summarize(data):
                 stats[field] = median(r[field] / (r["count"] + r["warmup_count"])
                                       for r in trials.values())
         summaries[key] = stats
+    for case in map(tuple, data["cases"]):
+        before = groups[case, "before"]
+        after = groups[case, "after"]
+        result = summaries[case, "after"]
+        result["ratio"] = result["rps"] / summaries[case, "before"]["rps"]
+        result["wins"] = sum(after[i]["rps"] > before[i]["rps"] for i in before)
     return summaries
 
 
@@ -104,7 +110,9 @@ def report(data):
         print(*case)
         for version in ("before", "after"):
             stats = summaries[tuple(case), version]
-            print(version, *(f"{k}={v:.2f}" for k, v in stats.items()))
+            print(version, *(f"{k}={v:.2f}" for k, v in stats.items() if k not in ("wins", "ratio")))
+        changed = summaries[tuple(case), "after"]
+        print(f"rate {changed['ratio'] - 1:+.1%}, faster in {changed['wins']}/{data['rounds']} rounds")
     for version, snapshots in data["memory_kib"].items():
         print(version, "RSS KiB", *(f"{stage}={snapshots[stage]['Rss']}"
                                     for stage in ("start", "upgraded", "after_batch")))
@@ -120,6 +128,8 @@ def main():
     parser.add_argument("--rounds", type=int, default=4)
     parser.add_argument("--seconds", type=float, default=1.0)
     parser.add_argument("--perf", action="store_true")
+    parser.add_argument("--case", nargs=2, type=int, action="append", metavar=("BYTES", "BATCH"),
+                        help="repeatable filter for single-worker pure Rattle workloads")
     parser.add_argument("--out", type=Path, default=Path("build/comparison.json"))
     parser.add_argument("--report", type=Path)
     args = parser.parse_args()
@@ -128,16 +138,22 @@ def main():
         return
     if min(args.rounds, args.seconds, args.connections) <= 0:
         parser.error("rounds, seconds and connections must be positive")
+    cases = CASES
+    if args.case:
+        cases = [("ws_echo", 1, size, batch) for size, batch in args.case]
+        if len(set(cases)) != len(cases) or any(not 0 <= s <= 4096 or not 1 <= b <= 256
+                                                for s, b in args.case):
+            parser.error("use unique cases with 0..4096 bytes and batch size 1..256")
     versions = {"before": args.baseline, "after": args.candidate}
     data = dict(kernel=platform.release(), rounds=args.rounds, seconds=args.seconds,
                 first_cpu=args.first_cpu, clients=args.clients, connections=args.connections,
-                perf=args.perf, sha256={}, memory_kib={}, cases=CASES, rows=[])
+                perf=args.perf, sha256={}, memory_kib={}, cases=cases, rows=[])
     for version, path in versions.items():
         data["sha256"][version] = {name: hashlib.sha256((path / name).read_bytes()).hexdigest()
                                    for name in ("ws_echo", "ws_ring")}
         data["memory_kib"][version] = memory(path / "ws_echo")
     for trial in range(1, args.rounds + 1):
-        for index, case in enumerate(CASES):
+        for index, case in enumerate(cases):
             order = list(versions)
             if (trial + index) % 2 == 0:
                 order.reverse()
