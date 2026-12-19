@@ -149,6 +149,7 @@ fn all_binary_frames() {
 }
 
 fn main() {
+    streamed();
     requests();
     frames();
     all_binary_frames();
@@ -216,4 +217,51 @@ fn fragmented() {
     assert!(matches!(truncated.consume(&[128, 128, 0, 0, 0, 0]), Err(1007)));
     let mut invalid = Assembly::new();
     assert!(matches!(invalid.consume(&[1, 130, 1, 2, 3, 4, 0xff ^ 1]), Err(1007)));
+}
+
+fn streamed() {
+    use wire_core::fragments::streaming::Stream;
+    let mut s = Stream::new();
+    let header = [130u8, 255, 0, 0, 0, 0, 0, 1, 0, 0, 7, 6, 5, 4];
+    for cut in 0..14 {
+        assert!(s.consume(&header[..cut], 65536).unwrap() == 0 && !s.in_frame());
+    }
+    assert!(matches!(s.consume(&header[..10], 65535), Err(1009)));
+    s.reset();
+    assert!(s.consume(&header, 65536).unwrap() == 14 && s.in_frame());
+    let mut data = [0u8; 4097];
+    for i in 0..4097 {
+        data[i] = (i % 251) as u8 ^ header[10 + i % 4];
+    }
+    for i in 0..16 {
+        assert!(s.consume(&data[..3], 65536).unwrap() == 3);
+        assert!(s.chunk().is_none());
+        assert!(s.consume(&data[3..], 65536).unwrap() == 4093);
+        assert!(s.in_frame() == (i < 15) && s.message().is_none());
+        let chunk = s.chunk().unwrap();
+        assert!(chunk.first == (i == 0) && chunk.last == (i == 15));
+        assert!(matches!(chunk.opcode, Opcode::Binary) && chunk.bytes.len() == 4096);
+        for j in 0usize..4096 {
+            assert!(chunk.bytes[j] == (j % 251) as u8);
+        }
+        let mut output = [0u8; 4100];
+        let mut short = Output::new(&mut output[..4099]);
+        assert!(!chunk.echo(&mut short) && short.overflowed());
+        let mut full = Output::new(&mut output);
+        assert!(chunk.echo(&mut full) && full.length() == 4100);
+        assert!(output[0] == if i == 0 { 2 } else if i == 15 { 128 } else { 0 });
+        assert!(&output[4..] == chunk.bytes);
+    }
+    s.reset();
+    assert!(!s.in_frame() && s.chunk().is_none());
+    assert!(s.consume(&[1, 129, 0, 0, 0, 0, 97], 4097).unwrap() == 7);
+    assert!(s.consume(&[128, 254, 16, 0, 0, 0, 0, 0], 4097).unwrap() == 8);
+    let mut text = [97u8; 4096];
+    text[4092..].copy_from_slice(&[240, 159, 145, 139]);
+    assert!(s.consume(&text, 4097).unwrap() == 4095);
+    let first = s.chunk().unwrap();
+    assert!(first.bytes.len() == 4093 && first.first && !first.last);
+    assert!(s.consume(&text[4095..], 4097).unwrap() == 1);
+    let last = s.chunk().unwrap();
+    assert!(!last.first && last.last && last.bytes == &text[4092..]);
 }

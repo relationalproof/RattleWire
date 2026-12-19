@@ -103,3 +103,209 @@ fn header(buf: &[u8], kind: u8, total: u64, limit: u64) -> Result<Option<Header>
     let key = [buf[k], buf[k + 1], buf[k + 2], buf[k + 3]];
     Ok(Some(Header { kind: next, last: op >= 128, size, head: k + 4, key }))
 }
+
+/// Reuses Assembly's storage when a declared length crosses 4096.
+/// Once promoted, total counts all declared bytes, remaining counts
+/// unread bytes of this frame and used counts only the current window.
+#[derive(Drop)]
+pub struct Stream {
+    parts: Assembly,
+    total: u64,
+    remaining: u64,
+    first: bool,
+    ready: bool,
+}
+
+#[derive(Drop)]
+pub struct Chunk<'a> {
+    pub opcode: Opcode,
+    pub bytes: &'a [u8],
+    pub first: bool,
+    pub last: bool,
+}
+
+impl Stream {
+    #[total]
+    pub fn new() -> Self {
+        Self { parts: Assembly::new(), total: 0, remaining: 0, first: true, ready: false }
+    }
+
+    #[total]
+    pub fn reset(&mut self)
+        ensures clear {
+            (self.new.total ≡ 0) × (self.new.remaining ≡ 0) × (self.new.first ≡ true) ×
+            (self.new.ready ≡ false) × (self.new.parts.used ≡ 0) × (self.new.parts.kind ≡ 0)
+        }
+    {
+        self.parts.reset();
+        self.total = 0;
+        self.remaining = 0;
+        self.first = true;
+        self.ready = false;
+    }
+
+    #[total]
+    pub fn in_frame(&self) -> bool {
+        if self.total == 0 { self.parts.in_frame() } else { self.remaining != 0 }
+    }
+
+    /// Feed fragmented data or a single frame above 4096. Smaller limits
+    /// leave the original 4096-byte whole-message API in place.
+    #[total]
+    pub fn consume(&mut self, buf: &[u8], limit: u64) -> Result<usize, u16>
+        ensures fits { (n : ℕ) → result ≡ Ok n → n ≤ length buf.now }
+        ensures wait { result ≡ Ok 0 → self.new ≡ self.old }
+        ensures bound {
+            (n : ℕ) → result ≡ Ok n → (self.new.total ≤ limit) × (self.new.parts.used ≤ 4096)
+        }
+    {
+        if self.total == 0 {
+            if !buf.is_empty() && self.parts.kind == 0 && matches!(buf[0], 129 | 130) {
+                // Large standalone data came from the ordinary decoder.
+            } else {
+                match self.parts.consume(buf) {
+                    Ok(n) => return Ok(n),
+                    Err(1009) => {}
+                    Err(code) => return Err(code),
+                }
+            }
+            if limit <= 4096 {
+                return Err(1009);
+            }
+        }
+        if self.total > limit || self.parts.used > 4096 || self.parts.checked > self.parts.used {
+            return Err(1009);
+        }
+        let head = if self.remaining == 0 {
+            let total = if self.total == 0 { self.parts.used as u64 } else { self.total };
+            let h = match header(buf, self.parts.kind, total, limit) {
+                Err(code) => return Err(code),
+                Ok(None) => return Ok(0),
+                Ok(Some(h)) => h,
+            };
+            if total + h.size <= 4096 {
+                return Err(1002);
+            }
+            self.parts.kind = h.kind;
+            self.parts.last = h.last;
+            self.parts.key = h.key;
+            self.total = total + h.size;
+            self.remaining = h.size;
+            h.head
+        } else {
+            if buf.is_empty() {
+                return Ok(0);
+            }
+            0
+        };
+        let n = match self.fill(&buf[head..]) {
+            Ok(n) => n,
+            Err(code) => return Err(code),
+        };
+        if head == 0 && n == 0 {
+            return Err(1002);
+        }
+        Ok(head + n)
+    }
+
+    #[total]
+    fn fill(&mut self, bytes: &[u8]) -> Result<usize, u16>
+        requires { (self.old.parts.used ≤ 4096) × (self.old.parts.checked ≤ self.old.parts.used) }
+        ensures fits {
+            (n : ℕ) → result ≡ Ok n →
+            (n ≤ length bytes.now) × (self.new.remaining + n ≡ self.old.remaining) ×
+            (self.new.parts.used ≤ 4096) × (self.new.parts.checked ≤ self.new.parts.used)
+        }
+        ensures total_bytes { self.new.total ≡ self.old.total }
+        ensures progress {
+            (n : ℕ) → result ≡ Ok n → n < length bytes.now → self.new.remaining ≢ 0 →
+            (self.new.ready ≡ true) × (self.new.parts.used ≡ 4096)
+        }
+    {
+        let p = &mut self.parts;
+        // Carry at most an unfinished UTF-8 scalar into the next window.
+        if self.ready {
+            p.bytes[..].copy_within(p.checked..p.used, 0);
+            p.used -= p.checked;
+            p.checked = 0;
+            self.first = false;
+        }
+        let room = (4096 - p.used).min(bytes.len());
+        let n = self.remaining.min(room as u64) as usize;
+        append(&mut p.bytes, p.used, &bytes[..n], p.key);
+        p.used += n;
+        p.key = rotate(p.key, n);
+        self.remaining -= n as u64;
+        let done = p.last && self.remaining == 0;
+        p.checked = if p.kind == 1 {
+            match validate(&p.bytes[p.checked..p.used], done) {
+                Ok(valid) => p.checked + valid,
+                Err(code) => return Err(code),
+            }
+        } else {
+            p.used
+        };
+        self.ready = done || (p.used == 4096 && self.remaining != 0);
+        Ok(n)
+    }
+
+    /// Read once per positive consume. Reset after the last chunk.
+    #[total]
+    pub fn chunk(&self) -> Option<Chunk<'_>>
+        ensures bound {
+            (c : _) → result ≡ Some c →
+            (length c.bytes.now ≤ 4096) × (c.bytes.now ≡ take self.now.parts.checked self.now.parts.bytes)
+        }
+        ensures final_chunk {
+            (c : _) → result ≡ Some c → c.last ≡ true →
+            (self.now.remaining ≡ 0) × (self.now.parts.last ≡ true)
+        }
+    {
+        if !self.ready || self.parts.checked > 4096 {
+            return None;
+        }
+        Some(Chunk {
+            opcode: if self.parts.kind == 1 { Opcode::Text } else { Opcode::Binary },
+            bytes: &self.parts.bytes[..self.parts.checked],
+            first: self.first,
+            last: self.parts.last && self.remaining == 0,
+        })
+    }
+
+    #[total]
+    pub fn message(&self) -> Option<(Opcode, &[u8])> {
+        if self.total == 0 { self.parts.message() } else { None }
+    }
+}
+
+impl<'a> Chunk<'a> {
+    /// Echo this window with the original kind and continuation flags.
+    #[total]
+    pub fn echo(&self, out: &mut Output<'_>) -> bool
+        ensures fits { result ≡ true → out.new.len ≤ length out.old.bytes.old }
+        ensures grows { result ≡ true → out.old.len < out.new.len }
+        ensures preserve { result ≡ false → out.new.bytes.old ≡ out.old.bytes.old }
+    {
+        let kind = match self.opcode {
+            Opcode::Text => 1u8,
+            Opcode::Binary => 2u8,
+            _ => return false,
+        };
+        let op = if self.first { kind } else { 0 };
+        let op = if self.last { op + 128 } else { op };
+        if out.overflow || out.len > out.bytes.len() {
+            return false;
+        }
+        match framing::write_frame(&mut out.bytes[out.len..], op, self.bytes) {
+            None => false,
+            Some(0) => {
+                out.overflow = true;
+                false
+            }
+            Some(n) => {
+                out.len += n;
+                true
+            }
+        }
+    }
+}
