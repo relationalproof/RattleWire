@@ -271,6 +271,11 @@ impl Assembly {
             specs.Read (take self.old.used self.old.bytes) (take self.new.used self.new.bytes)
                 buf.now self.old.key self.new.key (self.old.end - self.old.used) (self.new.end - self.new.used) n
         }
+        ensures failed_read {
+            result ≡ Err 1007 →
+            (n : ℕ) × (0 < n) × specs.Read (take self.old.used self.old.bytes) (take self.new.used self.new.bytes)
+                buf.now self.old.key self.new.key (self.old.end - self.old.used) (self.new.end - self.new.used) n
+        }
         ensures window {
             (n : ℕ) → result ≡ Ok n → specs.TextWindow self.old.kind self.old.checked self.old.bytes →
             specs.TextWindow self.new.kind self.new.checked self.new.bytes

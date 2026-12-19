@@ -289,6 +289,19 @@ impl Stream {
                 (specs.unread self.old.total self.old.remaining self.old.parts.end self.old.parts.used)
                 (specs.unread self.new.total self.new.remaining self.new.parts.end self.new.parts.used) n
         }
+        ensures failed_read {
+            result ≡ Err 1007 →
+            specs.Live self.old.total self.old.remaining self.old.ready self.old.parts.kind
+                self.old.parts.used self.old.parts.end self.old.parts.checked →
+            specs.cursors self.old.total self.old.remaining self.old.ready
+                self.old.parts.kind self.old.parts.end self.old.parts.used →
+            (n : ℕ) × (0 < n) × specs.Read
+                (specs.pending self.old.ready self.old.parts.checked self.old.parts.used self.old.parts.bytes)
+                (take self.new.parts.used self.new.parts.bytes)
+                buf.now self.old.parts.key self.new.parts.key
+                (specs.unread self.old.total self.old.remaining self.old.parts.end self.old.parts.used)
+                (specs.unread self.new.total self.new.remaining self.new.parts.end self.new.parts.used) n
+        }
         ensures first {
             (n : ℕ) → result ≡ Ok n → 0 < n →
             (self.old.ready ≡ false → self.new.first ≡ self.old.first) ×
@@ -378,6 +391,16 @@ impl Stream {
         }
         ensures payload {
             (n : ℕ) → result ≡ Ok n →
+            specs.Payload
+              (specs.pending self.old.ready self.old.parts.checked self.old.parts.used self.old.parts.bytes)
+              (take self.new.parts.used self.new.parts.bytes) bytes.now self.old.parts.key self.new.parts.key n
+        }
+        ensures failed_payload {
+            result ≡ Err 1007 → (n : ℕ) × (n ≤ length bytes.now) ×
+            (self.new.remaining + n ≡ self.old.remaining) ×
+            (0 < self.old.remaining → 0 < length bytes.now →
+              (self.old.ready ≡ true → self.old.parts.used ≤ self.old.parts.checked + 3) →
+              (self.old.ready ≡ false → self.old.parts.used < 4096) → 0 < n) ×
             specs.Payload
               (specs.pending self.old.ready self.old.parts.checked self.old.parts.used self.old.parts.bytes)
               (take self.new.parts.used self.new.parts.bytes) bytes.now self.old.parts.key self.new.parts.key n

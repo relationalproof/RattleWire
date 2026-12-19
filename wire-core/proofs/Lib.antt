@@ -1,5 +1,8 @@
 from RattleGenerated.Prelude use ThisTarget
 mod proofs ⦃this_target : ThisTarget⦄ where
+from Rattle.wire_core.crate.needs use fragments-streaming-impl-Stream-consume-returns-in-Err-2-clause-failed_read-goal
+from Rattle.wire_core.crate.needs use fragments-streaming-impl-Stream-fill-returns-in-Err-clause-failed_payload-goal
+from Rattle.wire_core.crate.needs use fragments-impl-Assembly-consume-returns-in-Err-2-clause-failed_read-goal
 from Rattle.wire_core.crate.needs use fragments-streaming-impl-Stream-consume-returns-in-Err-2-clause-rejected-goal
 from Rattle.wire_core.crate.needs use fragments-streaming-impl-Stream-fill-returns-in-Err-clause-rejected-goal
 from Rattle.wire_core.crate.needs use fragments-impl-Assembly-consume-returns-in-Err-2-clause-rejected-goal
@@ -703,3 +706,26 @@ fragments-streaming-impl-Stream-consume-returns-in-Err-2-clause-rejected known f
   let bad = known.fill.ensures.rejected (grind)
   in let invalid = bad.2 (grind utf8_empty)
   in (grind, grind, grind, λ tail done. invalid tail (λ fin empty. done fin (grind auto)))
+
+pub fragments-impl-Assembly-consume-returns-in-Err-2-clause-failed_read {𝓁} : fragments-impl-Assembly-consume-returns-in-Err-2-clause-failed_read-goal {𝓁}
+fragments-impl-Assembly-consume-returns-in-Err-2-clause-failed_read known failed =
+  let frame = known.if-used-end-2
+  in (frame.head + known.min-n.result, grind,
+     (frame.head, frame.self-key, grind, grind, grind,
+      (grind lengths, grind (lengths, take-take),
+       (λ j inside. grind (lengths, elements, known.append.ensures.decoded j)),
+       λ i lane. grind (known.rotate-key.ensures.phase i))))
+
+pub fragments-streaming-impl-Stream-fill-returns-in-Err-clause-failed_payload {𝓁} : fragments-streaming-impl-Stream-fill-returns-in-Err-clause-failed_payload-goal {𝓁}
+fragments-streaming-impl-Stream-fill-returns-in-Err-clause-failed_payload known failed =
+  (known.n.result, grind lengths, grind, grind,
+    (grind lengths, grind (lengths, drop-take, take-take, take-append_of_le),
+      (λ j inside. grind (lengths, elements, known.append.ensures.decoded j)),
+      λ i lane. grind (known.rotate-key.ensures.phase i)))
+
+pub fragments-streaming-impl-Stream-consume-returns-in-Err-2-clause-failed_read {𝓁} : fragments-streaming-impl-Stream-consume-returns-in-Err-2-clause-failed_read-goal {𝓁}
+fragments-streaming-impl-Stream-consume-returns-in-Err-2-clause-failed_read known failed live cursors =
+  let frame = known.after-if-remaining-eq0
+  in let applied = known.fill.ensures.failed_payload (grind)
+  in (frame.head + applied.0, grind (auto, lengths, applied.3),
+      (frame.head, frame.self-parts-key, grind, grind lengths, grind, grind applied.4))
