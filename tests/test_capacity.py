@@ -57,10 +57,15 @@ class CapacityTests(unittest.TestCase):
         evidence = json.loads(Path("results/capacity-probes.json").read_text())
         run = json.loads(Path("results/capacity-timing.json").read_text())
         self.assertEqual(evidence["sha256"], {str(n): run["sha256"][str(n)] for n in SIZES})
+        repeat = json.loads(Path("results/capacity-repeat.json").read_text())
+        for key in ("kernel", "connections", "seconds", "sha256", "cache", "perf"):
+            self.assertEqual(run[key], repeat[key])
         self.assertTrue(run["cache"])
-        with redirect_stdout(StringIO()) as output:
-            compare(run)
-        self.assertEqual(output.getvalue().count("observed paired"), 3 * len(CASES))
+        self.assertTrue(set(run["isolation"]["selected"]).isdisjoint(repeat["isolation"]["selected"]))
+        for data in (run, repeat):
+            with redirect_stdout(StringIO()) as output:
+                compare(data)
+            self.assertEqual(output.getvalue().count("observed paired"), 3 * len(CASES))
         rows = run["rows"]
         rows[0], rows[1] = rows[1], rows[0]
         with self.assertRaisesRegex(ValueError, "schedule"):
