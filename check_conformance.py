@@ -1,5 +1,6 @@
 """Executable compatibility cases for the supported HTTP and WebSocket subset."""
 import http.client
+import random
 import shutil
 import socket
 import subprocess
@@ -153,6 +154,41 @@ def fragmented_cases(addr):
             assert s.recv(1) == b""
 
 
+def mixed_messages(addr):
+    # Generate the expected replies from complete messages, independently
+    # of fragment lengths and write boundaries. Include empty continuations.
+    rng = random.Random(6455)
+    with connect(addr) as s:
+        s.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+        upgrade(s)
+        for _ in range(8):
+            wire = bytearray()
+            expected = bytearray()
+            for index in range(16):
+                text = index % 2 == 0
+                if text:
+                    body = "分片🌙".encode() * rng.randrange(300)
+                else:
+                    body = rng.randbytes(rng.randrange(4097))
+                cuts = [0] + sorted(rng.randrange(len(body) + 1)
+                                    for _ in range(rng.randrange(1, 9))) + [len(body)]
+                for i, (start, end) in enumerate(zip(cuts, cuts[1:])):
+                    final = i == len(cuts) - 2
+                    opcode = (1 if text else 2) if i == 0 else (128 if final else 0)
+                    wire.extend(frame(opcode, body[start:end]))
+                    if not final and rng.randrange(3) == 0:
+                        token = rng.randbytes(7)
+                        wire.extend(frame(137, token))
+                        expected.extend(frame(138, token, False))
+                expected.extend(frame(129 if text else 130, body, False))
+            offset = 0
+            while offset < len(wire):
+                end = offset + rng.randrange(1, 2300)
+                s.sendall(wire[offset:end])
+                offset = end
+            assert receive(s, len(expected)) == expected
+
+
 if __name__ == "__main__":
     node = shutil.which("node")
     if node and subprocess.check_output(
@@ -165,6 +201,7 @@ if __name__ == "__main__":
             http_cases(addr)
             websocket_cases(addr)
             fragmented_cases(addr)
+            mixed_messages(addr)
             if node:
                 subprocess.run([node, "tests/interop.mjs", str(addr[1])], check=True, timeout=10)
             print(binary, mode or "native", "compatibility cases passed", flush=True)
