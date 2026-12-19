@@ -1,0 +1,107 @@
+#![dialect(Rattle)]
+
+use super::{Chunk, Stream};
+use std::marker::Unconditional;
+
+/// A linear handoff. Neither Drop nor Copy is implemented. The private
+/// fields can be consumed only by passing one visitor to visit().
+pub struct Delivery<'a> {
+    data: Chunk<'a>,
+    streamed: bool,
+}
+
+impl<'a> Delivery<'a> {
+    #[inline(always)]
+    pub fn visit<R, F: FnOnce(Chunk<'a>, bool) -> R + Unconditional>(self, visitor: F) -> R {
+        let Self { data, streamed } = self;
+        visitor(data, streamed)
+    }
+}
+
+impl Stream {
+    /// Commit this read to the batch cursor before releasing a delivery.
+    /// An unchanged cursor means wait. An advanced cursor with no delivery
+    /// means the decoder needs more payload or another continuation.
+    #[total]
+    pub fn dispatch<'a>(&'a mut self, input: &[u8], cursor: &mut usize, limit: u64)
+        -> Result<Option<Delivery<'a>>, u16>
+        ensures range {
+            (d : _) → result ≡ Ok d →
+            (cursor.old ≤ cursor.new) × (cursor.new ≤ length input.now)
+        }
+        ensures error { (code : ℕ) → result ≡ Err code → cursor.new ≡ cursor.old }
+        ensures wait {
+            (d : _) → result ≡ Ok d → cursor.new ≡ cursor.old →
+            (d ≡ None) × (self.new ≡ self.old)
+        }
+        ensures chain {
+            (d : _) → result ≡ Ok d →
+            specs.cursors self.old.total self.old.remaining self.old.ready
+                self.old.parts.kind self.old.parts.end self.old.parts.used →
+            specs.cursors self.new.total self.new.remaining self.new.ready
+                self.new.parts.kind self.new.parts.end self.new.parts.used
+        }
+        ensures read {
+            (d : _) → result ≡ Ok d → cursor.old < cursor.new →
+            specs.cursors self.old.total self.old.remaining self.old.ready
+                self.old.parts.kind self.old.parts.end self.old.parts.used →
+            specs.Read
+                (specs.pending self.old.ready self.old.parts.checked self.old.parts.used self.old.parts.bytes)
+                (take self.new.parts.used self.new.parts.bytes)
+                (drop cursor.old input.now) self.old.parts.key self.new.parts.key
+                (specs.unread self.old.total self.old.remaining self.old.parts.end self.old.parts.used)
+                (specs.unread self.new.total self.new.remaining self.new.parts.end self.new.parts.used)
+                (cursor.new - cursor.old)
+        }
+        ensures event {
+            (d : _) → result ≡ Ok (Some d) →
+            (cursor.old < cursor.new) × (length d.data.bytes.now ≤ 4096) ×
+            (self.new.parts.kind ≡ 1 → d.data.opcode ≡ types.Text) ×
+            (self.new.parts.kind ≡ 2 → d.data.opcode ≡ types.Binary)
+        }
+        ensures streamed {
+            (d : _) → result ≡ Ok (Some d) → d.streamed ≡ true →
+            (self.new.total ≢ 0) × (self.new.ready ≡ true) ×
+            (d.data.bytes.now ≡ take self.new.parts.checked self.new.parts.bytes) ×
+            (d.data.first ≡ self.new.first) ×
+            (d.data.last ≡ true → self.new.parts.checked ≡ self.new.parts.used) ×
+            (d.data.last ≡ true → (self.new.parts.last ≡ true) × (self.new.remaining ≡ 0)) ×
+            (self.new.parts.last ≡ true → self.new.remaining ≡ 0 → d.data.last ≡ true)
+        }
+        ensures whole {
+            (d : _) → result ≡ Ok (Some d) → d.streamed ≡ false →
+            (self.new.total ≡ 0) × (self.new.parts.last ≡ true) ×
+            (self.new.parts.used ≡ self.new.parts.end) ×
+            (d.data.first ≡ true) × (d.data.last ≡ true) ×
+            (d.data.bytes.now ≡ take self.new.parts.used self.new.parts.bytes)
+        }
+        ensures no_skip {
+            result ≡ Ok None → cursor.old < cursor.new →
+            (self.new.total ≢ 0 → self.new.ready ≡ false) ×
+            (self.new.total ≡ 0 → self.new.parts.last ≡ true → self.new.parts.used ≢ self.new.parts.end)
+        }
+    {
+        if *cursor > input.len() {
+            return Err(1011);
+        }
+        let n = match self.consume(&input[*cursor..], limit) {
+            Err(code) => return Err(code),
+            Ok(0) => return Ok(None),
+            Ok(n) => n,
+        };
+        *cursor += n;
+        if self.total == 0 {
+            return match self.parts.message() {
+                Some((opcode, bytes)) => Ok(Some(Delivery {
+                    data: Chunk { opcode, bytes, first: true, last: true },
+                    streamed: false,
+                })),
+                None => Ok(None),
+            };
+        }
+        match self.chunk() {
+            Some(data) => Ok(Some(Delivery { data, streamed: true })),
+            None => Ok(None),
+        }
+    }
+}

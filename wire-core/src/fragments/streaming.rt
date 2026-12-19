@@ -1,4 +1,5 @@
 #![dialect(Rattle)]
+pub mod dispatch;
 
 use super::{append, rotate, validate, Assembly, Opcode};
 use crate::{framing, Output};
