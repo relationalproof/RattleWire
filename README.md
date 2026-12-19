@@ -183,6 +183,12 @@ backend fails the full suite.
 
 ## Benchmark findings
 
+The [4 KiB forwarding study](benchmarks/FORWARDING.md) includes 116
+socket trials and a hot-buffer benchmark. The public codec build measured
+377,582 → 379,467 replies/s (+0.5%) and 346 → 299 µs p99 against
+the previous v0.4 build over eight pairs. An extra 4,100-byte copy added
+about 18 ns in the isolated test. Host scheduling varied across trials.
+
 The [v0.4 protocol study](benchmarks/PROOFS.md) records 164 trials against
 v0.3. The final build reduced user instructions per WebSocket reply in
 all four workloads. Batches of 32 × 126 bytes gained 2.1% throughput

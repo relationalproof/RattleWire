@@ -57,6 +57,6 @@ with interleaved controls, proving acceptance of valid inputs, handshake
 verification and the connection Close state machine. Extensions and
 HTTP bodies remain unsupported.
 
-The [v0.4 benchmark](benchmarks/PROOFS.md) also leaves a performance
-question open. Recheck the higher 4 KiB p99 with longer runs and
-isolated cores before drawing conclusions about tail latency.
+The [4 KiB study](benchmarks/FORWARDING.md) measures the copy cost and
+scheduler wait separately. Repeat on reserved cores before attributing
+changes in tail latency to the codec.
