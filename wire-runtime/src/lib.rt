@@ -49,38 +49,40 @@ impl Buffers {
         // pipeline can fill scratch repeatedly without another read event.
         let mut pending = writable;
         loop {
-            let mut length = 0;
-            if !pending {
+            let (bytes, mut sent, inline, more) = if pending {
+                let inline = self.inline_end != 0;
+                let bytes = if inline {
+                    &self.input[..self.inline_end]
+                } else {
+                    self.output.as_slice()
+                };
+                (bytes, self.sent, inline, self.more)
+            } else {
                 let mut out = protocol::Output::new(scratch);
-                let (used, inline, more) = protocol::dispatch(
+                let (used, start, more) = protocol::dispatch(
                     handler,
                     &mut self.mode,
                     &mut self.input[..self.filled],
                     &mut out,
                     true,
                 );
-                length = out.length();
-                self.more = more;
-                if let Some(start) = inline {
-                    self.sent = start;
-                    self.inline_end = used;
+                let length = out.length();
+                if let Some(offset) = start {
+                    // Inline forwarding consumes the entire read.
+                    self.filled = 0;
+                    (&self.input[..used], offset, true, false)
+                } else {
+                    if used > 0 && used < self.filled {
+                        self.input.copy_within(used..self.filled, 0);
+                    }
+                    self.filled -= used;
+                    (&scratch[..length], 0, false, more)
                 }
-                if used > 0 && used < self.filled {
-                    self.input.copy_within(used..self.filled, 0);
-                }
-                self.filled -= used;
-            }
-            let bytes = if self.inline_end != 0 {
-                &self.input[..self.inline_end]
-            } else if pending {
-                self.output.as_slice()
-            } else {
-                &scratch[..length]
             };
-            while self.sent < bytes.len() {
-                match socket.write(&bytes[self.sent..]) {
+            while sent < bytes.len() {
+                match socket.write(&bytes[sent..]) {
                     Ok(0) => return false,
-                    Ok(n) => self.sent += n,
+                    Ok(n) => sent += n,
                     Err(e) => {
                         if e.kind() == io::ErrorKind::Interrupted {
                             continue;
@@ -88,22 +90,30 @@ impl Buffers {
                         if e.kind() != io::ErrorKind::WouldBlock {
                             return false;
                         }
-                        if !pending && self.inline_end == 0 {
-                            self.output.extend_from_slice(&scratch[self.sent..length]);
+                        // Persist the cursor only when the socket blocks.
+                        self.more = more;
+                        if inline {
+                            self.inline_end = bytes.len();
+                            self.sent = sent;
+                        } else if pending {
+                            self.sent = sent;
+                        } else {
+                            self.output.extend_from_slice(&scratch[sent..bytes.len()]);
                             self.sent = 0;
                         }
                         return writable || poller::watch(ep, fd, false, true);
                     }
                 }
             }
-            self.output.clear();
-            self.sent = 0;
-            self.inline_end = 0;
-            if !self.more {
+            if pending {
+                self.output.clear();
+                self.inline_end = 0;
+                pending = false;
+            }
+            if !more {
                 return !matches!(self.mode, Mode::Closing)
                     && (!writable || poller::watch(ep, fd, false, false));
             }
-            pending = false;
         }
     }
 }
