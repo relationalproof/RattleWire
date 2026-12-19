@@ -116,6 +116,50 @@ fn header_states() {
     }
 }
 
+// The first occurrence still counts when the second one is at the
+// header limit. Values agree after trimming or are identical on the wire.
+fn singletons() {
+    let first: [&[u8]; 3] = [b"Host: x\r\n", b"Sec-WebSocket-Version: 13\r\n",
+        b"Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n"];
+    let mixed: [&[u8]; 3] = [b"hOsT:\tx \r\n", b"seC-webSocket-VERSION:13\t\r\n",
+        b"SEC-websocket-kEY:\tdGhlIHNhbXBsZSBub25jZQ==\r\n"];
+    let next = b"GET /next HTTP/1.1\r\nHost: ok\r\n\r\n";
+    let mut buf = [b'a'; 8256];
+    for kind in 0..3 {
+        let start: &[u8] = if kind == 0 { b"GET / HTTP/1.1\r\n" } else {
+            b"GET / HTTP/1.1\r\nHost: x\r\n"
+        };
+        buf[..start.len()].copy_from_slice(start);
+        for order in 0..4 {
+            let a = if order & 1 == 0 { first[kind] } else { mixed[kind] };
+            let b = if order & 2 == 0 { first[kind] } else { mixed[kind] };
+            let after = start.len() + a.len();
+            buf[start.len()..after].copy_from_slice(a);
+            for gap in 0..3 {
+                let pos = if gap == 0 { after } else if gap == 1 {
+                    after + 5
+                } else { 8192 - b.len() - 2 };
+                if gap != 0 {
+                    buf[after..after + 2].copy_from_slice(b"X:");
+                    for i in after + 2..pos - 2 { buf[i] = b'a'; }
+                    buf[pos - 2..pos].copy_from_slice(b"\r\n");
+                }
+                let end = pos + b.len() + 2;
+                buf[pos..end - 2].copy_from_slice(b);
+                buf[end - 2..end].copy_from_slice(b"\r\n");
+                buf[end..end + next.len()].copy_from_slice(next);
+                assert!(http::parse(&buf[..end - 1]).unwrap().is_none());
+                assert!(http::parse(&buf[..end + next.len()]).is_err());
+                // Turn only the second name into an unrelated, legal field.
+                buf[pos] = b'Z';
+                let req = http::parse(&buf[..end + next.len()]).unwrap().unwrap();
+                assert!(req.consumed == end && req.accept.is_none());
+                assert!(http::parse(&buf[end..end + next.len()]).unwrap().unwrap().target == "/next");
+            }
+        }
+    }
+}
+
 fn check_field(input: &[u8], allowed: bool) {
     match http::parse(input) {
         Ok(Some(req)) => assert!(allowed && req.consumed == input.len()),
@@ -344,6 +388,7 @@ fn main() {
     requests();
     request_lines();
     header_states();
+    singletons();
     field_syntax();
     opening_handshake();
     frames();
