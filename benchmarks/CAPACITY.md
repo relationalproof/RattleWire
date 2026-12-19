@@ -401,3 +401,82 @@ decision.
 ```sh
 python3 -B -m benchmarks.confirm_capacity --report results/options-2core-isolated
 ```
+
+### Ten-second two-core follow-up
+
+**Inconclusive at the final stage.** Keep the 8,192-byte default.
+The same [binaries](../results/options-2core-10s/hashes.json), two-core
+placement, 32 connections and alternating pairs ran through all four
+stages. Each trial now had ten timed seconds. The
+[partition snapshots](../results/options-2core-10s/partition.json)
+show the temporary reservation and restoration. The strict limits
+were unchanged. All five A/A controls passed. For 4 KiB × 1, the
+relative MAD fell from 3.33% in the earlier run to 0.35% here.
+The identical settings still favored the `after` label in all six
+pairs by a median 1.32%. Treat small A/B differences cautiously.
+
+The rate column is the median of six paired changes from 8,192 to
+8,256 bytes. The other percentages show relative MAD and peak busy
+time across the two SMT siblings. All 120 trials are included.
+
+| Payload × batch | A/A MAD | A/B rate | A/B MAD | Peak sibling in A/B | A/B result |
+| --- | ---: | ---: | ---: | ---: | --- |
+| 4 KiB × 1 | 0.35% | −0.13% | 1.01% | 0.67% | Pass |
+| 4 KiB × 2 | 1.30% | +25.35% | 0.25% | 0.58% | Pass |
+| 1 KiB × 8 | 0.50% | +25.89% | 0.34% | 15.83% | Inconclusive |
+| 64 B × 64 | 0.88% | −0.14% | 0.70% | 6.08% | Inconclusive |
+| 64 B × 118 | 1.23% | +0.06% | 1.30% | 0.48% | Pass |
+
+At 4 KiB × 2 the larger buffer won six of six pairs. Median worker
+CPU time per message fell from 4,388 to 2,873 ns (−34.53%) and the
+median batch p99 fell from 936 to 751 µs. This workload needed half
+as many reads and sends in the separate [socket trace](#one-executable).
+
+Only three trials crossed a scheduling limit. They ran consecutively
+in round three of the [batch comparison](../results/options-2core-10s/batches-comparison.json).
+CPU 10, the client's sibling, was 14.84% and 15.83% busy during the
+1 KiB × 8 pair, then 6.08% busy on the 64 B × 64 baseline. The limit
+is 5% per trial. Worker runnable wait peaked below 0.03% across the
+run. The archive records total activity per sibling. The per-state
+breakdown was added afterwards, so the cause of this burst is unknown.
+
+#### Frequency and temperature during the controls
+
+Each row below compares 8,256 bytes against itself. The last four columns
+show Pearson correlations between paired throughput changes and paired
+sensor changes. The range omits one pair at a time. Each full estimate
+uses only six pairs.
+
+| Payload × batch | Worker MHz | Worker range | Client MHz | Tctl |
+| --- | ---: | ---: | ---: | ---: |
+| 4 KiB × 1 | +0.88 | +0.80 to +0.97 | +0.86 | −0.92 |
+| 4 KiB × 2 | +0.97 | +0.96 to +1.00 | +0.97 | −0.97 |
+| 1 KiB × 8 | +0.92 | +0.89 to +0.97 | +0.91 | −0.78 |
+| 64 B × 64 | +0.97 | +0.91 to +0.99 | +0.97 | −0.98 |
+| 64 B × 118 | +0.39 | +0.12 to +0.75 | +0.37 | −0.36 |
+
+In four controls, the faster side generally had higher sampled
+frequencies on both cores and lower Tctl. Removing any single pair
+kept the worker correlation at or above +0.80 for those workloads.
+At 64 B × 118 the relationship was weaker. For example, the first
+pair differed by 5.38% in throughput and just 0.04% in mean worker
+frequency.
+
+The cores moved together, so these samples cannot separate client
+speed from worker speed or establish thermal throttling. The earlier
+two-second run had no sensor trace. Time of day, background load,
+sampling and trial length all differed or could have differed.
+The lower dispersion in this run cannot be attributed to trial
+length alone.
+
+The [sampler](#ten-second-trials-and-cpu-sensors) ran on CPU 0.
+Of 5,006 [readings](../results/options-2core-10s/sensors.jsonl),
+4,775 fell entirely within the inner windows, 39–40 per trial. The
+archive subtracts the first sensor timestamp from all monotonic times.
+Replay the decision (exit 3) and sensor analysis (exit 0) separately.
+
+```sh
+DIR=results/options-2core-10s
+python3 -B -m benchmarks.confirm_capacity --long --report "$DIR"
+python3 -B -m benchmarks.sensor_report "$DIR/sensors.jsonl" "$DIR"/*-*.json
+```

@@ -283,6 +283,10 @@ limit in 31 of 72 trials. A [temporary reservation](benchmarks/CAPACITY.md#tempo
 kept sibling activity below 1% in all 12 single-message control trials.
 Throughput variation still exceeded the 3% limit, so the gate stopped
 before the capacity comparison.
+In a [ten-second follow-up](benchmarks/CAPACITY.md#ten-second-two-core-follow-up)
+all five controls passed. At 4 KiB × 2, 8,256 bytes improved paired
+throughput by 25.35%. Three consecutive trials exceeded the sibling
+activity limit on other batches, leaving the overall result inconclusive.
 
 The [native regression runner and profiles](benchmarks/SCHEDULING.md)
 check CPU isolation and repeatability before comparing throughput.
