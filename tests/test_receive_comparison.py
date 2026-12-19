@@ -96,9 +96,9 @@ class ReceiveComparisonTests(unittest.TestCase):
 
 
 class ArchivedReceiveTests(unittest.TestCase):
-    def test_observed_pairs_match_the_traced_executable_and_remain_observations(self):
+    def read_observations(self, prefix):
         traced = json.loads(Path("results/native-options.json").read_text())
-        aa, ab = [json.loads(Path(f"results/options-{name}.json").read_text()) for name in ("aa", "ab")]
+        aa, ab = [json.loads(Path(f"results/{prefix}-{name}.json").read_text()) for name in ("aa", "ab")]
         for key in ("kernel", "sha256", "first_cpu", "clients", "isolation", "cases"):
             self.assertEqual(aa[key], ab[key])
         self.assertEqual(aa["sha256"]["before"]["ws_echo"], traced["sha256"]["ws_echo"])
@@ -111,6 +111,30 @@ class ArchivedReceiveTests(unittest.TestCase):
             with redirect_stdout(StringIO()) as log:
                 report(data)
             self.assertEqual(log.getvalue().count("observed paired"), 3)
+        return aa, ab
+
+    def test_observed_pairs_match_the_traced_executable_and_remain_observations(self):
+        for data in self.read_observations("options"):
             for case in data["cases"]:
                 rows = [r for r in data["rows"] if r["case"] == case]
                 self.assertTrue(isolation.paired_stats(rows, data["rounds"]).noisy())
+
+    def test_two_core_pilot_explains_control_noise_with_the_same_binaries(self):
+        aa, ab = self.read_observations("options-2core")
+        previous = json.loads(Path("results/options-aa.json").read_text())
+        self.assertEqual(aa["sha256"], previous["sha256"])
+        self.assertEqual(aa["isolation"], dict(mode="observe", selected=[1, 2], siblings=[9, 10],
+                                               unisolated=[1, 2, 9, 10]))
+        for row in aa["rows"] + ab["rows"]:
+            self.assertEqual(set(row["sibling_activity"]), {"9", "10"})
+        for case in aa["cases"]:
+            rows = [row for row in aa["rows"] if row["case"] == case]
+            stats = isolation.paired_stats(rows, aa["rounds"])
+            self.assertLessEqual(stats.wait, .05)
+            self.assertGreater(stats.busy, .05)
+            self.assertFalse(stats.stable_control())
+        for data, expected in ((aa, (2, 13, 15)), (ab, (12, 6, 16))):
+            rows = data["rows"]
+            counts = [sum(r["sibling_activity"][cpu] > .05 for r in rows) for cpu in ("9", "10")]
+            self.assertEqual((*counts, sum(r["sibling_busy"] > .05 for r in rows)), expected)
+            self.assertLessEqual(max(map(isolation.wait_share, rows)), .05)
