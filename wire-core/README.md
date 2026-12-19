@@ -24,7 +24,11 @@ target and a Host header. The target retains its query string.
   Content-Length, or `http::bad_request(&mut out)` for a 400 response.
   If the application accepts the requested route and `request.accept`
   contains a token, `http::upgrade(&mut out, &token)` writes a 101 reply.
-  Only switch to WebSocket after a successful upgrade.
+  It needs 129 free bytes. On overflow the backing bytes stay intact,
+  but the entire batch must be discarded. To queue the same reply and
+  select the next mode in one call, use `http::switch(&mut out, &token)`.
+  It returns `connection::Mode::Open` on success and `Mode::Closing` on
+  overflow. Only process frame bytes after a successful upgrade.
 
 ## WebSocket
 
@@ -154,4 +158,7 @@ checks the actual frame bytes for inline and separate destinations.
 The [stream theorem](proofs/Stream.antt) relates the concatenated
 deliveries to an independent XOR decoder, including frames split across
 reads. See its [caller assumptions](../CONFORMANCE.md#stream-conservation).
-The HTTP handshake and joined C host remain outside these guarantees.
+The [opening handshake](../CONFORMANCE.md#opening-a-websocket) checks
+parsed field decisions, the nonce, challenge and response writer. Raw
+HTTP field parsing, functional correctness of SHA-1 and digest encoding,
+and the joined C host remain outside these guarantees.

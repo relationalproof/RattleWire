@@ -70,7 +70,7 @@ requests receive 400 and close before reaching the application.
 | --- | --- |
 | `Response::Ok(body)` | 200 with a computed Content-Length. Maximum body size is 4,096 bytes. |
 | `Response::NotFound` | 404 with an empty body. |
-| `Response::Upgrade` | 101 and transition to WebSocket if the handshake is valid. Otherwise 400 and close. |
+| `Response::Upgrade` | An eligible request enters WebSocket mode once the [complete 101 response](../CONFORMANCE.md#opening-a-websocket) is queued. An ineligible request gets 400 and closes. Output overflow discards the batch and closes. |
 | `Response::BadRequest` | 400 and close. |
 | `Response::Error` or oversized body | 500 and close. |
 

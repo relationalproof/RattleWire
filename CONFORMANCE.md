@@ -31,6 +31,34 @@ and [proof steps](wire-core/proofs/Lib.antt) are part of the build.
 | [Stream dispatch](wire-core/src/fragments/streaming/dispatch.rt) | Success bounds the cursor. Waiting preserves decoder state and produces no delivery. A delivery implies positive progress and carries the ready chunk or completed whole message. Errors preserve the cursor. |
 | [Batch handling](wire-core/src/batch.rt) | Early flush requires a proper input prefix, an open batch and more than 12,032 queued bytes. Native compaction retains the exact unread suffix and its length. |
 
+## Opening a WebSocket
+
+The [HTTP parser](wire-core/src/http.rt) extracts the request line,
+splits fields and recognizes case-insensitive comma-separated tokens.
+These steps are tested. The following contracts start at the individual
+field values or the resulting flags.
+
+| Function | Checked property |
+| --- | --- |
+| [unique and version13](wire-core/src/handshake.rt) | The first Host, version or key insertion stores the value. A repeated insertion fails without overwriting it. The trimmed version matches exactly the two ASCII bytes for `13`. |
+| [valid_key](wire-core/src/handshake.rt) | Accepts exactly the [canonical Base64 form](wire-core/specs/Lib.antt) of a 16-byte nonce. There are 21 alphabet bytes, one of `AQgw` and two `=` bytes. |
+| [select](wire-core/src/handshake.rt) | Returns a token exactly when Host, WebSocket Upgrade, Connection Upgrade, version 13 and a canonical key are present and Connection close is absent. Missing Host always fails. An otherwise eligible handshake with a missing or invalid key fails. Other bodyless GETs reach the handler without an upgrade token. |
+| [challenge, compress and token](wire-core/src/accept.rt) | The challenge contains the original key text, GUID, padding and 480-bit length. Compression takes 64-byte blocks. Token generation requires a canonical key, terminates without panic and returns 28 bytes ending in `=`. |
+| [upgrade and switch](wire-core/src/http/response.rt) | Given a token and 129 free bytes in a healthy queue, append the exact 101 status, headers, token and final CRLF pair. Earlier replies and unused capacity are unchanged. Only success returns Open. Insufficient space or prior overflow preserves the cursor and bytes, flags overflow and returns Closing. |
+
+The [dispatcher](wire-server/src/lib.rt) calls `switch` on an application's
+upgrade request with a token. The reference route returns 400 when the
+token is absent. A custom application may still serve ordinary HTTP.
+
+The digest and Base64 output are checked against Python's `hashlib` and
+`base64`. Their functional equivalence remains unproved. The
+[socket cases](check_conformance.py) rotate the entire alphabet through
+every full sextet position, exercise all four final digits and compare
+the complete response between a pipelined GET and a Ping. The
+[codec checks](tests/codecs/src/main.rt) substitute every byte at each
+of 24 key positions and sweep 0–130 free bytes with and without a
+previously queued reply. They also exercise a previously failed queue.
+
 ## Closing a connection
 
 The [connection module](wire-core/src/connection.rt) checks the
@@ -133,8 +161,8 @@ reassembled replies with 16 streamed messages. It checks the byte count
 and cumulative callback serial after each three-window message.
 
 The proofs constrain successful results and specific failures. Acceptance
-of all valid inputs, UTF-8 validity across every streamed delivery, HTTP
-field rules, handshake calculation and the connection lifecycle remain
+of all valid inputs, UTF-8 validity across every streamed delivery, raw
+HTTP field parsing, digest equivalence and the connection lifecycle remain
 open. The native executable has a Rattle verdict with fallback disabled.
 Joined C executables have no end-to-end verdict. See
 [transport ownership](wire-runtime/README.md).
@@ -146,7 +174,7 @@ Joined C executables have no end-to-end verdict. See
 | [HTTP request line and Host](https://www.rfc-editor.org/rfc/rfc9112.html#section-3) | Origin-form GET, query preservation, missing and duplicate Host, split input, persistent requests | [Codecs](tests/codecs/src/main.rt), [socket suite](check.py), [Python HTTP client](check_conformance.py) |
 | [Field syntax](https://www.rfc-editor.org/rfc/rfc9110.html#section-5.6.2) and [line parsing](https://www.rfc-editor.org/rfc/rfc9112.html#section-5) | Accept token punctuation and horizontal tabs in values. Reject invalid names, whitespace before the colon, folding, embedded controls and mixed CRLF/LF lines | [Socket suite](check.py), [compatibility cases](check_conformance.py) |
 | HTTP limits and pipelining | Accept a complete 8192-byte header and preserve the next request. Reject an unfinished header at the cap, Content-Length and Transfer-Encoding | [Compatibility cases](check_conformance.py), [socket suite](check.py) |
-| [Opening handshake](https://www.rfc-editor.org/rfc/rfc6455.html#section-4.2) and [version field](https://www.rfc-editor.org/rfc/rfc6455.html#section-11.3.5) | Validate the example accept token, token lists, repeated version and key rejection, upgrade with an immediate frame and handler state retention | [Compatibility cases](check_conformance.py), [handler tests](check_handlers.py) |
+| [Opening handshake](https://www.rfc-editor.org/rfc/rfc6455.html#section-4.2) and [version field](https://www.rfc-editor.org/rfc/rfc6455.html#section-11.3.5) | Check 64 field combinations, repeated fields, token lists, the example and 64 generated accept replies, immediate frames and handler state retention | [Compatibility cases](check_conformance.py), [handler tests](check_handlers.py) |
 | [Frame format](https://www.rfc-editor.org/rfc/rfc6455.html#section-5.2) | Sweep all 256 first bytes with an empty masked frame. Test every incomplete prefix for each supported binary payload length, exact capacity and one byte short | [Compatibility cases](check_conformance.py), [codecs](tests/codecs/src/main.rt) |
 | [Masking](https://www.rfc-editor.org/rfc/rfc6455.html#section-5.3) and [examples](https://www.rfc-editor.org/rfc/rfc6455.html#section-5.7) | Masked Hello example, randomized masks, inline and coalesced replies, payload sizes 0 through 4096 | [Compatibility cases](check_conformance.py), [ABI harness](tests/wire_test.c), [host tests](check_ring.py) |
 | [Fragmentation](https://www.rfc-editor.org/rfc/rfc6455.html#section-5.4) | Per-frame masks, interleaved controls, UTF-8 across continuations, empty fragments, 4,096 one-byte continuations, cumulative overflow, nested messages, incomplete input and descriptor reuse | [Codecs](tests/codecs/src/main.rt), [compatibility cases](check_conformance.py), [application handlers](check_handlers.py), [Autobahn](AUTOBAHN.md) |
