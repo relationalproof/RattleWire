@@ -1,0 +1,126 @@
+#![dialect(Rattle)]
+
+// epoll user data is local to one listener and its workers. The listener
+// uses zero. Client keys reserve the low twelve bits for the slot index.
+pub const LIMIT: usize = 4096;
+
+#[total]
+pub fn issue(serial: &mut u64, fd: usize) -> Option<u64>
+    ensures accepted { result ≢ None ↔ (fd < 4096) × (serial.old < 4503599627370495) }
+    ensures rejected { result ≡ None → serial.new ≡ serial.old }
+    ensures fresh {
+        (key : ℕ) → result ≡ Some key →
+        (serial.new ≡ serial.old + 1) × (key ≡ serial.new * 4096 + fd) ×
+        (key % 4096 ≡ fd) × (4096 ≤ key) ×
+        ((previous : ℕ) → previous < (serial.old + 1) * 4096 → previous < key)
+    }
+{
+    if fd >= LIMIT || *serial >= u64::MAX / 4096 {
+        return None;
+    }
+    *serial += 1;
+    Some(*serial * 4096 + fd as u64)
+}
+
+#[total]
+#[inline(always)]
+pub fn index(key: u64) -> usize
+    ensures { (result ≡ key % 4096) × (result < 4096) }
+{
+    (key % 4096) as usize
+}
+
+// A slot keeps the last accepted key even when vacant. Moving a socket
+// from the acceptor inbox and retiring a client both consume it once.
+#[derive(Drop)]
+pub struct Slot<T> {
+    key: u64,
+    value: Option<T>,
+}
+
+impl<T> Slot<T> {
+    #[total]
+    pub fn new() -> Self
+        ensures { (result.key ≡ 0) × (result.value ≡ None) }
+    {
+        Self { key: 0, value: None }
+    }
+
+    #[total]
+    pub fn insert(&mut self, key: u64, value: T) -> Option<T>
+        ensures accepts { result ≡ None ↔ (self.old.value ≡ None) × (self.old.key < key) }
+        ensures installed { result ≡ None → (self.new.key ≡ key) × (self.new.value ≡ Some value) }
+        ensures refused { result ≢ None → (result ≡ Some value) × (self.new ≡ self.old) }
+    {
+        if self.value.is_some() || key <= self.key {
+            return Some(value);
+        }
+        self.key = key;
+        self.value.replace(value)
+    }
+
+    #[total]
+    #[inline(always)]
+    pub fn access(&mut self, key: u64) -> Option<&mut T>
+        ensures identity { self.new.key ≡ self.old.key }
+        ensures stale { key ≢ self.old.key → (result ≡ None) × (self.new ≡ self.old) }
+        ensures current {
+            key ≡ self.old.key →
+            (self.old.value ≡ elim result [ Some it ↦ Some it.old | None ↦ None ]) ×
+            (self.new.value ≡ elim result [ Some it ↦ Some it.new | None ↦ None ])
+        }
+    {
+        if self.key != key {
+            return None;
+        }
+        self.value.as_mut()
+    }
+
+    #[total]
+    pub fn remove(&mut self, key: u64) -> Option<T>
+        ensures identity { self.new.key ≡ self.old.key }
+        ensures stale { key ≢ self.old.key → (result ≡ None) × (self.new ≡ self.old) }
+        ensures current { key ≡ self.old.key → (result ≡ self.old.value) × (self.new.value ≡ None) }
+    {
+        if self.key == key {
+            self.value.take()
+        } else {
+            None
+        }
+    }
+}
+
+ghost { from Rattle.core.specs.Numbers.Bits use little_endian, of_little_endian };
+
+// Linux x86-64 packs a 32-bit mask and 64 bits of opaque user data.
+#[total]
+pub fn event(key: u64, writing: bool) -> [u8; 12]
+    ensures mask {
+        (writing ≡ true → take 4 result ≡ little_endian 4 4) ×
+        (writing ≡ false → take 4 result ≡ little_endian 4 1)
+    }
+    ensures data { (drop 4 result ≡ little_endian 8 key) × (of_little_endian (drop 4 result) ≡ key) }
+{
+    let mask = if writing { 4u8 } else { 1u8 };
+    let mut bytes = [mask, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+    bytes[4..12].copy_from_slice(&key.to_le_bytes());
+    bytes
+}
+
+#[total]
+#[inline(always)]
+pub fn decode(events: &[u8; 768], i: usize) -> Option<u64>
+    ensures bounded { result ≡ None ↔ 64 ≤ i }
+    ensures data {
+        (key : ℕ) → result ≡ Some key →
+        key ≡ of_little_endian (take 8 (drop (i * 12 + 4) events.now))
+    }
+{
+    if i >= 64 {
+        return None;
+    }
+    let p = i * 12 + 4;
+    let mut bytes = [0u8; 8];
+    bytes.copy_from_slice(&events[p..p + 8]);
+    Some(u64::from_le_bytes(bytes))
+}

@@ -4,10 +4,8 @@ pub fn create() -> isize {
     linux::epoll_create1(0)
 }
 
-pub fn watch(ep: u32, fd: u32, add: bool, writing: bool) -> bool {
-    let mut event = [0u8; 12];
-    event[0] = if writing { 4 } else { 1 };
-    event[4..8].copy_from_slice(&fd.to_le_bytes());
+pub fn watch(ep: u32, fd: u32, key: u64, add: bool, writing: bool) -> bool {
+    let event = super::lifecycle::event(key, writing);
     if add {
         linux::epoll_ctl_add(ep, 1, fd, Some(&event)) == 0
     } else {

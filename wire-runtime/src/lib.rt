@@ -1,6 +1,7 @@
 #![dialect(Rust)]
 
 mod poller;
+pub mod lifecycle;
 pub mod transfer;
 use transfer::{Attempt, Interest, Transfer};
 
@@ -12,8 +13,8 @@ use std::os::fd::AsRawFd;
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
-const LIMIT: usize = 4096;
-type Pending = Arc<Mutex<Vec<Option<TcpStream>>>>;
+use lifecycle::{LIMIT, Slot};
+type Pending = Arc<Mutex<Vec<Slot<TcpStream>>>>;
 
 struct Buffers {
     mode: Mode,
@@ -36,9 +37,10 @@ impl Buffers {
         spare: &mut Option<Box<protocol::Assembly>>,
         socket: &mut TcpStream,
         ep: u32,
-        fd: u32,
+        key: u64,
         scratch: &mut [u8],
     ) -> bool {
+        let fd = lifecycle::index(key) as u32;
         let interest = self.interest();
         let writable = matches!(interest, Interest::Writable);
         let mut step = match interest {
@@ -102,17 +104,17 @@ impl Buffers {
                     });
                     match attempt {
                         Some(Attempt::Wrote(_)) | Some(Attempt::Retry) => self.tx.next(self.mode),
-                        Some(Attempt::Blocked) => return writable || poller::watch(ep, fd, false, true),
+                        Some(Attempt::Blocked) => return writable || poller::watch(ep, fd, key, false, true),
                         Some(Attempt::Failed) | None => return false,
                     }
                 }
-                Step::Read => return !writable || poller::watch(ep, fd, false, false),
+                Step::Read => return !writable || poller::watch(ep, fd, key, false, false),
                 Step::Disconnect => {
                     // Half-close only after all queued replies were accepted.
                     let sent_fin = std::os::linux::shutdown(fd, 1) == 0; // SHUT_WR
                     self.filled = 0;
                     return sent_fin && self.drain_tcp
-                        && (!writable || poller::watch(ep, fd, false, false));
+                        && (!writable || poller::watch(ep, fd, key, false, false));
                 }
             };
         }
@@ -155,6 +157,7 @@ struct Acceptor {
     listener: TcpListener,
     workers: Vec<u32>,
     next: usize,
+    serial: u64,
 }
 
 impl Acceptor {
@@ -162,7 +165,7 @@ impl Acceptor {
         &mut self,
         ep: u32,
         pending: &Option<Pending>,
-        slots: &mut [Option<Client<H>>],
+        slots: &mut [Slot<Client<H>>],
     ) -> io::Result<()> {
         for _ in 0..64 {
             match poller::accept(&self.listener) {
@@ -171,20 +174,23 @@ impl Acceptor {
                     if fd >= LIMIT || socket.set_nodelay(true).is_err() {
                         continue;
                     }
+                    let key = lifecycle::issue(&mut self.serial, fd)
+                        .ok_or(io::Error::from(io::ErrorKind::Other))?;
                     if let Some(inbox) = pending {
                         // Publish before registration can wake the destination.
                         let target = self.workers[self.next];
                         self.next = (self.next + 1) % self.workers.len();
                         let mut table = inbox.lock().unwrap();
-                        table[fd] = Some(socket);
-                        if !poller::watch(target, fd as u32, true, false) {
-                            table[fd] = None;
+                        if table[fd].insert(key, socket).is_none()
+                            && !poller::watch(target, fd as u32, key, true, false) {
+                            table[fd].remove(key);
                         }
-                    } else if poller::watch(ep, fd as u32, true, false) {
-                        slots[fd] = Some(Client {
-                            socket,
-                            session: None,
-                        });
+                    } else {
+                        let client = Client { socket, session: None };
+                        if slots[fd].insert(key, client).is_none()
+                            && !poller::watch(ep, fd as u32, key, true, false) {
+                            slots[fd].remove(key);
+                        }
                     }
                 }
                 Err(e) => {
@@ -206,14 +212,14 @@ impl Acceptor {
 // The queue covers peer replies and bounded TCP drains. All waits
 // have the same duration, so insertion order is also expiry order.
 struct CloseTimers {
-    queue: Vec<(usize, Instant)>,
+    queue: Vec<(u64, Instant)>,
 }
 
 impl CloseTimers {
-    fn cancel(&mut self, fd: usize) {
+    fn cancel(&mut self, key: u64) {
         let len = self.queue.len();
         for i in 0..len {
-            if self.queue[i].0 == fd {
+            if self.queue[i].0 == key {
                 self.queue.copy_within(i + 1..len, i);
                 self.queue.truncate(len - 1);
                 return;
@@ -221,7 +227,7 @@ impl CloseTimers {
         }
     }
 
-    fn expire<H>(&mut self, slots: &mut [Option<Client<H>>]) -> u32 {
+    fn expire<H>(&mut self, slots: &mut [Slot<Client<H>>]) -> u32 {
         let len = self.queue.len();
         if len == 0 {
             return u32::MAX;
@@ -230,14 +236,17 @@ impl CloseTimers {
         let mut expired = 0;
         let mut timeout = u32::MAX;
         while expired < len {
-            let (fd, start) = self.queue[expired];
+            let (key, start) = self.queue[expired];
             let elapsed = now.duration_since(start).as_millis();
             if elapsed < 500 {
                 timeout = 500 - elapsed as u32;
                 break;
             }
-            std::os::linux::shutdown(fd as u32, 1);
-            slots[fd] = None;
+            // A timer must own this registration before it can send FIN.
+            let fd = lifecycle::index(key);
+            if let Some(client) = slots[fd].remove(key) {
+                std::os::linux::shutdown(client.socket.as_raw_fd() as u32, 1);
+            }
             expired += 1;
         }
         if expired != 0 {
@@ -249,10 +258,10 @@ impl CloseTimers {
 }
 
 fn serve<H: HttpHandler + WebSocketHandler + Default>(ep: u32, pending: Option<Pending>, mut acceptor: Option<Acceptor>) -> io::Result<()> {
-    let mut slots: Vec<Option<Client<H>>> = Vec::new();
+    let mut slots: Vec<Slot<Client<H>>> = Vec::new();
     let mut pool = Vec::new();
     for _ in 0..LIMIT {
-        slots.push(None);
+        slots.push(Slot::new());
     }
     let mut spare = None;
     let mut scratch = [0u8; protocol::OUTPUT_SIZE];
@@ -266,53 +275,56 @@ fn serve<H: HttpHandler + WebSocketHandler + Default>(ep: u32, pending: Option<P
         }
         assert!(count >= 0);
         for i in 0..count as usize {
-            let p = i * 12 + 4;
-            let fd = u32::from_le_bytes([events[p], events[p + 1], events[p + 2], events[p + 3]]);
-            if let Some(owner) = &mut acceptor {
-                if fd == owner.listener.as_raw_fd() as u32 {
+            let Some(key) = lifecycle::decode(&events, i) else { continue; };
+            if key == 0 {
+                if let Some(owner) = &mut acceptor {
                     owner.accept(ep, &pending, &mut slots)?;
+                }
+                continue;
+            }
+            let fd = lifecycle::index(key);
+            let slot = &mut slots[fd];
+            let client = if let Some(client) = slot.access(key) {
+                client
+            } else {
+                // A stale event cannot claim a newer pending handoff.
+                let Some(inbox) = &pending else { continue; };
+                let Some(socket) = inbox.lock().unwrap()[fd].remove(key) else { continue; };
+                if slot.insert(key, Client { socket, session: None }).is_some() {
                     continue;
                 }
-            }
-            let slot = &mut slots[fd as usize];
-            if slot.is_none() {
-                let inbox = pending.as_ref().unwrap();
-                let socket = inbox.lock().unwrap()[fd as usize].take().unwrap();
-                *slot = Some(Client {
-                    socket,
-                    session: None,
-                });
-            }
-            let client = slot.as_mut().unwrap();
+                slot.access(key).unwrap()
+            };
             if client.session.is_none() {
                 client.session = Some(acquire(&mut pool));
             }
             let session = client.session.as_mut().unwrap();
             let waiting = session.buffers.waiting();
             if !session.buffers.ready(
-                session.peer.as_mut().unwrap(), &mut spare, &mut client.socket, ep, fd, &mut scratch,
+                session.peer.as_mut().unwrap(), &mut spare, &mut client.socket, ep, key, &mut scratch,
             ) {
                 if waiting {
-                    timers.cancel(fd as usize);
+                    timers.cancel(key);
                 }
                 if pool.len() < 32 && session.buffers.tx.capacity() <= protocol::OUTPUT_SIZE {
                     session.peer = None;
                     pool.push(client.session.take().unwrap());
                 }
-                *slot = None;
+                slot.remove(key);
             } else if !waiting && session.buffers.waiting() {
-                timers.queue.push((fd as usize, Instant::now()));
+                timers.queue.push((key, Instant::now()));
             }
         }
     }
 }
 
 fn watch_listener(ep: u32, listener: TcpListener, workers: Vec<u32>) -> Acceptor {
-    assert!(poller::watch(ep, listener.as_raw_fd() as u32, true, false));
+    assert!(poller::watch(ep, listener.as_raw_fd() as u32, 0, true, false));
     Acceptor {
         listener,
         workers,
         next: 0,
+        serial: 0,
     }
 }
 
@@ -333,9 +345,9 @@ pub fn run<H: HttpHandler + WebSocketHandler + Default + 'static>(
     };
     let port = listener.local_addr()?.port();
     let pending = if !reuse && count > 1 {
-        let mut table: Vec<Option<TcpStream>> = Vec::new();
+        let mut table: Vec<Slot<TcpStream>> = Vec::new();
         for _ in 0..LIMIT {
-            table.push(None);
+            table.push(Slot::new());
         }
         Some(Arc::new(Mutex::new(table)))
     } else {
