@@ -56,6 +56,13 @@ pub fn finish(mode: &mut Mode, out: &mut Output<'_>, payload: &[u8]) -> bool
         (out.new.bytes.old ≡ take out.old.len out.old.bytes.old ++
           ((136 ∷ length payload.now ∷ []) ++ payload.now ++ drop out.new.len out.old.bytes.old))
     }
+    ensures fallback {
+        mode.old ≡ types.Open → ¬ (specs.close_payload payload.now) →
+        out.old.overflow ≡ false → out.old.len + 4 ≤ length out.old.bytes.old →
+        (result ≡ true) × (out.new.len ≡ out.old.len + 4) ×
+        (out.new.bytes.old ≡ take out.old.len out.old.bytes.old ++
+          ((136 ∷ 2 ∷ 3 ∷ 243 ∷ []) ++ drop out.new.len out.old.bytes.old))
+    }
     ensures once { mode.old ≢ types.Open → (mode.new ≡ mode.old) × (out.new ≡ out.old) × (result ≡ false) }
     ensures failed { result ≡ false → (out.new.len ≡ out.old.len) × (out.new.bytes.old ≡ out.old.bytes.old) }
     ensures prefix { take out.old.len out.new.bytes.old ≡ take out.old.len out.old.bytes.old }

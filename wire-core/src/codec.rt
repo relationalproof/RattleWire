@@ -20,6 +20,7 @@ pub fn decode_payload(buf: &mut [u8]) -> Result<Option<Header>, u16>
         (h.op ≡ 129) ⊎ (h.op ≡ 130) ⊎ (h.op ≡ 136) ⊎ (h.op ≡ 137) ⊎ (h.op ≡ 138)
     }
     ensures op { (h : _) → result ≡ Ok (Some h) → at_byte buf.old 0 ≡ Some h.op }
+    ensures control { (h : _) → result ≡ Ok (Some h) → 136 ≤ h.op → h.end - h.start ≤ 125 }
     ensures layout {
         (h : _) → result ≡ Ok (Some h) →
         ((h.start ≡ 6) × (h.end - h.start ≤ 125)) ⊎ ((h.start ≡ 8) × (126 ≤ h.end - h.start))

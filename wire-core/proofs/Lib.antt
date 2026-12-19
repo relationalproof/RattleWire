@@ -1,6 +1,9 @@
 from RattleGenerated.Prelude use ThisTarget
 mod proofs ⦃this_target : ThisTarget⦄ where
 
+from Rattle.wire_core.crate.needs use connection-finish-returns-clause-fallback-goal
+from Rattle.wire_core.specs use close_payload
+from RattleGenerated.Prelude use [], ◌∷◌, inl, inr, refl
 from Rattle.wire_core.crate.needs use batch-retain-returns-clause-suffix-goal
 from Rattle.wire_core.crate.needs use fragments-piece-returns-clause-declared-goal, fragments-streaming-header-returns-clause-declared-goal
 from Rattle.wire_core.crate.needs use fragments-streaming-impl-Stream-consume-returns-clause-read-goal
@@ -167,3 +170,10 @@ fragments-streaming-header-returns-clause-declared known h ok =
 pub batch-retain-returns-clause-suffix {𝓁} : batch-retain-returns-clause-suffix-goal {𝓁}
 batch-retain-returns-clause-suffix known n ok =
   (grind lengths, ext_get_or 0 _ _ (grind lengths) (λ i inside. grind (lengths, elements)))
+
+-- Status 1011 is permitted and its empty reason is valid UTF-8.
+pub connection-finish-returns-clause-fallback {𝓁} : connection-finish-returns-clause-fallback-goal {𝓁}
+connection-finish-returns-clause-fallback known =
+  let valid : close_payload (3 ∷ 243 ∷ []) =
+        inr (1011, omega, refl, omega, omega, omega, omega, inl omega, omega, ([], tt, refl))
+  in grind (valid, lengths)
