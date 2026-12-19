@@ -2,6 +2,7 @@
 
 use crate::handshake;
 ghost { from native.List use get_elem? as at_byte };
+
 #[total]
 #[inline(always)]
 fn tchar(b: u8) -> bool
@@ -174,7 +175,7 @@ pub struct Headers<'a> {
 
 impl<'a> Headers<'a> {
     #[total]
-    pub fn new() -> Self
+    fn new() -> Self
         ensures empty {
             (result.host ≡ None) × (result.version ≡ None) × (result.key ≡ None) ×
             (result.upgrade ≡ false) × (result.connection ≡ false) × (result.close ≡ false)
@@ -243,11 +244,8 @@ impl<'a> Headers<'a> {
 
     #[total]
     #[inline]
-    pub fn push(&mut self, line: &'a [u8]) -> Option<()>
-        ensures allowed {
-            result ≢ None → (n : ℕ) × specs.Field line.now n ×
-              (¬ (specs.isTransfer (take n line.now))) × (¬ (specs.isLength (take n line.now)))
-        }
+    fn push(&mut self, line: &'a [u8]) -> Option<()>
+        ensures allowed { result ≢ None → specs.Allowed line.now }
         ensures unchanged { result ≡ None → self.new ≡ self.old }
         ensures monotone {
             (self.old.close ≡ true → self.new.close ≡ true) ×
@@ -263,4 +261,29 @@ impl<'a> Headers<'a> {
         let (name, value) = split(line)?;
         self.record(identify(name)?, value)
     }
+}
+
+#[total]
+#[inline]
+fn line_end(bytes: &[u8], start: usize) -> Option<usize>
+    requires { specs.LineStart bytes.now start }
+    ensures found { (end : ℕ) → result ≡ Some end → specs.Line bytes.now start end }
+    ensures first { (end : ℕ) → specs.Line bytes.now start end → result ≡ Some end }
+{
+    let offset = core::slice::words::find_byte(b'\n', &bytes[start..])?;
+    Some(start + offset)
+}
+
+#[total]
+pub fn parse(bytes: &[u8]) -> Option<Headers<'_>>
+    ensures checked { result ≢ None → specs.Checked bytes.now (length bytes.now) }
+{
+    let mut headers = Headers::new();
+    let mut start = 0;
+    'lines: while start < bytes.len() {
+        let end = line_end(bytes, start)?;
+        headers.push(&bytes[..end][start..])?;
+        start = end + 1;
+    }
+    Some(headers)
 }

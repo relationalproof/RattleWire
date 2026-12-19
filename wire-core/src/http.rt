@@ -28,18 +28,14 @@ pub fn parse(bytes: &[u8]) -> Result<Option<Request<'_>>, ()> {
 }
 
 fn request(bytes: &[u8]) -> Option<Request<'_>> {
-    // Split on LF, then require the corresponding CR on every line.
     let header = std::str::from_utf8(bytes).ok()?.strip_suffix("\r\n")?;
-    let mut lines = header.split_terminator('\n');
-    let path = lines.next()?.strip_suffix('\r')?;
+    let (first, block) = header.split_once('\n')?;
+    let path = first.strip_suffix('\r')?;
     let target = path.strip_prefix("GET ")?.strip_suffix(" HTTP/1.1")?;
     if !target.starts_with('/') || target.as_bytes().iter().any(|b| *b <= 32 || *b == 127) {
         return None;
     }
-    let mut fields = fields::Headers::new();
-    for line in lines {
-        fields.push(line.as_bytes())?;
-    }
+    let fields = fields::parse(block.as_bytes())?;
     let close = fields.close;
     let accept = match handshake::select(
         fields.host.is_some(), fields.upgrade, fields.connection, close, fields.version, fields.key,

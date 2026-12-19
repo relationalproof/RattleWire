@@ -1,6 +1,8 @@
 from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 
+from Rattle.wire_core.crate.given use fields-parse-given
+from Rattle.wire_core.specs use Checked
 from Rattle.wire_core.crate.given use fields-boundary-given, fields-has_token-given
 from Rattle.wire_core.specs use Starts, Member
 from RattleGenerated.Prelude use ◌≢◌
@@ -84,4 +86,10 @@ fields-has_token = record {
   parts = λ now. Starts now.bytes.now now.start ×
     ((i j : ℕ) → Member now.bytes.now now.token.now i j → now.start ≤ i);
   parts-measure = λ now. length now.bytes - now.start;
+}
+
+abbrev pub fields-parse {𝓁} : fields-parse-given {𝓁, _}
+fields-parse = record {
+  lines = λ now. Checked now.bytes.now now.start;
+  lines-measure = λ now. length now.bytes - now.start;
 }

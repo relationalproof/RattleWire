@@ -1,10 +1,11 @@
 from RattleGenerated.Prelude use ThisTarget
 mod proofs ⦃this_target : ThisTarget⦄ where
 
+from Rattle.wire_core.crate.needs use fields-line_end-returns-in_err-offset-clause-first-goal, fields-line_end-returns-clause-found-goal, fields-line_end-returns-clause-first-goal
 from Rattle.wire_core.crate.needs use fields-matches_part-returns-clause-exact-goal, fields-has_token-parts-preserved-goal, fields-has_token-returns-then-end-len-clause-complete-goal
 from Rattle.wire_core.specs use Trim, Part
 from native.List use drop_of_length-le
-from RattleGenerated.Prelude use List, ℕ, ◌≤◌, ◌<◌, ◌⊎◌
+from RattleGenerated.Prelude use List, ℕ, ◌≤◌, ◌<◌, ◌⊎◌, ◌+◌
 from Rattle.wire_core.crate.needs use accept-challenge-returns-clause-padded-goal, accept-token-returns-clause-padding-goal
 from Rattle.wire_core.crate.needs use handshake-valid_key-returns-then-not-digit-clause-complete-goal, handshake-valid_key-digits-preserved-goal
 from Rattle.wire_core.crate.needs use connection-written-returns-clause-bytes-goal
@@ -239,3 +240,25 @@ pub fields-has_token-returns-then-end-len-clause-complete {𝓁} : fields-has_to
 fields-has_token-returns-then-end-len-clause-complete known entry =
   let i = entry.0 in let j = entry.1 in let hit = entry.2 in
   grind (part_order known.boundary-end.ensures.part hit.0 (known.parts.invariant.1 i j hit))
+
+-- Translate the standard library's relative find_byte offsets back
+-- to indices in the full field block.
+pub fields-line_end-returns-in_err-offset-clause-first {𝓁} : fields-line_end-returns-in_err-offset-clause-first-goal {𝓁}
+fields-line_end-returns-in_err-offset-clause-first known end line =
+  grind (lengths, elements, get_elem?-eq-get_or known.args.bytes.now 0,
+    get_elem?-eq-get_or known.index.result.now 0 {n = end - known.args.start})
+
+pub fields-line_end-returns-clause-found {𝓁} : fields-line_end-returns-clause-found-goal {𝓁}
+fields-line_end-returns-clause-found known end ok =
+  (known.requires, grind_qf, grind (lengths, get_elem?-eq-none),
+    grind (lengths, elements, get_elem?-eq-none, get_elem?-eq-get_or known.args.bytes.now 0,
+      get_elem?-eq-get_or known.index.result.now 0),
+    λ k le lt. grind (lengths, elements, get_elem?-eq-get_or known.args.bytes.now 0,
+      get_elem?-eq-get_or known.index.result.now 0 {n = k - known.args.start}))
+
+pub fields-line_end-returns-clause-first {𝓁} : fields-line_end-returns-clause-first-goal {𝓁}
+fields-line_end-returns-clause-first known end line =
+  grind (lengths, elements, get_elem?-eq-none, get_elem?-eq-get_or known.args.bytes.now 0,
+    get_elem?-eq-get_or known.index.result.now 0,
+    get_elem?-eq-get_or known.index.result.now 0 {n = end - known.args.start},
+    line.4 (known.args.start + known.in_ok-offset.field-0))

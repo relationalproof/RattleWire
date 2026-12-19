@@ -181,3 +181,22 @@ Member bytes token start end =
 
 abbrev pub Contains : List ℕ → List ℕ → Type 0
 Contains bytes token = (i : ℕ) × (j : ℕ) × Member bytes token i j
+
+-- Indices in the field block after the request line, excluding the
+-- terminating blank line. End points at LF and the field still owns CR.
+abbrev pub LineStart : List ℕ → ℕ → Type 0
+LineStart bytes i =
+  (i ≤ length bytes) × ((i ≡ 0) ⊎ (get_elem? bytes (i - 1) ≡ Some 10))
+
+abbrev pub Line : List ℕ → ℕ → ℕ → Type 0
+Line bytes i j =
+  LineStart bytes i × (i ≤ j) × (j < length bytes) × (get_elem? bytes j ≡ Some 10) ×
+  ((k : ℕ) → i ≤ k → k < j → get_elem? bytes k ≢ Some 10)
+
+abbrev pub Allowed : List ℕ → Type 0
+Allowed line = (n : ℕ) × Field line n × (¬ isTransfer (take n line)) × (¬ isLength (take n line))
+
+abbrev pub Checked : List ℕ → ℕ → Type 0
+Checked bytes cursor =
+  LineStart bytes cursor ×
+  ((i j : ℕ) → Line bytes i j → i < cursor → Allowed (drop i (take j bytes)))
