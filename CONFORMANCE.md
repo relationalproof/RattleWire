@@ -379,11 +379,11 @@ callbacks, and a directly forwarded message produces none.
 next step, stop on Close or error, and reset after the final delivery.
 The server calls `Stream::is_control` on active streams. This read-only
 predicate recognizes exactly Close, Ping and Pong at a frame boundary.
-It is false for every byte while payload remains. The native compaction
-proof covers the bytes carried into the next batch. The C host uses its own
-tested compaction path. The proofs do not cover the outer loop, the
-choice of method values at the call site, arbitrary behavior inside a
-handler, scheduling or socket writes.
+It is false for every byte while payload remains. The native buffer
+proof below covers the bytes carried into the next batch. The C host
+uses its own tested compaction path. The proofs leave open the choice of
+method values at the call site, behavior inside a handler and composition
+of these steps across the whole loop.
 An interrupted message may already have delivered a prefix.
 
 [Codec tests](tests/codecs/src/main.rt) sweep all 8,210 positions for
@@ -403,6 +403,39 @@ Digest equivalence and the connection lifecycle also remain open.
 The native executable has a Rattle verdict with fallback disabled.
 Joined C executables have no end-to-end verdict. See
 [transport ownership](wire-runtime/README.md).
+
+## Native backpressure
+
+The native [epoll loop](wire-runtime/src/lib.rt) drives the checked
+[buffer transitions](wire-runtime/src/transfer.rt). The input to
+`queued` is the buffer **after** protocol dispatch, including any
+in-place decoding or inline encoding.
+
+| Transition | Checked result |
+| --- | --- |
+| Readiness and receive | Outstanding output takes priority over reads and TCP drain. A valid read advances the visible length by the reported count and selects HTTP, WebSocket or peer Close processing according to the mode. |
+| Queue and compact | The visible input becomes exactly the suffix after `used`. An inline reply owns the tail of a fully consumed read. A continuation requires a nonempty proper prefix, pending output and a live mode. |
+| Write | The callback receives the exact nonempty unsent slice. A positive bounded count drops just that prefix. An interrupted or failed attempt keeps the state unchanged. Zero and excessive counts are rejected. |
+| Block | Inline output stays in the input array. A scratch reply moves its unsent suffix into peer storage on the first block. Replacing the worker scratch then leaves the logical reply unchanged. |
+| Resume and reset | A pending write preserves the resume flag. Once drained, the next decision consumes it and clears the queue. A closing peer disconnects. Pool reset restores HTTP mode, zero visible input, empty output and no TCP drain. |
+
+The [conservation proof](wire-runtime/proofs/Drain.antt) applies the
+same prefix relation to two separate sequences. One follows the bytes
+accepted from a queued reply. The other follows bytes consumed from a
+batch across compactions. Each next step must start with the previous
+suffix. For any finite chain, concatenating the accepted prefixes and
+the final suffix gives the initial bytes exactly. Pauses accept zero
+bytes. An empty suffix therefore implies complete, ordered consumption.
+
+This theorem assumes a linked chain. It does not show that every socket
+event produces such a chain, that a peer eventually reads, or that the
+kernel delivers acknowledged bytes to the application. An input rewrite
+between dispatches needs its own justification. The C host, syscall
+results, poll registration, handler lifetime and descriptor reuse remain
+outside the proof. The [native transfer test](tests/transfer/src/main.rt)
+exercises every split of a full 16 KiB scratch reply. The
+[host test](tests/stream_test.c) injects consecutive continuations,
+partial writes and invalid replies.
 
 ## Compatibility matrix
 
@@ -446,7 +479,7 @@ rechecked in a separate build. Increase concurrency only if memory allows.
 
 For a focused run, select modules by their names in the mutation list.
 For example, the following command runs 33 boundary, masking and codec
-checks. Omitting `--modules` runs all 160 cases.
+checks. Omitting `--modules` runs all 180 cases.
 
 ```sh
 python3 -B check_proof.py --jobs 4 --modules limits scan framing codec decoding websocket masking
@@ -465,6 +498,12 @@ Each isolated copy targets the corresponding core or server library.
 
 ```sh
 python3 -B check_proof.py --jobs 4 --modules fragments/streaming/dispatch handoff
+```
+
+These 20 changes target native buffer transitions and the finite-chain proof.
+
+```sh
+python3 -B check_proof.py --jobs 4 --modules transfer proofs/Drain.antt
 ```
 
 `python3 -B check_conformance.py` runs the compatibility cases against

@@ -141,8 +141,11 @@ advances the cursor before issuing a single-use delivery. The checked
 [handler handoff](CONFORMANCE.md#handler-handoff) selects one callback
 per data delivery, except for whole binary messages opted into direct
 forwarding. It checks payload bytes, chunk flags and the returned action.
-The outer loop and application code remain separate obligations. Native epoll
-preserves the exact unread suffix when compacting its input buffer.
+Native epoll uses [checked buffer transitions](CONFORMANCE.md#native-backpressure)
+to preserve the unread input and offer only the unsent bytes after a
+short write. A finite chain of successful writes and pauses conserves
+each queued reply. Socket behavior, the full loop and application code
+remain separate obligations.
 The [Close state machine](CONFORMANCE.md#closing-a-connection) checks
 the reply bytes, terminal dispatch decisions and short write cursors.
 A handler-initiated Close waits up to 500 ms for the peer after the
@@ -202,9 +205,10 @@ per Bazel invocation. See [reproduction details](CONFORMANCE.md#reproduce).
 | Test | What it checks |
 | --- | --- |
 | [Core API checks](tests/codecs/src/main.rt) | Checks partial HTTP input, 4,352 request-line substitutions, 10,240 field combinations and rotations, 36 singleton pairs, 512 field byte substitutions, 6,144 nonce substitutions, 262 upgrade capacity cases, 262,144 header and Close cases, 25 consecutive frame pairs and 8,423,180 incomplete binary frame prefixes for payloads through 4,096 bytes. Tests exact and short output buffers, 4,105 splits of a first fragment and all 8,210 split positions in the streaming text fixture. |
+| [Native transfer tests](tests/transfer/src/main.rt) | All 16,385 split positions in a 16 KiB write, retries, replacement of worker scratch, inline Close, invalid completions and reset. |
 | [Transport unit tests](tests/stream_test.c) | Partial writes, in-place replies, leftover input and invalid parser results. Requires 100% line and branch coverage of **`stream.c` only**. |
 | [Parser boundary tests](tests/wire_test.c) | Calls the exported Rattle parser with exact and undersized buffers at every binary payload length. Checks sentinels, an incomplete suffix and in-place replies. |
-| [Proof regression](check_proof.py) | 160 targeted mistakes in isolated copies must trigger their expected proof or type diagnostics. |
+| [Proof regression](check_proof.py) | 180 targeted mistakes in isolated copies must trigger their expected proof or type diagnostics. |
 | [Compatibility tests](check_conformance.py) | Tests HTTP field grammar, the header limit, 128 ordinary-route and 64 upgrade-route field combinations, 64 independently computed accept tokens, all 256 first frame bytes, a standard masking example and independent clients across three backends. |
 | [Autobahn](AUTOBAHN.md) | Optional Docker run with 246 cases on each backend. Each had 243 strict passes, three informational cases and zero failures in the archived run. [Case 3.4](AUTOBAHN.md#case-34-during-dispatcher-testing) passed 1,000 consecutive repeats per backend after the TCP drain change. |
 | [Handler integration](check_handlers.py) | Runs two applications on native epoll and both host loops. Checks state across upgrade, isolation, errors, callback traces with and without binary forwarding, callback counts across 8 MiB of ordered output to a slow reader, bounded Close waits, 128 simultaneous closes, reset and descriptor reuse. |

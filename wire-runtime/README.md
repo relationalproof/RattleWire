@@ -105,3 +105,18 @@ has **no end-to-end Rattle verdict**. The C event loops, buffer ownership
 across the ABI and kernel operations are tested separately. See the
 [handler tests](../check_handlers.py), [transport tests](../tests/stream_test.c)
 and [proof scope](../README.md#proof-scope).
+
+## Native buffer ownership
+
+[Buffers and Transfer](src/transfer.rt) separate the 8 KiB input owned
+by the peer from the 16 KiB scratch shared by its worker. Inline replies
+keep the input until the last byte is accepted. Other replies borrow
+scratch during the callback. A blocked write copies just the remaining
+scratch bytes into a reusable peer vector. Neither path reads again
+while output is pending. Pool reset clears logical lengths and flags.
+It does not wipe the underlying allocations.
+
+See [native backpressure](../CONFORMANCE.md#native-backpressure) for
+the checked transitions and the assumptions behind byte conservation.
+Run the deterministic short-write test with
+`./bazelw run //tests/transfer:transfer_checks`.

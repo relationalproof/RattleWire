@@ -51,7 +51,7 @@ The [single-frame decoder](CONFORMANCE.md#final-websocket-frame-decoding)
 has two-way contracts for success, incomplete input and each error code.
 A separate proof allows any suffix after the first complete frame.
 Encoding and binary forwarding carry contracts for payload and buffer
-handling. The regression suite checks 160 targeted changes against
+handling. The regression suite checks 180 targeted changes against
 specific proof and type diagnostics.
 
 [Autobahn groups 1–7](AUTOBAHN.md) cover bounded reassembly and
@@ -65,8 +65,10 @@ progress are checked separately from the outer socket loop. The shared
 dispatcher commits the cursor and issues a linear delivery for each
 ready window. The [handler handoff](CONFORMANCE.md#handler-handoff)
 checks callback selection, arguments and results for whole messages
-and streamed chunks. The native buffer compaction proof covers the unread
-suffix.
+and streamed chunks. [Native backpressure](CONFORMANCE.md#native-backpressure)
+covers the visible input suffix, short writes, scratch ownership, one-shot
+resume and logical buffer reset. A finite chain of these prefix operations
+preserves byte order and contents.
 The [Close state machine](CONFORMANCE.md#closing-a-connection) checks
 terminal actions and ordered output through short writes. The
 [opening handshake](CONFORMANCE.md#opening-a-websocket) checks eligibility,
@@ -75,8 +77,9 @@ The [public HTTP parser](CONFORMANCE.md#http-request-parsing) proves
 acceptance, rejection and incomplete input in both directions for our
 bounded GET grammar. The field proof establishes singleton uniqueness
 by byte position. Remaining work includes functional equivalence of the
-accept calculation and the outer loop's choice of the next input suffix
-and peer state after a flush, Close or reset.
+accept calculation and linking the protocol dispatcher, handler state
+and buffer transitions across an entire connection, including errors,
+shutdown and descriptor reuse.
 All three event loops bound the peer Close wait and the separate TCP drain.
 Continue monitoring [case 3.4](AUTOBAHN.md#case-34-during-dispatcher-testing)
 under varied scheduling and network delays.
