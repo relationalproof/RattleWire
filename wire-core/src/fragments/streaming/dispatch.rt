@@ -1,6 +1,8 @@
 #![dialect(Rattle)]
 
 use super::{Chunk, Stream};
+ghost { from native.Bool use eqb };
+ghost { from std.Bool use cond };
 ghost { from Rattle.core.specs.Text.Utf8 use IsUtf8 };
 use std::marker::Unconditional;
 
@@ -44,6 +46,38 @@ impl Stream {
             (d : _) → result ≡ Ok (Some d) → d.data.opcode ≡ types.Text →
             specs.StreamWindow self.old.total self.old.parts.kind self.old.parts.checked self.old.parts.bytes →
             IsUtf8 d.data.bytes.now
+        }
+        ensures live {
+            (d : _) → result ≡ Ok d →
+            specs.Live self.old.total self.old.remaining self.old.ready self.old.parts.kind
+                self.old.parts.used self.old.parts.end self.old.parts.checked →
+            specs.Live self.new.total self.new.remaining self.new.ready self.new.parts.kind
+                self.new.parts.used self.new.parts.end self.new.parts.checked
+        }
+        ensures advances {
+            specs.Live self.old.total self.old.remaining self.old.ready self.old.parts.kind
+                self.old.parts.used self.old.parts.end self.old.parts.checked →
+            self.old.total ≤ limit → 0 < specs.unread self.old.total self.old.remaining self.old.parts.end self.old.parts.used →
+            0 < length (drop cursor.old input.now) →
+            (result ≡ Err 1007) ⊎ ((d : _) × (result ≡ Ok d) × (cursor.old < cursor.new))
+        }
+        ensures accepts {
+            (size : ℕ) → specs.FrameSize (drop cursor.old input.now) size → specs.DataOp (drop cursor.old input.now) self.old.parts.kind →
+            specs.Live self.old.total self.old.remaining self.old.ready self.old.parts.kind
+                self.old.parts.used self.old.parts.end self.old.parts.checked →
+            specs.unread self.old.total self.old.remaining self.old.parts.end self.old.parts.used ≡ 0 →
+            self.old.parts.last ≡ false →
+            let total = cond (eqb self.old.total 0) self.old.parts.used self.old.total in
+            total + size ≤ limit → (total + size ≤ 4096 → specs.FragmentOp (drop cursor.old input.now) self.old.parts.kind) →
+            (result ≡ Err 1007) ⊎ ((d : _) × (result ≡ Ok d) × (cursor.old < cursor.new))
+        }
+        ensures rejected {
+            result ≡ Err 1007 →
+            specs.StreamWindow self.old.total self.old.parts.kind self.old.parts.checked self.old.parts.bytes →
+            (self.new.parts.kind ≡ 1) × (self.old.parts.kind ≢ 0 → self.old.parts.kind ≡ 1) ×
+            (self.old.parts.kind ≡ 0 → (specs.opByte (drop cursor.old input.now) ≡ 1) ⊎ (specs.opByte (drop cursor.old input.now) ≡ 129)) ×
+            specs.InvalidText (take self.new.parts.used self.new.parts.bytes) self.new.parts.last
+              (specs.unread self.new.total self.new.remaining self.new.parts.end self.new.parts.used)
         }
         ensures chain {
             (d : _) → result ≡ Ok d →
