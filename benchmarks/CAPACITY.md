@@ -136,15 +136,30 @@ The `--cache` option requires the [perf events](LOCALITY.md#reproduce).
 Omit it for timing alone. Read either archive without profiling tools
 using `python3 -B -m benchmarks.capacity --report results/capacity-timing.json`.
 
-For a decision on a [reserved runner](SCHEDULING.md#run-on-reserved-cores),
-first check the candidate against itself. Only continue with the
-comparison if the control passes. Select CPUs for the local topology.
+## Confirm on reserved CPUs
 
-```bash
-set -e
-common=(--isolation require --first-cpu 2 --clients 3-7 --connections 32
-        --rounds 6 --seconds 2 --case 4096 2 --case 4096 1 --case 1024 8
-        --case 64 64 --case 64 118 --candidate build/capacity/8256)
-python3 -B compare.py "${common[@]}" --baseline build/capacity/8256 --out build/capacity/control.json
-python3 -B compare.py "${common[@]}" --baseline build/capacity/8192 --out build/capacity/regression.json
+After building both servers and the load generator, use a
+[reserved runner](SCHEDULING.md#run-on-reserved-cores). Select CPUs
+for the local topology. The example places the worker on CPU 2 and
+the clients on separate cores 3–7.
+
+```sh
+python3 -B -m benchmarks.confirm_capacity --worker 2 --clients 3-7
 ```
+
+The [confirmation script](confirm_capacity.py) starts with six
+same-build pairs of individual 4 KiB messages on the 8,256 build.
+If that control is stable, it compares the 8,192 baseline against
+8,256 with the same workload. The other four cases then get their
+own control and comparison. Each trial uses 32 peers and two seconds
+of timed work. The script stops on the first failed or inconclusive
+stage and preserves its measurements. A strict pass uses the existing
+5% throughput loss threshold. It does not establish exact equality
+or a bound on tail latency.
+
+Every invocation prints a fresh directory under `build/capacity/`.
+The two server hashes and one client hash are recorded before the
+first control. To review a run, pass that directory to
+`python3 -B -m benchmarks.confirm_capacity --report DIRECTORY`.
+Replay verifies the order of the pairs, binary hashes, kernel and CPU
+placement across stages. Missing stages cannot produce a pass.

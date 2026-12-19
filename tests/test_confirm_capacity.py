@@ -1,0 +1,83 @@
+"""Exercise the capacity decision using synthetic rows, never CI timing."""
+import json
+import unittest
+from contextlib import redirect_stdout
+from io import StringIO
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from unittest.mock import patch
+
+from benchmarks.confirm_capacity import PHASES, confirm
+
+
+class ConfirmationTests(unittest.TestCase):
+    def setUp(self):
+        tmp = TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.path = Path(tmp.name)
+        hashes = {"8192": "base", "8256": "next", "load": "load"}
+        (self.path / "hashes.json").write_text(json.dumps(hashes))
+        for phase, cases in PHASES:
+            for kind in ("control", "comparison"):
+                new = dict(ws_echo="next", load="load")
+                old = dict(ws_echo="base", load="load")
+                data = dict(kernel="linux", isolation=dict(mode="require", selected=[2, 3], siblings=[],
+                            unisolated=[]), first_cpu=2, clients="3", rounds=6, seconds=2, connections=32,
+                            fragment_after=False, fragment_both=False, perf=False, memory_kib={},
+                            sha256=dict(before=new if kind == "control" else old, after=new),
+                            cases=[["ws_echo", 1, *case] for case in cases], rows=[])
+                for trial in range(1, 7):
+                    for i, case in enumerate(data["cases"]):
+                        batch = case[3]
+                        versions = ["before", "after"]
+                        if (trial + i) % 2 == 0:
+                            versions.reverse()
+                        for version in versions:
+                            data["rows"].append(dict(trial=trial, case=case, version=version,
+                                batch=batch, batches=1000, count=1000*batch, elapsed=2, rps=500*batch,
+                                warmup_count=0, p50_us=1, p95_us=2, p99_us=3, cpu_ns=100,
+                                runqueue_ns=1, sibling_busy=.01))
+                (self.path / f"{phase}-{kind}.json").write_text(json.dumps(data))
+
+    def test_four_stages_replay_only_with_matching_identity_and_order(self):
+        with redirect_stdout(StringIO()) as out:
+            confirm(self.path)
+        self.assertIn("All four stages passed", out.getvalue())
+        path = self.path / "batches-comparison.json"
+        original = path.read_text()
+        for change in (lambda d: d["sha256"]["after"].update(load="changed"),
+                       lambda d: d["sha256"]["before"].update(ws_echo="next"),
+                       lambda d: d["isolation"].update(selected=[4, 5]),
+                       lambda d: d.update(kernel="other"),
+                       lambda d: d.update(seconds=1),
+                       lambda d: d["rows"].reverse()):
+            data = json.loads(original)
+            change(data)
+            path.write_text(json.dumps(data))
+            with redirect_stdout(StringIO()), self.assertRaises(ValueError):
+                confirm(self.path)
+
+    def test_regression_stops_before_batches(self):
+        path = self.path / "single-comparison.json"
+        data = json.loads(path.read_text())
+        for row in data["rows"]:
+            if row["version"] == "after":
+                row.update(rps=450, count=900, batches=900)
+        path.write_text(json.dumps(data))
+        (self.path / "batches-control.json").unlink()
+        with redirect_stdout(StringIO()), self.assertRaises(SystemExit) as status:
+            confirm(self.path)
+        self.assertEqual(status.exception.code, 1)
+
+    def test_failed_preflight_skips_comparison(self):
+        with patch("benchmarks.confirm_capacity.binary_hashes", return_value={"8192": "a", "8256": "b"}), \
+                patch("benchmarks.confirm_capacity.check_binaries"), \
+                patch("benchmarks.confirm_capacity.subprocess.run") as run, \
+                redirect_stdout(StringIO()), self.assertRaises(SystemExit) as status:
+            run.return_value.returncode = 2
+            confirm(self.path, 2, "3")
+        self.assertEqual(status.exception.code, 2)
+        self.assertEqual(run.call_count, 1)
+        args = run.call_args.args[0]
+        self.assertIn("require", args)
+        self.assertEqual(args[args.index("--baseline")+1], args[args.index("--candidate")+1])
