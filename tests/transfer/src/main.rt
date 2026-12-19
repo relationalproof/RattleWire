@@ -9,11 +9,10 @@ fn split_writes() {
     for i in 0..scratch.len() {
         scratch[i] = (i % 251) as u8;
     }
-    let mut input = [0u8; 4];
     // Every prefix, including a block before the first byte and a
     // successful single write. Later callbacks lose the worker scratch.
     for split in 0..=scratch.len() {
-        input = *b"abcd";
+        let mut input = *b"abcd";
         assert!(tx.begin(Mode::Open, &mut input, 2, None, scratch.len(), true) == Some(2));
         assert!(&input[..2] == b"cd");
         if split > 0 {
@@ -42,6 +41,38 @@ fn split_writes() {
         assert!(matches!(tx.next(Mode::Open), Step::Frame));
         assert!(matches!(tx.next(Mode::Open), Step::Read));
     }
+}
+
+// A single read can produce several full output buffers. Re-block
+// after advancing the saved cursor, then reuse the vector for a new reply.
+fn pipeline() {
+    let mut tx = Transfer::new();
+    let mut input = *b"abcdefg";
+    let mut filled = 0;
+    assert!(tx.received(Mode::Open, &mut filled, input.len(), input.len()));
+    for i in 0..3 {
+        assert!(matches!(tx.next(Mode::Open), Step::Frame));
+        assert!(&input[..filled] == &b"abcdefg"[2 * i..]);
+        let reply = &b"0123456789ABCDE"[5 * i..5 * i + 5];
+        filled = tx.begin(Mode::Open, &mut input[..filled], 2, None, 5, i < 2).unwrap();
+        assert!(matches!(tx.write(&input, reply, |_| Attempt::Wrote(1)), Some(Attempt::Wrote(1))));
+        assert!(matches!(tx.write(&input, reply, |_| Attempt::Blocked), Some(Attempt::Blocked)));
+        for cursor in 1..5 {
+            assert!(matches!(tx.next(Mode::Open), Step::Write));
+            assert!(!tx.received(Mode::Open, &mut filled, input.len(), 1));
+            assert!(matches!(tx.write(&input, b"other", |_| Attempt::Blocked), Some(Attempt::Blocked)));
+            assert!(matches!(tx.write(&input, &[], |b| {
+                assert!(b == &reply[cursor..]);
+                Attempt::Wrote(1)
+            }), Some(Attempt::Wrote(1))));
+        }
+    }
+    assert!(matches!(tx.next(Mode::Open), Step::Read));
+    assert!(filled == 1 && input[0] == b'g');
+    input[1] = b'h';
+    assert!(tx.received(Mode::Open, &mut filled, input.len(), 1));
+    assert!(matches!(tx.next(Mode::Open), Step::Frame));
+    assert!(&input[..filled] == b"gh");
 }
 
 fn inline_close() {
@@ -104,6 +135,7 @@ fn invalid_and_reset() {
 
 fn main() {
     split_writes();
+    pipeline();
     inline_close();
     invalid_and_reset();
 }
