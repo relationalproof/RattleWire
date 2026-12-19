@@ -50,7 +50,7 @@ func upgrade(c net.Conn) {
 	}
 }
 
-func client(port, size, batch int, duration time.Duration) func() {
+func client(port, size, batch int, duration time.Duration, fragmented bool) func() {
 	c, err := net.DialTimeout("tcp4", fmt.Sprintf("127.0.0.1:%d", port), 3*time.Second)
 	must(err)
 	must(c.SetDeadline(time.Now().Add(duration + 15*time.Second)))
@@ -73,12 +73,32 @@ func client(port, size, batch int, duration time.Duration) func() {
 		copy(req, want[:head])
 		req[1] |= 128
 	}
+	parts := 1
+	fragmentSize, fragmentHead := size, head
+	if fragmented {
+		parts = 2
+		fragmentSize = size / 2
+		fragmentHead = 2
+		if fragmentSize > 125 {
+			fragmentHead = 4
+		}
+		stride := fragmentHead + 4 + fragmentSize
+		req = make([]byte, 2*stride)
+		for i, opcode := range []byte{2, 128} {
+			wire := req[i*stride:]
+			wire[0] = opcode
+			wire[1] = 128 | byte(min(fragmentSize, 126))
+			if fragmentHead == 4 {
+				binary.BigEndian.PutUint16(wire[2:], uint16(fragmentSize))
+			}
+		}
+	}
 	response, request := len(want), len(req)
 	if batch > 1 {
 		want = bytes.Repeat(want, batch)
 		req = bytes.Repeat(req, batch)
 	}
-	masks := make([]byte, 4*batch)
+	masks := make([]byte, 4*batch*parts)
 	var seq byte
 	got := make([]byte, len(want))
 	return func() {
@@ -86,13 +106,17 @@ func client(port, size, batch int, duration time.Duration) func() {
 			rand.Read(masks)
 			for j := 0; j < batch; j++ {
 				data := want[j*response+head : (j+1)*response]
-				wire := req[j*request+head : (j+1)*request]
 				seq++
 				data[0] = seq
-				mask := masks[j*4 : j*4+4]
-				copy(wire, mask)
-				for i, b := range data {
-					wire[4+i] = b ^ mask[i&3]
+				for part := 0; part < parts; part++ {
+					offset := j*request + part*(fragmentHead+4+fragmentSize) + fragmentHead
+					wire := req[offset : offset+4+fragmentSize]
+					k := 4 * (j*parts + part)
+					mask := masks[k : k+4]
+					copy(wire, mask)
+					for i, b := range data[part*fragmentSize : (part+1)*fragmentSize] {
+						wire[4+i] = b ^ mask[i&3]
+					}
 				}
 			}
 		}
@@ -161,8 +185,12 @@ func main() {
 	size := flag.Int("size", 64, "binary payload bytes, 0 for HTTP")
 	batch := flag.Int("batch", 1, "messages per write, wait for all responses")
 	duration := flag.Duration("time", 1500*time.Millisecond, "measurement window")
+	fragmented := flag.Bool("fragmented", false, "send each WebSocket message as two equal masked fragments")
 	reconnect := flag.Bool("reconnect", false, "connect for every exchange (HTTP or WS 64 bytes)")
 	flag.Parse()
+	if *fragmented && (*reconnect || *size < 2 || *size%2 != 0) {
+		panic("fragmented mode requires persistent connections and even WebSocket payloads")
+	}
 	if *reconnect && (*batch != 1 || (*size != 0 && *size != 64)) {
 		panic("reconnect supports only HTTP or WS 64 bytes, one at a time")
 	}
@@ -182,7 +210,7 @@ func main() {
 		if *reconnect {
 			next = fresh(*port, *size == 64)
 		} else {
-			next = client(*port, *size, *batch, *duration)
+			next = client(*port, *size, *batch, *duration, *fragmented)
 		}
 		go func() {
 			samples := make([]int64, 0, 1500000 / *conns)
@@ -221,7 +249,7 @@ func main() {
 	slices.Sort(samples)
 	quantile := func(q int) float64 { return float64(samples[(len(samples)*q-1)/100]) / 1000 }
 	must(json.NewEncoder(os.Stdout).Encode(map[string]any{
-		"batch": *batch, "batches": len(samples), "warmup_count": warmCount,
+		"fragmented": *fragmented, "batch": *batch, "batches": len(samples), "warmup_count": warmCount,
 		"count": len(samples) * (*batch), "elapsed": elapsed, "rps": float64(len(samples)*(*batch)) / elapsed,
 		"p50_us": quantile(50), "p95_us": quantile(95), "p99_us": quantile(99),
 	}))

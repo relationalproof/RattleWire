@@ -45,7 +45,7 @@ def cpu_summary(rows):
             for key in ("cpu_ns", "runqueue_ns")}
 
 
-def memory(binary, connections=512, option=1):
+def memory(binary, connections=512, option=1, fragments=False):
     def snapshot(pid):
         lines = Path(f"/proc/{pid}/smaps_rollup").read_text().splitlines()
         return {s.split(":")[0]: int(s.split()[1]) for s in lines
@@ -65,4 +65,16 @@ def memory(binary, connections=512, option=1):
             expected = b"".join(frame(130, payload, False) for payload in payloads)
             assert receive(sock, len(expected)) == expected
         result["after_batch"] = snapshot(proc.pid)
+        if fragments:
+            payload = os.urandom(4095)
+            for sock in clients:
+                sock.sendall(frame(2, payload) + frame(137, b"ready"))
+                pong = frame(138, b"ready", False)
+                assert receive(sock, len(pong)) == pong
+            result["assembling"] = snapshot(proc.pid)
+            for sock in clients:
+                sock.sendall(frame(128, b"!"))
+                expected = frame(130, payload + b"!", False)
+                assert receive(sock, len(expected)) == expected
+            result["completed"] = snapshot(proc.pid)
         return result

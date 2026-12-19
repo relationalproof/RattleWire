@@ -11,13 +11,15 @@ from check import frame, headers, receive
 
 
 @contextmanager
-def load(size, batch=1, reconnect=False):
+def load(size, batch=1, reconnect=False, fragmented=False):
     with socket.socket() as listener:
         listener.bind(("127.0.0.1", 0))
         listener.listen()
         listener.settimeout(5)
         cmd = ["build/load", "-port", str(listener.getsockname()[1]), "-c", "1",
                "-time", "100ms", "-size", str(size), "-batch", str(batch)]
+        if fragmented:
+            cmd.append("-fragmented")
         if reconnect:
             cmd.append("-reconnect")
         with subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE) as proc:
@@ -72,6 +74,36 @@ class LoadTests(unittest.TestCase):
             self.assertAlmostEqual(row["rps"], row["count"] / row["elapsed"])
             self.assertLessEqual(row["p50_us"], row["p95_us"])
             self.assertLessEqual(row["p95_us"], row["p99_us"])
+
+    def test_fragmented_messages_count_replies_once(self):
+        for size in (64, 252, 4096):
+            with self.subTest(size=size), load(size, 2, fragmented=True) as (listener, proc):
+                with listener.accept()[0] as sock:
+                    sock.settimeout(5)
+                    handshake(sock)
+                    messages = 0
+                    while sock.recv(1, socket.MSG_PEEK):
+                        replies = bytearray()
+                        for _ in range(2):
+                            payload = decode(sock, size // 2, 2) + decode(sock, size // 2, 128)
+                            messages += 1
+                            self.assertEqual(payload[0], messages % 256)
+                            replies.extend(frame(130, payload, False))
+                        sock.sendall(replies)
+                stdout, stderr = proc.communicate(timeout=5)
+                self.assertEqual(proc.returncode, 0, stderr)
+                row = json.loads(stdout)
+                self.assertTrue(row["fragmented"])
+                self.assertEqual(row["count"] + row["warmup_count"], messages)
+                self.assertEqual(row["count"], 2 * row["batches"])
+
+    def test_fragmented_load_rejects_incompatible_options(self):
+        for size, reconnect in [(0, False), (125, False), (64, True)]:
+            with load(size, reconnect=reconnect, fragmented=True) as (_, proc):
+                stdout, stderr = proc.communicate(timeout=5)
+                self.assertNotEqual(proc.returncode, 0)
+                self.assertIn(b"fragmented mode requires", stderr)
+                self.assertEqual(stdout, b"")
 
     def test_invalid_replies_never_produce_a_rate(self):
         for case, message in [("http", b"wrong echo"), ("token", b"Sec-WebSocket-Accept"),

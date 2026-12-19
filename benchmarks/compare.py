@@ -19,7 +19,7 @@ CASES += [("ws_echo", n, 64, batch) for n in (4, 8) for batch in (1, 64)]
 CASES += [("ws_ring", 1, size, batch) for size, batch in [(0, 1), (64, 1), (64, 64)]]
 
 
-def measure(path, load, case, args):
+def measure(path, load, case, args, fragmented=False):
     backend, workers, size, batch = case
     cpus = ",".join(str(args.first_cpu + i) for i in range(workers))
     option = 64 if backend == "ws_ring" else workers
@@ -27,6 +27,8 @@ def measure(path, load, case, args):
         cmd = ["taskset", "-c", args.clients, str(load), "-port", str(addr[1]),
                "-c", str(args.connections), "-size", str(size), "-batch", str(batch),
                "-time", f"{args.seconds}s"]
+        if fragmented:
+            cmd.append("-fragmented")
         if args.perf:
             cmd = ["perf", "stat", "-x,", "-e", "cycles:u,instructions:u",
                    "-p", str(proc.pid), "--", *cmd]
@@ -39,6 +41,8 @@ def measure(path, load, case, args):
         row = json.loads(result.stdout)
         if workers == 1:
             add_cpu(row, start, schedstat(proc.pid))
+        if row.get("fragmented", False) != fragmented:
+            raise ValueError("unexpected load generator fragmentation mode")
         if not valid_sample(row, batch):
             raise ValueError("invalid client counts")
         if args.perf:
@@ -61,6 +65,8 @@ def summarize(data):
         if (key not in groups or type(trial) is not int or trial in groups[key]
                 or not 1 <= trial <= rounds):
             raise ValueError("unknown or duplicate trial")
+        if row.get("fragmented", False) != (data.get("fragment_after", False) and row["version"] == "after"):
+            raise ValueError("unexpected fragmentation mode")
         if (not valid_sample(row, row["case"][3]) or row["warmup_count"] < 0
                 or row["warmup_count"] % row["batch"]):
             raise ValueError("invalid measurement")
@@ -89,6 +95,8 @@ def summarize(data):
 
 def report(data):
     summaries = summarize(data)
+    if data.get("fragment_after"):
+        print("Before uses one frame, after uses two equal fragments per message.")
     hashes = data["sha256"]
     if hashes["before"].get("load") != hashes["after"].get("load"):
         print("Different client binaries. Rates include changes in offered load.")
@@ -101,7 +109,7 @@ def report(data):
         print(f"rate {changed['ratio'] - 1:+.1%}, faster in {changed['wins']}/{data['rounds']} rounds")
     for version, snapshots in data["memory_kib"].items():
         print(version, "RSS KiB", *(f"{stage}={snapshots[stage]['Rss']}"
-                                    for stage in ("start", "upgraded", "after_batch")))
+                                    for stage in snapshots if stage != "connections"))
 
 
 def main():
@@ -117,6 +125,8 @@ def main():
     parser.add_argument("--connections", type=int, default=64)
     parser.add_argument("--rounds", type=int, default=4)
     parser.add_argument("--seconds", type=float, default=1.0)
+    parser.add_argument("--fragment-after", action="store_true",
+                        help="send two equal fragments per message on the candidate only")
     parser.add_argument("--perf", action="store_true")
     parser.add_argument("--case", nargs=2, type=int, action="append", metavar=("BYTES", "BATCH"),
                         help="repeatable filter for single-worker pure Rattle workloads")
@@ -134,24 +144,28 @@ def main():
         if len(set(cases)) != len(cases) or any(not 0 <= s <= 4096 or not 1 <= b <= 256
                                                 for s, b in args.case):
             parser.error("use unique cases with 0..4096 bytes and batch size 1..256")
+    if args.fragment_after and any(not size or size % 2 for _, _, size, _ in cases):
+        parser.error("--fragment-after requires explicit even WebSocket sizes")
     versions = {"before": args.baseline, "after": args.candidate}
     loads = {"before": args.baseline_load or args.load, "after": args.load}
     data = dict(kernel=platform.release(), rounds=args.rounds, seconds=args.seconds,
                 first_cpu=args.first_cpu, clients=args.clients, connections=args.connections,
-                perf=args.perf, sha256={}, memory_kib={}, cases=cases, rows=[])
+                perf=args.perf, fragment_after=args.fragment_after, sha256={}, memory_kib={}, cases=cases, rows=[])
     binaries = {}
     for version, path in versions.items():
         binaries[version] = dict(ws_echo=path / "ws_echo", ws_ring=path / "ws_ring",
                                  load=loads[version])
         data["sha256"][version] = binary_hashes(binaries[version])
-        data["memory_kib"][version] = memory(path / "ws_echo")
+        data["memory_kib"][version] = memory(
+            path / "ws_echo", fragments=args.fragment_after and version == "after")
     for trial in range(1, args.rounds + 1):
         for index, case in enumerate(cases):
             order = list(versions)
             if (trial + index) % 2 == 0:
                 order.reverse()
             for version in order:
-                row = measure(versions[version], loads[version], case, args)
+                row = measure(versions[version], loads[version], case, args,
+                              fragmented=args.fragment_after and version == "after")
                 row.update(case=case, trial=trial, version=version)
                 data["rows"].append(row)
                 print(trial, *case, version, round(row["rps"]), flush=True)
