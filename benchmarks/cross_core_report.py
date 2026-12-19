@@ -51,6 +51,24 @@ def load_stages(directory):
         raise
 
 
+def network_activity(plan, meta, samples, rows):
+    cpu = meta["cpu"]
+    if cpu not in plan["active_targets"] or meta["observer"] != plan["observer"]:
+        raise ValueError("IRQ observer does not match the selection")
+    if samples[-1][3] - samples[0][3] > plan["interrupt_deltas"][str(cpu)]:
+        raise ValueError("NIC IRQ trace exceeds the interrupt audit")
+    irq, receive = zip(*(irq_report.rates(row, samples) for row in rows))
+    print(f"Reserved CPUs {plan['reserved']} recorded zero network device IRQs")
+    print(f"CPU {cpu} peak trial rates in events/s, NIC IRQ {max(irq):.1f}, NET_RX {max(receive):.1f}")
+    start, finish = max(zip(samples, samples[1:]), key=lambda pair: pair[1][3] - pair[0][3])
+    print(f"Largest NIC IRQ count between polls {finish[3] - start[3]} "
+          f"in {(finish[0] - start[0]) / 1e9:.4f} s")
+    for row in rows:
+        if row["launch_ns"] <= start[0] and finish[1] <= row["finish_ns"]:
+            print("  Enclosing trial", row["trial"], row["version"], *row["case"][2:],
+                  *(f"CPU {n} busy {fraction:.2%}" for n, fraction in row["sibling_activity"].items()))
+
+
 def report(reference, repeat):
     first = load_stages(reference)
     second = load_stages(repeat)
@@ -63,21 +81,17 @@ def report(reference, repeat):
     plan = json.loads((repeat / "selection.json").read_text())
     validate_selection(plan, old["isolation"], new["isolation"])
     meta, samples = irq_report.read_trace(repeat / "irq.jsonl")
-    if meta["cpu"] not in plan["active_targets"] or meta["observer"] != plan["observer"]:
-        raise ValueError("IRQ observer does not match the selection")
     rows = [row for stage in second.values() for row in stage["rows"]]
-    irq, receive = zip(*(irq_report.rates(row, samples) for row in rows))
-    print(f"Reserved {plan['reserved']} recorded zero device network IRQs")
-    print(f"CPU {meta['cpu']} peak NIC IRQ/s {max(irq):.1f}, NET_RX/s {max(receive):.1f}")
+    network_activity(plan, meta, samples, rows)
     for phase, cases in PHASES:
         for size, batch in cases:
-            print(size, batch, end="")
+            print(size, batch)
             for stages in (first, second):
                 data = stages[phase, "comparison"]
                 trials = [r for r in data["rows"] if r["case"][2:] == [size, batch]]
                 stats = paired_stats(trials, data["rounds"])
-                print(f"  CPUs {data['isolation']['selected']} {stats.center - 1:+.2%}", end="")
-            print()
+                print(f"  CPUs {data['isolation']['selected']} paired {stats.center - 1:+.3%}, "
+                      f"relative MAD {stats.scatter:.2%}, peak sibling busy {stats.busy:.2%}")
 
 
 def main():

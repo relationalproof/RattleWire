@@ -1,7 +1,7 @@
 """Validate cross-core placement evidence without requiring reserved hardware."""
 import unittest
 
-from benchmarks.cross_core_report import validate_selection
+from benchmarks.cross_core_report import network_activity, validate_selection
 
 
 class CrossCoreTests(unittest.TestCase):
@@ -31,3 +31,11 @@ class CrossCoreTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 validate_selection(dict(self.plan, interrupt_deltas=counts | delta if delta else {}),
                                    self.previous, self.current)
+
+    def test_reject_trace_on_wrong_cpu_or_outside_the_counter_audit(self):
+        samples = [[10, 11, True, 0, 0], [20, 21, True, 1001, 2001]]
+        for meta in [dict(cpu=10, observer=3), dict(cpu=7, observer=0)]:
+            with self.assertRaisesRegex(ValueError, "observer"):
+                network_activity(self.plan, meta, samples, [])
+        with self.assertRaisesRegex(ValueError, "exceeds"):
+            network_activity(self.plan, dict(cpu=10, observer=0), samples, [])
