@@ -20,9 +20,9 @@ MODES = {
 CASES = [(64, 1), (64, 32), (4096, 32), (0, 32)]
 
 
-def valid_sample(row, batch):
+def valid_sample(row, batch, *, singles=0):
     return (batch > 0 and row["batch"] == batch and row["count"] > 0
-            and row["count"] == batch * row["batches"]
+            and row["count"] == batch * row["batches"] + singles
             and 0 < row["elapsed"] < math.inf
             and math.isclose(row["rps"], row["count"] / row["elapsed"])
             and 0 < row["p50_us"] <= row["p95_us"] <= row["p99_us"] < math.inf)

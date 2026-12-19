@@ -1,6 +1,7 @@
 """Compare two RattleWire builds or two native receive capacities on Linux."""
 import argparse
 import json
+import math
 import os
 import platform
 import subprocess
@@ -45,14 +46,45 @@ def perf_counters(output, events):
     return counters
 
 
+def valid_measurement(row, case, connections):
+    if len(case) not in (4, 5):
+        return False
+    batch = case[3]
+    if len(case) == 4:
+        return ("batch_percent" not in row and "singles" not in row
+                and valid_sample(row, batch) and row["warmup_count"] % batch == 0)
+    percent = case[4]
+    if (tuple(case[:2]) != ("ws_echo", 1) or type(connections) is not int or connections < 1
+            or type(batch) is not int or case[2] <= 0 or batch < 2 or type(percent) is not int or not 0 <= percent <= 100
+            or type(row.get("batch_percent")) is not int or row["batch_percent"] != percent
+            or row.get("fragmented") or any(type(row.get(k)) is not int or row[k] < 0
+                                           for k in ("singles", "batches", "count", "warmup_count"))):
+        return False
+    for count, key, expected in ((row["singles"], "single_p99_us", percent < 100),
+                                 (row["batches"], "batch_p99_us", percent > 0)):
+        p99 = row.get(key)
+        if type(p99) not in (int, float) or bool(count) != expected:
+            return False
+        if (expected and not 0 < p99 < math.inf) or (not expected and p99 != 0):
+            return False
+    # Each peer can finish a partial cycle, differing by less than one full write.
+    error = abs(100 * batch * row["batches"] - percent * row["count"])
+    period = percent + (100 - percent) * batch
+    return (error < period * connections and valid_sample(row, batch, singles=row["singles"])
+            and (percent != 0 or row["p99_us"] == row["single_p99_us"])
+            and (percent != 100 or row["p99_us"] == row["batch_p99_us"]))
+
+
 def measure(path, load, case, args, fragmented=False, extra_args=()):
-    backend, workers, size, batch = case
+    backend, workers, size, batch = case[:4]
     cpus = ",".join(str(args.first_cpu + i) for i in range(workers))
     option = 64 if backend == "ws_ring" else workers
     with server(str(path / backend), cpus, option, extra_args=extra_args) as (addr, proc):
         cmd = ["taskset", "-c", args.clients, str(load), "-port", str(addr[1]),
                "-c", str(args.connections), "-size", str(size), "-batch", str(batch),
                "-time", f"{args.seconds}s"]
+        if len(case) == 5:
+            cmd.extend(["-batch-percent", str(case[4])])
         if fragmented:
             cmd.append("-fragmented")
         if args.perf:
@@ -91,7 +123,7 @@ def measure(path, load, case, args, fragmented=False, extra_args=()):
                 raise ValueError("CPU placement changed during comparison")
         if row.get("fragmented", False) != fragmented:
             raise ValueError("unexpected load generator fragmentation mode")
-        if not valid_sample(row, batch):
+        if not valid_measurement(row, case, args.connections):
             raise ValueError("invalid client counts")
         if args.perf:
             row.update(perf_counters(result.stderr, events))
@@ -158,8 +190,7 @@ def summarize(data):
             raise ValueError("unknown or duplicate trial")
         if row.get("fragmented", False) != uses_fragments(data, row["version"]):
             raise ValueError("unexpected fragmentation mode")
-        if (not valid_sample(row, row["case"][3]) or row["warmup_count"] < 0
-                or row["warmup_count"] % row["batch"]):
+        if not valid_measurement(row, row["case"], data.get("connections")) or row["warmup_count"] < 0:
             raise ValueError("invalid measurement")
         groups[key][trial] = row
 
@@ -168,6 +199,10 @@ def summarize(data):
         if len(trials) != rounds:
             raise ValueError("incomplete comparison")
         stats = {field: median(r[field] for r in trials.values()) for field in ("rps", "p99_us")}
+        if len(key[0]) == 5:
+            for field in ("single_p99_us", "batch_p99_us"):
+                if any(r[field] for r in trials.values()):
+                    stats[field] = median(r[field] for r in trials.values())
         if cpu and key[0][1] == 1:
             stats.update(cpu_summary(trials.values()))
         if data["perf"]:
@@ -246,6 +281,8 @@ def main():
                         help="sample RSS after 65,535 bytes of an unfinished message per peer")
     parser.add_argument("--case", nargs=2, type=int, action="append", metavar=("BYTES", "BATCH"),
                         help="repeatable filter for single-worker pure Rattle workloads")
+    parser.add_argument("--batch-percent", type=int, nargs="+", metavar="PERCENT",
+                        help="sweep logical message shares in batches for each WebSocket case")
     parser.add_argument("--out", type=Path, default=Path("build/comparison.json"))
     parser.add_argument("--report", type=Path)
     args = parser.parse_args()
@@ -266,6 +303,13 @@ def main():
             parser.error("use unique cases with 0..65536 bytes, batch size 1..256 and at most 1 MiB per batch")
     if (args.fragment_after or args.fragment_both) and any(not size or size % 2 for _, _, size, _ in cases):
         parser.error("fragmentation requires explicit even WebSocket sizes")
+    if args.batch_percent:
+        if (not args.receive_capacities or args.fragment_both
+                or any(size == 0 or batch < 2 for size, batch in args.case)
+                or len(set(args.batch_percent)) != len(args.batch_percent)
+                or any(not 0 <= n <= 100 for n in args.batch_percent)):
+            parser.error("use unique 0..100 shares with unfragmented capacity cases and batch >= 2")
+        cases = [(*case, percent) for case in cases for percent in args.batch_percent]
     baseline = args.candidate if args.receive_capacities else args.baseline or Path("build/baseline")
     versions = {"before": baseline, "after": args.candidate}
     loads = {"before": args.baseline_load or args.load, "after": args.load}
