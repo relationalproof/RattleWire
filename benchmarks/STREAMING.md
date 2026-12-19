@@ -120,3 +120,42 @@ compare_streaming 827ec8f 10 11-15 6 fast
 compare_streaming 608643a 10 11-15 6 direct
 compare_streaming 608643a 2 3-7 4 repeat
 ```
+
+## Fragmented binary messages after the proof changes
+
+The [16 native epoll trials](../results/fragment-proof.json) compare
+[7ae1dcb](https://github.com/relationalproof/RattleWire/tree/7ae1dcb)
+with [ec10f05](https://github.com/relationalproof/RattleWire/tree/ec10f05).
+The server now uses the checked control predicate on active streams.
+The rest of this codec change adds contracts and proofs. Each message
+used two equal masked fragments and the client checked the entire reply.
+
+| Payload | Median replies/s before | Median replies/s after | Change | Faster pairs | Median worker CPU ns/reply before → after |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 4 KiB | 297,435 | 288,810 | −2.9% | 1/4 | 1,485 → 1,480 |
+| 64 KiB | 31,763 | 35,911 | +13.1% | 3/4 | 16,654 → 15,449 |
+
+The baseline alone ranged from 23,469 to 45,724 replies/s at 64 KiB.
+Treat the differences as observations on a shared host. Four short pairs
+cannot establish a repeatable speedup or regression.
+
+A separate [memory check](metrics.py) held 512 upgraded connections open.
+Both builds measured 5,860 KiB RSS after upgrade, 8,432 KiB with 4,095
+pending bytes per peer and 8,432 KiB after each peer reached 65,535
+bytes with the same pending suffix. The final continuations completed
+all replies.
+
+The trials used `benchmarks.compare.measure` with the baseline first
+for both sizes on odd rounds and the candidate first on even rounds.
+To repeat the workloads with the standard runner, build each revision
+as above. The runner alternates the starting build by case as well as
+by round. Run the memory check separately on each build.
+
+```sh
+python3 -B compare.py --baseline build/stream/7ae1dcb --candidate build/stream/ec10f05 \
+  --load build/load --fragment-both --first-cpu 10 --clients 11-15 \
+  --connections 32 --rounds 4 --seconds 1 --case 4096 1 --case 65536 1 \
+  --out build/fragment-repeat.json
+python3 -B -m benchmarks.streaming
+python3 -B compare.py --report results/fragment-proof.json
+```
