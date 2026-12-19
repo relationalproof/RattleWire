@@ -204,6 +204,40 @@ def check_close_wait(addr):
             expect(live, 138, b"live")
 
 
+def check_callback_trace(addr):
+    def entry(tag, data):
+        return struct.pack(">BHBB", tag, len(data), data[0] if data else 0, data[-1] if data else 0)
+
+    # 0x10 text or 0x20 binary, plus 4 for a chunk, 2 for first and 1 for last.
+    prefix = b"a" * 4095
+    scalar = "🌙".encode()
+    second = scalar + b"b" * 4092
+    binary = b"x" * 4096 + b"y" * 4096 + b"z"
+    with connect(addr) as s:
+        upgrade(s)
+        for forward in (False, True, False):
+            s.sendall(frame(129, b"trace-forward" if forward else b"trace") +
+                      frame(1, b"") + frame(128, b"") +
+                      frame(2, b"p") + frame(128, b"q") +
+                      frame(1, prefix + scalar[:1]) + frame(137, b"held"))
+            if forward:
+                expect(s, 130, b"pq")
+            expect(s, 138, b"held")
+            # Promote with a partial scalar. An empty continuation and
+            # controls must not repeat the already delivered first chunk.
+            s.sendall(frame(0, scalar[1:]) + frame(0, b"") + frame(138, b"skip") +
+                      frame(137, b"resume"))
+            expect(s, 138, b"resume")
+            s.sendall(frame(0, b"b" * 4092 + b"c") + frame(128, b"") +
+                      frame(130, binary) + frame(1, b"en") + frame(128, b"d") +
+                      frame(129, b"report"))
+            expected = (entry(0x10, b"") + (b"" if forward else entry(0x20, b"pq")) +
+                        entry(0x16, prefix) + entry(0x14, second) + entry(0x15, b"c") +
+                        entry(0x26, binary[:4096]) + entry(0x24, binary[4096:8192]) +
+                        entry(0x25, b"z") + entry(0x10, b"end"))
+            expect(s, 130, expected)
+
+
 def check_probe(workers, port=None, binary=PROBE):
     with server(binary, workers=workers, mode=None if port is None else str(port)) as (addr, proc):
         if port:
@@ -211,6 +245,7 @@ def check_probe(workers, port=None, binary=PROBE):
         check_timer_batch(addr, proc)
         check_tcp_drain(addr, proc)
         check_close_wait(addr)
+        check_callback_trace(addr)
         for route in (b"/error", b"/oversize"):
             with connect(addr) as s:
                 s.sendall(get(b"/first") + get(route) + get(b"/never"))

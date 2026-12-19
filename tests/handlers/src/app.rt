@@ -1,6 +1,10 @@
 use wire_server::{Action, Chunk, ChunkAction, HttpHandler, Message, Request, Response, WebSocketHandler};
 
 pub struct Probe {
+    trace: [u8; 128],
+    recorded: usize,
+    tracing: bool,
+    forward: bool,
     serial: u32,
     count: usize,
     stats: [u8; 8],
@@ -9,11 +13,29 @@ pub struct Probe {
 
 impl Default for Probe {
     fn default() -> Self {
-        Self { serial: 0, count: 0, stats: [0; 8], bytes: [42; 4097] }
+        Self {
+            trace: [0; 128], recorded: 0, tracing: false, forward: false,
+            serial: 0, count: 0, stats: [0; 8], bytes: [42; 4097],
+        }
     }
 }
 
 impl Probe {
+    // Expose callback order independently of response encoding. Include
+    // both boundary bytes so equal-sized adjacent windows are distinct.
+    fn record(&mut self, message: Message<'_>, flags: u8) {
+        let (kind, bytes) = match message {
+            Message::Text(text) => (16u8, text.as_bytes()),
+            Message::Binary(data) => (32u8, data),
+        };
+        let i = self.recorded;
+        self.trace[i] = kind + flags;
+        self.trace[i + 1..i + 3].copy_from_slice(&(bytes.len() as u16).to_be_bytes());
+        self.trace[i + 3] = *bytes.first().unwrap_or(&0);
+        self.trace[i + 4] = *bytes.last().unwrap_or(&0);
+        self.recorded += 5;
+    }
+
     fn next(&mut self) -> &[u8] {
         self.serial += 1;
         self.bytes[..4].copy_from_slice(&self.serial.to_be_bytes());
@@ -34,11 +56,19 @@ impl HttpHandler for Probe {
 }
 
 impl WebSocketHandler for Probe {
+    fn forward_binary(&self) -> bool {
+        self.forward
+    }
+
     fn stream_limit(&self) -> u64 {
         9000
     }
 
     fn on_chunk(&mut self, chunk: Chunk<'_>) -> ChunkAction {
+        if self.tracing {
+            self.record(chunk.data, 4 + (chunk.first as u8) * 2 + chunk.last as u8);
+            return ChunkAction::Ignore;
+        }
         if chunk.first {
             self.count = 0;
         }
@@ -59,13 +89,32 @@ impl WebSocketHandler for Probe {
                 if bytes.first() == Some(&1) {
                     return ChunkAction::Close(1008);
                 }
-                if chunk.first { ChunkAction::Echo } else { ChunkAction::Ignore }
+                if self.tracing {
+            self.record(chunk.data, 4 + (chunk.first as u8) * 2 + chunk.last as u8);
+            return ChunkAction::Ignore;
+        }
+        if chunk.first { ChunkAction::Echo } else { ChunkAction::Ignore }
             }
         }
     }
 
     fn on_message<'a>(&'a mut self, message: Message<'a>) -> Action<'a> {
         match message {
+            Message::Text("trace") | Message::Text("trace-forward") => {
+                self.tracing = true;
+                self.recorded = 0;
+                self.forward = matches!(message, Message::Text("trace-forward"));
+                Action::Ignore
+            }
+            Message::Text("report") if self.tracing => {
+                self.tracing = false;
+                self.forward = false;
+                Action::Binary(&self.trace[..self.recorded])
+            }
+            data if self.tracing => {
+                self.record(data, 0);
+                Action::Ignore
+            }
             Message::Text("count") => {
                 self.stats[..4].copy_from_slice(&(self.count as u32).to_be_bytes());
                 self.stats[4..8].copy_from_slice(&self.serial.to_be_bytes());
