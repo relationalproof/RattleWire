@@ -26,17 +26,65 @@ and [proof steps](wire-core/proofs/Lib.antt) are part of the build.
 | [start and piece](wire-core/src/fragments.rt) | Only text and binary may open a fragmented message. Only continuations may extend one. A final continuation ends the sequence. The declared aggregate length cannot exceed 4096. Checks masking, key positions and short or extended length encoding. |
 | [rotate, append and Assembly](wire-core/src/fragments.rt) | The rotation follows the number of payload bytes consumed. Appending a chunk XORs each byte with the supplied key and preserves both neighboring ranges. A successful consume preserves the previous prefix and message type, bounds consumption and returns valid UTF-8 on completed text. Reset clears the logical state. |
 | [Streaming header](wire-core/src/fragments/streaming.rt) | Bounds the declared total by the configured limit, checks the mask bit and key positions, and relates the 63-bit length to the eight big-endian wire bytes. |
-| [Stream consume, fill and chunk](wire-core/src/fragments/streaming.rt) | A zero count preserves state. A successful fill deducts exactly its byte count from the frame remainder. Delivered windows fit 4,096 bytes and a last chunk requires a final frame with zero remaining bytes. |
+| [Stream consume, fill and chunk](wire-core/src/fragments/streaming.rt) | A zero count preserves state. A positive read accounts for the header, mask phase, payload and unread bytes. A completed stream exposes its final window and rejects another read until reset. |
+| [Chunk echo](wire-core/src/fragments/streaming.rt) | Success writes the exact opcode, FIN bit, canonical length and payload, retaining earlier output and unused storage. Failure leaves the stored bytes unchanged. |
 
-The proofs constrain successful results and specific failure paths.
-They do not show that every legal wire representation is accepted.
-A text or Close validation error may follow in-place unmasking and
-remains terminal. The fragment proofs cover individual
-transitions and helper contracts. Correct composition over arbitrary
-sequences of socket reads and delivery to a handler are tested. The HTTP field rules, handshake calculation, handler
-dispatch and transport lifecycle lack complete functional specifications.
-The native executable has a Rattle verdict with fallback disabled. Joined C
-executables have no end-to-end verdict. See [transport ownership](wire-runtime/README.md).
+## Stream conservation
+
+For a fresh decoder, the [AnTT proof](wire-core/proofs/Stream.antt)
+establishes the following list equality after any finite chain of
+successful data reads.
+
+```text
+decoded payload = delivered bytes ++ pending suffix
+```
+
+This is byte equality in order, including duplicates in the original
+message. The suffix is empty at completion. For example, a window ending
+in the first byte of a four-byte UTF-8 scalar releases its checked
+prefix and retains the incomplete scalar for the next read.
+
+1. [Assembly](wire-core/src/fragments.rt) and [Stream](wire-core/src/fragments/streaming.rt)
+   share the [Read contract](wire-core/specs/Lib.antt). A positive call
+   starting at a frame boundary consumes a header of 6, 8 or 14 bytes.
+   The encoded length equals this call's payload count plus the frame
+   remainder. A resumed call consumes only payload, using the previous
+   mask phase. Promotion preserves the existing bytes.
+2. `recover` compares the resulting window to an independent recursive
+   decoder byte by byte. `split` proves that decoding two adjacent parts
+   with the rotated key agrees with decoding their concatenation.
+3. `conserve` inducts over a list of positive reads. Each step has a
+   `Read` witness and passes its unexposed suffix, rotated key and unread
+   count to the next step. The theorem allows any split of the window.
+   The codec releases zero bytes while waiting, the checked prefix for
+   a ready chunk, or the entire window for a complete message.
+   `complete` specializes the equality to empty initial and final buffers.
+4. `wire` concatenates only the consumed input prefixes. For one frame,
+   `resume` proves that the subsequent reads consume exactly the unread
+   byte count. `frame` then shows that decoding the reconstructed payload
+   in one pass with its header mask gives the same bytes as streaming,
+   accounting for the incoming and outgoing pending suffixes.
+
+**Caller obligations.** Retain unconsumed input and advance by exactly
+the returned count. Observe a delivery once after a positive read.
+Keep controls between data frames, stop on Close or error, and reset
+after the final delivery. The theorem assumes these rules. The actual
+dispatcher, handler callbacks, socket scheduling and short writes are
+covered by executable tests. An interrupted message can already have
+delivered a prefix.
+
+[Codec tests](tests/codecs/src/main.rt) sweep all 8,210 positions for
+splitting a two-frame, 8,193-byte text message into two reads. Two
+four-byte scalars cross output boundaries. [Socket tests](check_conformance.py)
+withhold reads during an 8 MiB transfer, check another peer's progress,
+then compare all 2,048 response frames on each backend.
+
+The proofs constrain successful results and specific failures. Acceptance
+of all valid inputs, UTF-8 validity across every streamed delivery, HTTP
+field rules, handshake calculation and the connection lifecycle remain
+open. The native executable has a Rattle verdict with fallback disabled.
+Joined C executables have no end-to-end verdict. See
+[transport ownership](wire-runtime/README.md).
 
 ## Compatibility matrix
 

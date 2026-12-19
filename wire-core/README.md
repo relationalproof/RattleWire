@@ -83,14 +83,18 @@ original header for that retry. Follow the same rules for controls and
 
 Call `stream.consume(input, limit)` with the same `u64` limit throughout
 the message. Advance by exactly the returned count, retaining incomplete
-input on zero. After each positive count, check both delivery methods.
+input on zero. Only check the delivery methods after a **positive** count.
+Read each result once. These accessors borrow the current window and do
+not dequeue it. A zero count leaves even a previously exposed window
+unchanged.
 
 - `message()` returns a complete message up to 4,096 bytes.
 - `chunk()` returns a window of a larger message, with its original
   opcode and first and last flags. Call `chunk.echo(&mut output)` once
   per window for a fragmented echo. A false result stops delivery.
 - If neither is ready, continue decoding. Reset after a complete message
-  or last chunk. A protocol error terminates the stream.
+  or last chunk. Calling `consume` again after completion without a reset
+  returns 1002. A protocol error terminates the stream.
 
 A single 4 KiB array holds the pending payload, including any UTF-8
 prefix carried to the next window. The decoder accepts minimal 16-bit
@@ -116,4 +120,7 @@ checks the original wire bytes, opcode, UTF-8 and Close content on
 success. The [encoder and forwarding API](src/websocket.rt) check
 queued output ownership and cursor changes. [Binary forwarding](src/codec.rt)
 checks the actual frame bytes for inline and separate destinations.
+The [stream theorem](proofs/Stream.antt) relates the concatenated
+deliveries to an independent XOR decoder, including frames split across
+reads. See its [caller assumptions](../CONFORMANCE.md#stream-conservation).
 The HTTP handshake and joined C host remain outside these guarantees.
