@@ -225,6 +225,26 @@ MUTATIONS = [
     ("transfer", "Some(dispatch)", "Some(Step::Request)", "clause-scheduled"),
     ("transfer", "self.filled = self.tx.begin(", "let _left = self.tx.begin(", "clause-suffix"),
     ("transfer", "&& self.filled != 0 && length_out != 0", "&& length_out != 0", "clause-drain"),
+    ("lifecycle", "*serial += 1;", "*serial += 0;", "clause-fresh"),
+    ("lifecycle", "fd >= LIMIT", "fd >= LIMIT - 1", "clause-accepted"),
+    ("lifecycle", "(key % 4096) as usize", "(key % 2048) as usize", "lifecycle-index-returns-goal"),
+    ("lifecycle", "key <= self.key", "key < self.key", "clause-accepts"),
+    ("lifecycle", "if self.value.is_some() || key", "if key", "clause-refused"),
+    ("lifecycle", "if self.key != key {", "if self.key == key {", "clause-stale"),
+    ("lifecycle", "if self.key == key {", "if self.key <= key {", "clause-stale"),
+    ("lifecycle", "if writing { 4u8 }", "if writing { 1u8 }", "clause-mask"),
+    ("lifecycle", "&key.to_le_bytes()", "&0u64.to_le_bytes()", "clause-data"),
+    ("lifecycle", "let p = i * 12 + 4", "let p = i * 12 + 3", "clause-data"),
+    ("lifecycle", "self.peer.take()", "None", "clause-released"),
+    ("lifecycle", "self.buffers.reset();", "self.buffers.filled = 0;", "clause-clean"),
+    ("lifecycle", "&& !self.tx.pending()", "&& self.tx.pending()", "clause-drained"),
+    ("lifecycle", "if was { Timer::Keep }", "if was { Timer::Arm }", "clause-stable"),
+    ("lifecycle", "else if was {", "else if !was {", "clause-cancel"),
+    ("lifecycle", "if elapsed < 500", "if elapsed < 499", "clause-due"),
+    ("lifecycle", "500 - elapsed as u32", "501 - elapsed as u32", "clause-delay"),
+    ("lifecycle", "(0, self.remove(key))", "(0, self.remove(self.key))", "clause-stale"),
+    ("proofs/Lifetime.antt", "key < start → Excludes", "key ≤ start → Excludes", "omega (chain.0, (e.step.1 key same).0)"),
+    ("handoff", "fragments: None, discard: 0", "fragments: None, discard: 1", "clause-empty"),
 ]
 
 
@@ -237,7 +257,7 @@ TARGETS = {
 
 
 def source_package(module):
-    if module in ("transfer", "proofs/Drain.antt"):
+    if module in ("transfer", "lifecycle", "proofs/Drain.antt", "proofs/Lifetime.antt"):
         return "wire-runtime"
     return "wire-server" if module == "handoff" else "wire-core"
 
