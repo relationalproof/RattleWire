@@ -22,7 +22,7 @@ struct Header {
     key: [u8; 4],
 }
 
-#[inline]
+#[inline(always)]
 fn header(buf: &[u8]) -> Result<Option<Header>, u16> {
     if buf.len() < 2 {
         return Ok(None);
@@ -132,7 +132,7 @@ pub struct Forward {
     pub inline: bool,
 }
 
-#[inline]
+#[inline(always)]
 pub fn forward_binary(buf: &mut [u8], out: &mut Output<'_>) -> Result<Option<Forward>, u16> {
     let h = match header(buf)? {
         Some(h) => h,

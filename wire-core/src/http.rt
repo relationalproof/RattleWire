@@ -92,6 +92,7 @@ fn request(bytes: &[u8]) -> Option<Request<'_>> {
 }
 
 /// Encode a 200 reply with a computed Content-Length and no allocation.
+#[inline(always)]
 pub fn ok(out: &mut Output<'_>, body: &[u8], close: bool) {
     let mut digits = [0u8; 20];
     let mut i = digits.len();
