@@ -42,3 +42,21 @@ class ComparisonTests(unittest.TestCase):
                 sample = dict(self.data["rows"][0], **{key: value})
                 with self.assertRaisesRegex(ValueError, "inconsistent"):
                     summarize(dict(self.data, rows=[sample]))
+
+    def test_cpu_times_require_all_backends_and_valid_counters(self):
+        for row in self.data["rows"]:
+            row.update(warmup_count=1, cpu_ns=(row["count"] + 1) * 2000, runqueue_ns=0)
+        for stats in summarize(self.data):
+            self.assertEqual(stats["cpu_ns"], 2000)
+            self.assertEqual(stats["runqueue_ns"], 0)
+        for k, v in (("cpu_ns", 0), ("runqueue_ns", -1), ("warmup_count", float("nan"))):
+            row = self.data["rows"][0]
+            old, row[k] = row[k], v
+            with self.assertRaisesRegex(ValueError, "CPU"):
+                summarize(self.data)
+            row[k] = old
+        for row in self.data["rows"]:
+            if row["backend"] == "epoll":
+                del row["cpu_ns"], row["runqueue_ns"]
+        with self.assertRaisesRegex(ValueError, "CPU"):
+            summarize(self.data)

@@ -4,43 +4,19 @@ import hashlib
 import json
 import os
 import platform
-import socket
 import subprocess
-from contextlib import ExitStack
 from pathlib import Path
 from statistics import median
 
 from benchmarks.bench import valid_sample
-from check import frame, receive, server, upgrade
+from benchmarks.metrics import add_cpu, cpu_summary, has_cpu, memory, schedstat
+from check import server
 
 # Backend, worker count, message bytes, messages per write.
 CASES = [("ws_echo", 1, size, batch) for size, batch in
          [(0, 1), (64, 1), (4096, 1), (64, 64), (126, 32), (1024, 6)]]
 CASES += [("ws_echo", n, 64, batch) for n in (4, 8) for batch in (1, 64)]
 CASES += [("ws_ring", 1, size, batch) for size, batch in [(0, 1), (64, 1), (64, 64)]]
-
-
-def memory(binary, connections=512):
-    def snapshot(pid):
-        lines = Path(f"/proc/{pid}/smaps_rollup").read_text().splitlines()
-        return {s.split(":")[0]: int(s.split()[1]) for s in lines
-                if s.startswith(("Rss:", "Private_Dirty:"))}
-
-    with server(str(binary), workers=1) as (addr, proc), ExitStack() as live:
-        result = dict(connections=connections, start=snapshot(proc.pid))
-        clients = []
-        for _ in range(connections):
-            sock = live.enter_context(socket.create_connection(addr, timeout=5))
-            upgrade(sock)
-            clients.append(sock)
-        result["upgraded"] = snapshot(proc.pid)
-        for sock in clients:
-            payloads = [os.urandom(64) for _ in range(64)]
-            sock.sendall(b"".join(frame(130, payload) for payload in payloads))
-            expected = b"".join(frame(130, payload, False) for payload in payloads)
-            assert receive(sock, len(expected)) == expected
-        result["after_batch"] = snapshot(proc.pid)
-        return result
 
 
 def measure(path, case, args):
@@ -54,11 +30,15 @@ def measure(path, case, args):
         if args.perf:
             cmd = ["perf", "stat", "-x,", "-e", "cycles:u,instructions:u",
                    "-p", str(proc.pid), "--", *cmd]
+        if workers == 1:
+            start = schedstat(proc.pid)
         result = subprocess.run(cmd, capture_output=True, text=True, timeout=args.seconds + 30,
                                 env=dict(os.environ, LC_ALL="C"))
         if result.returncode:
             raise RuntimeError(result.stderr)
         row = json.loads(result.stdout)
+        if workers == 1:
+            add_cpu(row, start, schedstat(proc.pid))
         if not valid_sample(row, batch):
             raise ValueError("invalid client counts")
         if args.perf:
@@ -70,6 +50,7 @@ def measure(path, case, args):
 
 
 def summarize(data):
+    cpu = has_cpu(data["rows"])
     rounds = data["rounds"]
     groups = {(tuple(case), version): {} for case in data["cases"] for version in ("before", "after")}
     if rounds < 1 or not groups or len(groups) != 2 * len(data["cases"]):
@@ -90,6 +71,8 @@ def summarize(data):
         if len(trials) != rounds:
             raise ValueError("incomplete comparison")
         stats = {field: median(r[field] for r in trials.values()) for field in ("rps", "p99_us")}
+        if cpu and key[0][1] == 1:
+            stats.update(cpu_summary(trials.values()))
         if data["perf"]:
             for field in ("cycles", "instructions"):
                 stats[field] = median(r[field] / (r["count"] + r["warmup_count"])

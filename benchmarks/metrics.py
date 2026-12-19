@@ -1,0 +1,56 @@
+"""Linux process measurements for one-worker runs."""
+import os
+import socket
+from contextlib import ExitStack
+from pathlib import Path
+from statistics import median
+
+from check import frame, receive, server, upgrade
+
+
+def schedstat(pid):
+    # schedstat counts only the named task, not its other threads.
+    fields = Path(f"/proc/{pid}/schedstat").read_text().split()
+    return int(fields[0]), int(fields[1])
+
+
+def add_cpu(row, start, end):
+    row.update(cpu_ns=end[0] - start[0], runqueue_ns=end[1] - start[1])
+
+
+def has_cpu(rows):
+    # Older runs contain only rates and optional perf counters.
+    return any("cpu_ns" in r or "runqueue_ns" in r for r in rows)
+
+
+def cpu_summary(rows):
+    rows = list(rows)
+    for r in rows:
+        if (any(type(r.get(k)) is not int for k in ("cpu_ns", "runqueue_ns", "warmup_count"))
+                or r["cpu_ns"] <= 0 or r["runqueue_ns"] < 0 or r["warmup_count"] < 0):
+            raise ValueError("invalid CPU sample")
+    return {key: median(r[key] / (r["count"] + r["warmup_count"]) for r in rows)
+            for key in ("cpu_ns", "runqueue_ns")}
+
+
+def memory(binary, connections=512, option=1):
+    def snapshot(pid):
+        lines = Path(f"/proc/{pid}/smaps_rollup").read_text().splitlines()
+        return {s.split(":")[0]: int(s.split()[1]) for s in lines
+                if s.startswith(("Rss:", "Private_Dirty:"))}
+
+    with server(str(binary), workers=option) as (addr, proc), ExitStack() as live:
+        result = dict(connections=connections, start=snapshot(proc.pid))
+        clients = []
+        for _ in range(connections):
+            sock = live.enter_context(socket.create_connection(addr, timeout=5))
+            upgrade(sock)
+            clients.append(sock)
+        result["upgraded"] = snapshot(proc.pid)
+        for sock in clients:
+            payloads = [os.urandom(64) for _ in range(64)]
+            sock.sendall(b"".join(frame(130, payload) for payload in payloads))
+            expected = b"".join(frame(130, payload, False) for payload in payloads)
+            assert receive(sock, len(expected)) == expected
+        result["after_batch"] = snapshot(proc.pid)
+        return result

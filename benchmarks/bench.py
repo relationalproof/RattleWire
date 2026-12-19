@@ -1,5 +1,6 @@
 """Compare one worker across backends with exactly one pending request per client."""
 import argparse
+import hashlib
 import json
 import math
 import platform
@@ -7,6 +8,7 @@ import subprocess
 from pathlib import Path
 from statistics import median
 
+from benchmarks.metrics import add_cpu, cpu_summary, has_cpu, memory, schedstat
 from check import server
 
 MODES = {
@@ -29,6 +31,7 @@ def valid_sample(row, batch):
 def summarize(data):
     """Reject incomplete or inconsistent comparisons before reporting any rates."""
     groups = {}
+    cpu = has_cpu(data["rows"])
     rounds = data["rounds"]
     if rounds < 1 or not data["rows"]:
         raise ValueError("empty benchmark")
@@ -54,8 +57,10 @@ def summarize(data):
         for name, samples in trials.items():
             rate = median(r["rps"] for r in samples.values())
             wins = sum(r["rps"] > base[i]["rps"] for i, r in samples.items())
+            costs = cpu_summary(samples.values()) if cpu else {}
             summaries.append(dict(size=size, connections=connections, backend=name,
                                   rps=rate, ratio=rate / baseline, wins=wins,
+                                  **costs,
                                   **{k: median(r[k] for r in samples.values())
                                      for k in ("p50_us", "p95_us", "p99_us")}))
     return summaries
@@ -63,12 +68,18 @@ def summarize(data):
 
 def report(data):
     rows = summarize(data)
-    print("bytes clients backend replies/s p50_us p95_us p99_us vs_rattle faster_rounds")
+    cpu = has_cpu(rows)
+    columns = ["cpu_ns/reply", "runqueue_ns/reply"] if cpu else []
+    print("bytes clients backend replies/s p50_us p95_us p99_us", *columns, "vs_rattle faster_rounds")
     for row in rows:
         comparison = ("- -" if row["backend"] == "rattle"
                       else f"{row['ratio']:.3f}x {row['wins']}/{data['rounds']}")
         print(row["size"], row["connections"], row["backend"],
-              *(round(row[k], 2) for k in ("rps", "p50_us", "p95_us", "p99_us")), comparison)
+              *(round(row[k], 2) for k in ("rps", "p50_us", "p95_us", "p99_us")),
+              *(round(row[k], 2) for k in ("cpu_ns", "runqueue_ns") if cpu), comparison)
+    for name, snapshots in data.get("memory_kib", {}).items():
+        print(name, "RSS KiB", *(f"{stage}={snapshots[stage]['Rss']}"
+                                 for stage in ("start", "upgraded", "after_batch")))
 
 
 def main():
@@ -93,15 +104,21 @@ def main():
     rows = []
     data = dict(kernel=platform.release(), cpu=args.cpu, clients=args.clients,
                 seconds=args.seconds, rounds=args.rounds, cases=cases, rows=rows)
+    binaries = sorted({"build/load"} | {path for path, _ in MODES.values()})
+    data["sha256"] = {path: hashlib.sha256(Path(path).read_bytes()).hexdigest() for path in binaries}
+    data["memory_kib"] = {name: memory(path, option=option)
+                          for name, (path, option) in MODES.items()}
     order = list(MODES)
     for trial in range(args.rounds):
         for size, connections in cases:
             for name in order:
                 path, option = MODES[name]
-                with server(path, args.cpu, option) as (addr, _):
+                with server(path, args.cpu, option) as (addr, proc):
                     cmd = ["taskset", "-c", args.clients, "build/load", "-port", str(addr[1]),
                            "-size", str(size), "-c", str(connections), "-time", f"{args.seconds}s"]
+                    start = schedstat(proc.pid)
                     row = json.loads(subprocess.check_output(cmd, timeout=args.seconds + 20))
+                    add_cpu(row, start, schedstat(proc.pid))
                 row.update(backend=name, trial=trial + 1, size=size, connections=connections)
                 rows.append(row)
                 print(trial + 1, name, size, connections, round(row["rps"]), row["p99_us"], flush=True)

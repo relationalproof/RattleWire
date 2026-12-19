@@ -58,3 +58,13 @@ class ProfileTests(unittest.TestCase):
         for run in (profile, timing):
             self.assertEqual(len(run["rows"]), 32)
             self.assertEqual(len(summarize(run)), 8)
+
+    def test_one_worker_scheduler_time_includes_warmup(self):
+        for row in self.data["rows"]:
+            row.update(cpu_ns=768, runqueue_ns=96)
+        summary = summarize(self.data)[self.case, "after"]
+        self.assertEqual(summary["cpu_ns"], 4)
+        self.assertEqual(summary["runqueue_ns"], .5)
+        del self.data["rows"][0]["cpu_ns"]
+        with self.assertRaisesRegex(ValueError, "CPU"):
+            summarize(self.data)
