@@ -1,6 +1,9 @@
 from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 
+from Rattle.wire_core.crate.given use fields-boundary-given, fields-has_token-given
+from Rattle.wire_core.specs use Starts, Member
+from RattleGenerated.Prelude use ◌≢◌
 from Rattle.wire_core.crate.given use fields-colon-given, fields-valid-given
 from Rattle.wire_core.specs use tchar, field_byte
 from Rattle.wire_core.crate.given use masking-apply-given, masking-decode_into-given, scan-request_end-given, handshake-valid_key-given
@@ -67,4 +70,18 @@ abbrev pub fields-valid {𝓁} : fields-valid-given {𝓁, _}
 fields-valid = record {
   value = λ now. (now.i ≤ length now.raw.now) × ((j b : ℕ) → j < now.i → get_elem? now.raw.now j ≡ Some b → field_byte b);
   value-measure = λ now. length now.raw - now.i;
+}
+
+abbrev pub fields-boundary {𝓁} : fields-boundary-given {𝓁, _}
+fields-boundary = record {
+  commas = λ now. (now.start ≤ now.end) × (now.end ≤ length now.bytes.now) ×
+    ((j : ℕ) → now.start ≤ j → j < now.end → get_elem? now.bytes.now j ≢ Some 44);
+  commas-measure = λ now. length now.bytes - now.end;
+}
+
+abbrev pub fields-has_token {𝓁} : fields-has_token-given {𝓁, _}
+fields-has_token = record {
+  parts = λ now. Starts now.bytes.now now.start ×
+    ((i j : ℕ) → Member now.bytes.now now.token.now i j → now.start ≤ i);
+  parts-measure = λ now. length now.bytes - now.start;
 }

@@ -3,15 +3,6 @@ pub use response::{upgrade, switch};
 use crate::fields::Kind;
 use crate::{fields, handshake, scan, Output};
 
-fn has_token(value: &[u8], token: &[u8]) -> bool {
-    for part in value.split(|b| *b == b',') {
-        if part.trim_ascii().eq_ignore_ascii_case(token) {
-            return true;
-        }
-    }
-    false
-}
-
 /// An upgrade token produced only by the handshake parser.
 pub struct Accept {
     token: [u8; 28],
@@ -61,10 +52,10 @@ fn request(bytes: &[u8]) -> Option<Request<'_>> {
                 }
                 handshake::unique(&mut host, ())?;
             }
-            Kind::Upgrade => upgrade = upgrade || has_token(value, b"websocket"),
+            Kind::Upgrade => upgrade = upgrade || fields::has_token(value, b"websocket"),
             Kind::Connection => {
-                connection = connection || has_token(value, b"upgrade");
-                close = close || has_token(value, b"close");
+                connection = connection || fields::has_token(value, b"upgrade");
+                close = close || fields::has_token(value, b"close");
             }
             Kind::Version => handshake::unique(&mut version, handshake::version13(value))?,
             Kind::Key => handshake::unique(&mut key, value)?,

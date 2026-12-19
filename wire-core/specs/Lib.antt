@@ -159,3 +159,22 @@ isTransfer name = SameButCase name [ 84, 114, 97, 110, 115, 102, 101, 114, 45, 6
 -- Content-Length
 abbrev pub isLength : List ℕ → Type 0
 isLength name = SameButCase name [ 67, 111, 110, 116, 101, 110, 116, 45, 76, 101, 110, 103, 116, 104 ]
+
+-- A list member spans [start, end). Both sides must be list boundaries,
+-- and there can be no comma inside. Empty members are permitted.
+abbrev pub Starts : List ℕ → ℕ → Type 0
+Starts bytes start =
+  (start ≤ length bytes) × ((start ≡ 0) ⊎ (get_elem? bytes (start - 1) ≡ Some 44))
+
+abbrev pub Part : List ℕ → ℕ → ℕ → Type 0
+Part bytes start end =
+  Starts bytes start × (start ≤ end) × (end ≤ length bytes) ×
+  ((end ≡ length bytes) ⊎ (get_elem? bytes end ≡ Some 44)) ×
+  ((j : ℕ) → start ≤ j → j < end → get_elem? bytes j ≢ Some 44)
+
+abbrev pub Matches : List ℕ → List ℕ → Type 0
+Matches raw token = (word : List ℕ) × Trim raw word × SameButCase word token
+
+abbrev pub Member : List ℕ → List ℕ → ℕ → ℕ → Type 0
+Member bytes token start end =
+  Part bytes start end × Matches (drop start (take end bytes)) token

@@ -1,6 +1,10 @@
 from RattleGenerated.Prelude use ThisTarget
 mod proofs ⦃this_target : ThisTarget⦄ where
 
+from Rattle.wire_core.crate.needs use fields-matches_part-returns-clause-exact-goal, fields-has_token-parts-preserved-goal, fields-has_token-returns-then-end-len-clause-complete-goal
+from Rattle.wire_core.specs use Trim, Part
+from native.List use drop_of_length-le
+from RattleGenerated.Prelude use List, ℕ, ◌≤◌, ◌<◌, ◌⊎◌
 from Rattle.wire_core.crate.needs use accept-challenge-returns-clause-padded-goal, accept-token-returns-clause-padding-goal
 from Rattle.wire_core.crate.needs use handshake-valid_key-returns-then-not-digit-clause-complete-goal, handshake-valid_key-digits-preserved-goal
 from Rattle.wire_core.crate.needs use connection-written-returns-clause-bytes-goal
@@ -205,3 +209,32 @@ accept-challenge-returns-clause-padded known =
 pub accept-token-returns-clause-padding {𝓁} : accept-token-returns-clause-padding-goal {𝓁}
 accept-token-returns-clause-padding known =
   grind (lengths, elements, get_elem?-eq-get_or (set known.loop-i-2.out 27 61) 0)
+
+-- Two valid trims of the same input must consume the same prefix
+-- (possibly the whole input) and stop at the same last non-space byte.
+pub trim_unique : {raw x y : List ℕ} → Trim raw x → Trim raw y → x ≡ y
+trim_unique {raw} a b =
+  let middle : a.0 ≡ b.0 =
+        grind (lengths, get_elem?-eq-get_or raw 0, drop_of_length-le raw)
+  in grind (lengths, get_elem?-eq-get_or a.0 0)
+
+pub fields-matches_part-returns-clause-exact {𝓁} : fields-matches_part-returns-clause-exact-goal {𝓁}
+fields-matches_part-returns-clause-exact known =
+  ((λ yes. (known.trim_ascii.result.now, known.trim_ascii.ensures.value, grind_qf)),
+   λ hit. grind (trim_unique known.trim_ascii.ensures.value hit.1))
+
+-- With no comma inside either interval, any later member starts
+-- strictly beyond the current delimiter.
+pub part_order : {bytes : List ℕ} {s e i j : ℕ} →
+    Part bytes s e → Part bytes i j → s ≤ i → ((s ≡ i) × (e ≡ j)) ⊎ (e < i)
+part_order {bytes} {s} {e} {i} {j} a b le =
+  grind (a.4 (i - 1), a.4 j, b.4 e)
+
+pub fields-has_token-parts-preserved {𝓁} : fields-has_token-parts-preserved-goal {𝓁}
+fields-has_token-parts-preserved known =
+  (grind_qf, λ i j hit.
+    grind (part_order known.boundary-end.ensures.part hit.0 (known.parts.invariant.1 i j hit)))
+
+pub fields-has_token-returns-then-end-len-clause-complete {𝓁} : fields-has_token-returns-then-end-len-clause-complete-goal {𝓁}
+fields-has_token-returns-then-end-len-clause-complete known i j hit =
+  grind (part_order known.boundary-end.ensures.part hit.0 (known.parts.invariant.1 i j hit))

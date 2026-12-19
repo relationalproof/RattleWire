@@ -115,3 +115,47 @@ pub fn identify(name: &[u8]) -> Option<Kind>
     if name.eq_ignore_ascii_case(b"Content-Length") { return None; }
     Some(Kind::Other)
 }
+
+#[total]
+#[inline(always)]
+fn matches_part(raw: &[u8], token: &[u8]) -> bool
+    ensures exact { result ≡ true ↔ specs.Matches raw.now token.now }
+{
+    raw.trim_ascii().eq_ignore_ascii_case(token)
+}
+
+#[total]
+#[inline(always)]
+fn boundary(bytes: &[u8], start: usize) -> usize
+    requires { specs.Starts bytes.now start }
+    ensures part { specs.Part bytes.now start result }
+{
+    let mut end = start;
+    'commas: while end < bytes.len() && bytes[end] != b',' {
+        end += 1;
+    }
+    end
+}
+
+#[total]
+#[inline]
+pub fn has_token(bytes: &[u8], token: &[u8]) -> bool
+    ensures hit {
+        result ≡ true → (i : ℕ) × (j : ℕ) × specs.Member bytes.now token.now i j
+    }
+    ensures complete {
+        (i j : ℕ) → specs.Member bytes.now token.now i j → result ≡ true
+    }
+{
+    let mut start = 0;
+    'parts: loop {
+        let end = boundary(bytes, start);
+        if matches_part(&bytes[..end][start..], token) {
+            return true;
+        }
+        if end == bytes.len() {
+            return false;
+        }
+        start = end + 1;
+    }
+}
