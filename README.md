@@ -30,3 +30,12 @@ The O3 build checks Rattle proofs with fallback disabled. The functional
 contract in src/limits.rt covers frame sizes. Wire tests exercise the
 protocol, slow readers, pooled buffers and worker handoff. They do not
 establish full protocol correctness or liveness.
+
+## Checked load generator
+
+Build with Go 1.22 or later using `./tools/build-load`. Pass the printed
+port to `build/load -port PORT -c 32 -size 64 -batch 1 -time 2s`. The
+client checks each response, including handshake tokens and frame payloads.
+Use size 0 for HTTP. The client waits for all replies to one batch before
+sending the next. Rates count messages and latencies cover entire batches.
+`-reconnect` includes connection setup and teardown at depth one.
