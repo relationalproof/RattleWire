@@ -5,6 +5,8 @@ use std::marker::Unconditional;
 use wire_core::fragments::streaming::Stream;
 ghost { from Rattle.wire_core.specs use StreamWindow, cursors, Read, pending, unread, Live, firstDue, lastDue, FlagStep };
 ghost { from std.Bool use cond };
+ghost { from native.Bool use eqb };
+ghost { from Rattle.wire_core.specs use FrameSize, DataOp, FragmentOp, InvalidText, opByte };
 ghost { from Rattle.wire_core.types use Text, Binary };
 ghost { from Rattle.core.specs.Text.Utf8 use IsUtf8 };
 
@@ -49,6 +51,31 @@ where
         (cursor.old < cursor.new) ×
         (((stream.new.total ≡ 0) × (stream.new.parts.last ≡ true) × (stream.new.parts.used ≡ stream.new.parts.end)) ⊎
          ((stream.new.total ≢ 0) × (stream.new.ready ≡ true)))
+    }
+    ensures advances {
+        Live stream.old.total stream.old.remaining stream.old.ready stream.old.parts.kind
+            stream.old.parts.used stream.old.parts.end stream.old.parts.checked →
+        stream.old.total ≤ limit → 0 < unread stream.old.total stream.old.remaining stream.old.parts.end stream.old.parts.used →
+        0 < length (drop cursor.old input.now) →
+        (result ≡ Err 1007) ⊎ ((d : _) × (result ≡ Ok d) × (cursor.old < cursor.new))
+    }
+    ensures accepts {
+        (size : ℕ) → FrameSize (drop cursor.old input.now) size → DataOp (drop cursor.old input.now) stream.old.parts.kind →
+        Live stream.old.total stream.old.remaining stream.old.ready stream.old.parts.kind
+            stream.old.parts.used stream.old.parts.end stream.old.parts.checked →
+        unread stream.old.total stream.old.remaining stream.old.parts.end stream.old.parts.used ≡ 0 →
+        stream.old.parts.last ≡ false →
+        let total = cond (eqb stream.old.total 0) stream.old.parts.used stream.old.total in
+        total + size ≤ limit → (total + size ≤ 4096 → FragmentOp (drop cursor.old input.now) stream.old.parts.kind) →
+        (result ≡ Err 1007) ⊎ ((d : _) × (result ≡ Ok d) × (cursor.old < cursor.new))
+    }
+    ensures rejected {
+        result ≡ Err 1007 →
+        StreamWindow stream.old.total stream.old.parts.kind stream.old.parts.checked stream.old.parts.bytes →
+        (stream.new.parts.kind ≡ 1) × (stream.old.parts.kind ≢ 0 → stream.old.parts.kind ≡ 1) ×
+        (stream.old.parts.kind ≡ 0 → (opByte (drop cursor.old input.now) ≡ 1) ⊎ (opByte (drop cursor.old input.now) ≡ 129)) ×
+        InvalidText (take stream.new.parts.used stream.new.parts.bytes) stream.new.parts.last
+          (unread stream.new.total stream.new.remaining stream.new.parts.end stream.new.parts.used)
     }
     ensures chain {
         (d : _) → result ≡ Ok d →
