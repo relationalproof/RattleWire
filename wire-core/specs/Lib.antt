@@ -10,7 +10,7 @@ from std.Bool use Bool, cond, false
 from native.List use get_or, replicate
 from RattleGenerated.Prelude use bit_and, bit_xor, ◌%◌, ◌+◌
 from RattleGenerated.Prelude use List, Some, drop, take, ◌<◌, ◌≢◌, length, ℕ, ◌++◌, ◌-◌, ◌≡◌, ◌≤◌, [], ◌∷◌, ◌⊎◌
-from Rattle.core.specs.Numbers.Bits use big_endian
+from Rattle.core.specs.Numbers.Bits use big_endian, of_big_endian
 from Rattle.core.specs.Text.Utf8 use IsUtf8
 from native.List use get_elem?
 
@@ -20,6 +20,48 @@ terminator buf end =
   (4 ≤ end) × (end ≤ length buf) × (end ≤ 8192) ×
   (get_elem? buf (end - 4) ≡ Some 13) × (get_elem? buf (end - 3) ≡ Some 10) ×
   (get_elem? buf (end - 2) ≡ Some 13) × (get_elem? buf (end - 1) ≡ Some 10)
+
+-- Bounded, final client frames. Inspect the first two bytes before
+-- considering the length encoding, even when the tag is 127.
+abbrev pub opByte : List ℕ → ℕ
+opByte xs = get_or xs 0 0
+
+abbrev pub lengthTag : List ℕ → ℕ
+lengthTag xs = bit_and (get_or xs 1 0) 127
+
+abbrev pub word16 : List ℕ → ℕ → ℕ
+word16 xs i = of_big_endian (get_or xs i 0 ∷ get_or xs (i + 1) 0 ∷ [])
+
+abbrev pub Prefix : List ℕ → Type 0
+Prefix xs =
+  let op = opByte xs in let tag = lengthTag xs in
+  (2 ≤ length xs) × (128 ≤ get_or xs 1 0) ×
+  ((op ≡ 129) ⊎ (op ≡ 130) ⊎ (op ≡ 136) ⊎ (op ≡ 137) ⊎ (op ≡ 138)) ×
+  (136 ≤ op → tag ≤ 125) × (op ≡ 136 → tag ≢ 1)
+
+abbrev pub Sized : List ℕ → ℕ → ℕ → Type 0
+Sized xs start end =
+  Prefix xs ×
+  (((lengthTag xs ≤ 125) × (start ≡ 6) × (end ≡ 6 + lengthTag xs)) ⊎
+   ((lengthTag xs ≡ 126) × (4 ≤ length xs) × (126 ≤ word16 xs 2) ×
+    (word16 xs 2 ≤ 4096) × (start ≡ 8) × (end ≡ 8 + word16 xs 2)))
+
+abbrev pub Whole : List ℕ → Type 0
+Whole xs = (s : ℕ) × (e : ℕ) × Sized xs s e × (e ≤ length xs)
+
+abbrev pub Waiting : List ℕ → Type 0
+Waiting xs =
+  (length xs < 2) ⊎
+  (Prefix xs × (lengthTag xs ≡ 126) × (length xs < 4)) ⊎
+  ((s : ℕ) × (e : ℕ) × Sized xs s e × (length xs < e))
+
+abbrev pub HeaderError : List ℕ → ℕ → Type 0
+HeaderError xs code =
+  ((code ≡ 1002) × (2 ≤ length xs) × (¬ Prefix xs)) ⊎
+  ((code ≡ 1002) × Prefix xs × (lengthTag xs ≡ 126) ×
+    (4 ≤ length xs) × (word16 xs 2 < 126)) ⊎
+  ((code ≡ 1009) × Prefix xs ×
+    ((lengthTag xs ≡ 127) ⊎ ((lengthTag xs ≡ 126) × (4 ≤ length xs) × (4096 < word16 xs 2))))
 
 -- Canonical unmasked final binary header for the decoded payload.
 abbrev pub binary : List ℕ → ℕ → Type 0

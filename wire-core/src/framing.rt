@@ -44,6 +44,12 @@ pub struct Header {
 #[total]
 #[inline(always)]
 pub fn header(buf: &[u8]) -> Result<Option<Header>, u16>
+    ensures sized {
+        (h : _) → result ≡ Ok (Some h) → specs.Sized buf.now h.start h.end
+    }
+    ensures whole { ((h : _) × (result ≡ Ok (Some h))) ↔ specs.Whole buf.now }
+    ensures wait { result ≡ Ok None ↔ specs.Waiting buf.now }
+    ensures error { (c : ℕ) → result ≡ Err c ↔ specs.HeaderError buf.now c }
     ensures prefix { length buf.now < 2 → result ≡ Ok None }
     ensures fits { (h : _) → result ≡ Ok (Some h) → h.end ≤ length buf.now }
     ensures progress { (h : _) → result ≡ Ok (Some h) → 6 ≤ h.start }

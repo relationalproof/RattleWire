@@ -1,6 +1,7 @@
 from RattleGenerated.Prelude use ThisTarget
 mod proofs ⦃this_target : ThisTarget⦄ where
 
+from Rattle.wire_core.crate.needs use framing-header-returns-in_0-clause-wait-goal, framing-header-returns-clause-whole-goal
 from Rattle.wire_core.crate.needs use http-incoming-decide-returns-in_err-select-clause-exact-goal,
     http-incoming-decide-returns-clause-exact-goal, http-incoming-complete-returns-clause-exact-goal
 from RattleGenerated.Prelude use true, false, Some
@@ -49,11 +50,15 @@ from native.List use drop_left
 from native.List use ext_get_or, take-append-drop, take-append_of_le, take-take, drop-drop
 from Rattle.wire_core.crate.needs use codec-decode_payload-returns-clause-prefix-goal,
     codec-decode_payload-returns-clause-suffix-goal, codec-decode_payload-returns-clause-bytes-goal
-from native.List use lengths, elements, get_elem?-eq-get_or, get_elem?-eq-none, get_or, get_or-drop, get_or-replicate, get_or-take
+from native.List use lengths, elements, get_elem?, get_elem?-eq-get_or, get_elem?-eq-none, get_or, get_or-drop, get_or-replicate, get_or-take
 
 pub mod Stream
 
-pub ruleset default_tactic = (auto, get_elem?-eq-none, take-append-drop, take-append_of_le, take-take, drop-drop)
+pub byte_at : (xs : List ℕ) (i : ℕ) → i < length xs →
+  get_elem? xs i ≡ Some (get_or xs i 0)
+byte_at xs i inside = get_elem?-eq-get_or xs 0 inside
+
+pub ruleset default_tactic = (auto, byte_at, get_elem?-eq-none, take-append-drop, take-append_of_le, take-take, drop-drop)
 
 -- Each little-endian lane recovers the original four wire bytes.
 pub masking-pattern-returns-clause-repeated {𝓁} : masking-pattern-returns-clause-repeated-goal {𝓁}
@@ -473,3 +478,17 @@ singleton_positions clean =
   (one_position {p = hostField} (λ w. (fresh_at {p = hostField} clean w).0 w.7.0),
    one_position {p = versionField} (λ w. (fresh_at {p = versionField} clean w).1 w.7),
    one_position {p = anyKey} (λ w. (fresh_at {p = anyKey} clean w).2 w.7))
+
+-- A zero from client_end means the length is known and the remaining
+-- bytes are still short. Supply the corresponding endpoint explicitly.
+pub framing-header-returns-in_0-clause-wait {𝓁} : framing-header-returns-in_0-clause-wait-goal {𝓁}
+framing-header-returns-in_0-clause-wait known =
+  let n = known.if-tag-eq126.size
+  in ((λ ok. inr (inr (elim known.if-tag-eq126.branch [
+    | inl long ↦ (8, 8 + n, grind (auto, byte_at), grind auto)
+    | inr short ↦ (6, 6 + n, grind (auto, byte_at), grind auto)
+  ]))), grind_qf)
+
+pub framing-header-returns-clause-whole {𝓁} : framing-header-returns-clause-whole-goal {𝓁}
+framing-header-returns-clause-whole known =
+  ((λ ok. (known.start.result, known.in-Ok.field-0, grind (auto, byte_at), grind auto)), grind)
