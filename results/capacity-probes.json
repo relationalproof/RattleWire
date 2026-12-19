@@ -1,0 +1,794 @@
+{
+  "kernel": "7.2.15-1-omarchy",
+  "sha256": {
+    "8192": "f3f3be475b14e8bc41366570eb6bd679acc5153762dc07f17a87c66aab492723",
+    "8208": "150ba86a44c5964efa09412cf045b709c0c2a7af28ab3d63b87c7f0e9f3daa25",
+    "8256": "29aef4a70cabb3c5afd9a923c74f6a1c490dd787ebac03b12655be860badde92"
+  },
+  "connections": 32,
+  "rounds": 16,
+  "builds": {
+    "8192": {
+      "input_mod4096": {
+        "88": 16,
+        "2136": 16
+      },
+      "memory_kib": [
+        {
+          "connections": 512,
+          "start": {
+            "Rss": 524,
+            "Private_Dirty": 120
+          },
+          "upgraded": {
+            "Rss": 5680,
+            "Private_Dirty": 5276
+          },
+          "after_batch": {
+            "Rss": 5680,
+            "Private_Dirty": 5276
+          },
+          "assembling": {
+            "Rss": 8252,
+            "Private_Dirty": 7848
+          },
+          "streaming": {
+            "Rss": 8252,
+            "Private_Dirty": 7848
+          },
+          "completed": {
+            "Rss": 8252,
+            "Private_Dirty": 7848
+          }
+        },
+        {
+          "connections": 512,
+          "start": {
+            "Rss": 520,
+            "Private_Dirty": 116
+          },
+          "upgraded": {
+            "Rss": 5676,
+            "Private_Dirty": 5272
+          },
+          "after_batch": {
+            "Rss": 5676,
+            "Private_Dirty": 5272
+          },
+          "assembling": {
+            "Rss": 8248,
+            "Private_Dirty": 7844
+          },
+          "streaming": {
+            "Rss": 8248,
+            "Private_Dirty": 7844
+          },
+          "completed": {
+            "Rss": 8248,
+            "Private_Dirty": 7844
+          }
+        },
+        {
+          "connections": 512,
+          "start": {
+            "Rss": 520,
+            "Private_Dirty": 116
+          },
+          "upgraded": {
+            "Rss": 5680,
+            "Private_Dirty": 5276
+          },
+          "after_batch": {
+            "Rss": 5680,
+            "Private_Dirty": 5276
+          },
+          "assembling": {
+            "Rss": 8252,
+            "Private_Dirty": 7848
+          },
+          "streaming": {
+            "Rss": 8252,
+            "Private_Dirty": 7848
+          },
+          "completed": {
+            "Rss": 8252,
+            "Private_Dirty": 7848
+          }
+        }
+      ],
+      "traces": [
+        {
+          "size": 4096,
+          "batch": 2,
+          "replies": 1024,
+          "calls": {
+            "epoll_wait": 64,
+            "read": 1024,
+            "sendto": 1024
+          },
+          "errors": {},
+          "read_bytes": {
+            "8192": 512,
+            "16": 512
+          },
+          "send_bytes": {
+            "4100": 1024
+          },
+          "ready_events": {
+            "1": 19,
+            "17": 2,
+            "31": 15,
+            "15": 2,
+            "7": 2,
+            "25": 2,
+            "18": 3,
+            "14": 3,
+            "11": 3,
+            "21": 2,
+            "27": 1,
+            "5": 1,
+            "2": 1,
+            "28": 1,
+            "19": 1,
+            "20": 1,
+            "12": 1,
+            "32": 4
+          }
+        },
+        {
+          "size": 4096,
+          "batch": 1,
+          "replies": 512,
+          "calls": {
+            "epoll_wait": 107,
+            "read": 512,
+            "sendto": 512
+          },
+          "errors": {},
+          "read_bytes": {
+            "4104": 512
+          },
+          "send_bytes": {
+            "4100": 512
+          },
+          "ready_events": {
+            "1": 85,
+            "14": 2,
+            "17": 3,
+            "31": 6,
+            "20": 1,
+            "11": 1,
+            "7": 2,
+            "12": 1,
+            "19": 1,
+            "24": 1,
+            "25": 1,
+            "6": 1,
+            "16": 1,
+            "15": 1
+          }
+        },
+        {
+          "size": 1024,
+          "batch": 8,
+          "replies": 4096,
+          "calls": {
+            "epoll_wait": 178,
+            "read": 1024,
+            "sendto": 1024
+          },
+          "errors": {},
+          "read_bytes": {
+            "8192": 512,
+            "64": 512
+          },
+          "send_bytes": {
+            "7196": 512,
+            "1028": 512
+          },
+          "ready_events": {
+            "1": 139,
+            "32": 5,
+            "31": 12,
+            "23": 2,
+            "15": 3,
+            "17": 2,
+            "5": 1,
+            "4": 1,
+            "22": 1,
+            "21": 2,
+            "16": 1,
+            "30": 1,
+            "2": 1,
+            "19": 1,
+            "13": 1,
+            "24": 2,
+            "8": 2,
+            "11": 1
+          }
+        },
+        {
+          "size": 64,
+          "batch": 64,
+          "replies": 32768,
+          "calls": {
+            "epoll_wait": 125,
+            "read": 512,
+            "sendto": 512
+          },
+          "errors": {},
+          "read_bytes": {
+            "4480": 512
+          },
+          "send_bytes": {
+            "4224": 512
+          },
+          "ready_events": {
+            "1": 100,
+            "31": 6,
+            "19": 1,
+            "12": 2,
+            "20": 1,
+            "11": 2,
+            "17": 2,
+            "14": 2,
+            "15": 1,
+            "16": 1,
+            "3": 4,
+            "5": 1,
+            "9": 1,
+            "22": 1
+          }
+        },
+        {
+          "size": 64,
+          "batch": 118,
+          "replies": 60416,
+          "calls": {
+            "epoll_wait": 438,
+            "read": 1024,
+            "sendto": 1024
+          },
+          "errors": {},
+          "read_bytes": {
+            "8192": 512,
+            "68": 512
+          },
+          "send_bytes": {
+            "7722": 512,
+            "66": 512
+          },
+          "ready_events": {
+            "1": 402,
+            "7": 2,
+            "16": 2,
+            "31": 4,
+            "30": 1,
+            "29": 1,
+            "32": 3,
+            "5": 1,
+            "18": 1,
+            "14": 9,
+            "13": 5,
+            "15": 3,
+            "2": 1,
+            "8": 1,
+            "17": 1,
+            "11": 1
+          }
+        }
+      ]
+    },
+    "8208": {
+      "input_mod4096": {
+        "88": 16,
+        "2136": 16
+      },
+      "memory_kib": [
+        {
+          "connections": 512,
+          "start": {
+            "Rss": 524,
+            "Private_Dirty": 120
+          },
+          "upgraded": {
+            "Rss": 5680,
+            "Private_Dirty": 5276
+          },
+          "after_batch": {
+            "Rss": 5680,
+            "Private_Dirty": 5276
+          },
+          "assembling": {
+            "Rss": 8252,
+            "Private_Dirty": 7848
+          },
+          "streaming": {
+            "Rss": 8252,
+            "Private_Dirty": 7848
+          },
+          "completed": {
+            "Rss": 8252,
+            "Private_Dirty": 7848
+          }
+        },
+        {
+          "connections": 512,
+          "start": {
+            "Rss": 520,
+            "Private_Dirty": 116
+          },
+          "upgraded": {
+            "Rss": 5676,
+            "Private_Dirty": 5272
+          },
+          "after_batch": {
+            "Rss": 5676,
+            "Private_Dirty": 5272
+          },
+          "assembling": {
+            "Rss": 8248,
+            "Private_Dirty": 7844
+          },
+          "streaming": {
+            "Rss": 8248,
+            "Private_Dirty": 7844
+          },
+          "completed": {
+            "Rss": 8248,
+            "Private_Dirty": 7844
+          }
+        },
+        {
+          "connections": 512,
+          "start": {
+            "Rss": 520,
+            "Private_Dirty": 116
+          },
+          "upgraded": {
+            "Rss": 5680,
+            "Private_Dirty": 5276
+          },
+          "after_batch": {
+            "Rss": 5680,
+            "Private_Dirty": 5276
+          },
+          "assembling": {
+            "Rss": 8252,
+            "Private_Dirty": 7848
+          },
+          "streaming": {
+            "Rss": 8252,
+            "Private_Dirty": 7848
+          },
+          "completed": {
+            "Rss": 8252,
+            "Private_Dirty": 7848
+          }
+        }
+      ],
+      "traces": [
+        {
+          "size": 4096,
+          "batch": 2,
+          "replies": 1024,
+          "calls": {
+            "epoll_wait": 95,
+            "read": 512,
+            "sendto": 512
+          },
+          "errors": {},
+          "read_bytes": {
+            "8208": 512
+          },
+          "send_bytes": {
+            "8200": 512
+          },
+          "ready_events": {
+            "1": 74,
+            "26": 1,
+            "4": 1,
+            "9": 2,
+            "16": 3,
+            "31": 7,
+            "15": 2,
+            "7": 1,
+            "19": 1,
+            "14": 1,
+            "28": 1,
+            "27": 1
+          }
+        },
+        {
+          "size": 4096,
+          "batch": 1,
+          "replies": 512,
+          "calls": {
+            "epoll_wait": 247,
+            "read": 512,
+            "sendto": 512
+          },
+          "errors": {},
+          "read_bytes": {
+            "4104": 512
+          },
+          "send_bytes": {
+            "4100": 512
+          },
+          "ready_events": {
+            "1": 234,
+            "31": 3,
+            "22": 1,
+            "11": 1,
+            "20": 1,
+            "32": 1,
+            "18": 1,
+            "8": 1,
+            "10": 1,
+            "5": 1,
+            "29": 1,
+            "30": 1
+          }
+        },
+        {
+          "size": 1024,
+          "batch": 8,
+          "replies": 4096,
+          "calls": {
+            "epoll_wait": 335,
+            "read": 1024,
+            "sendto": 1024
+          },
+          "errors": {},
+          "read_bytes": {
+            "8208": 512,
+            "48": 512
+          },
+          "send_bytes": {
+            "7196": 512,
+            "1028": 512
+          },
+          "ready_events": {
+            "1": 298,
+            "17": 5,
+            "29": 2,
+            "15": 5,
+            "4": 1,
+            "9": 3,
+            "28": 1,
+            "22": 2,
+            "31": 5,
+            "32": 2,
+            "13": 3,
+            "12": 1,
+            "19": 2,
+            "21": 1,
+            "30": 2,
+            "8": 2
+          }
+        },
+        {
+          "size": 64,
+          "batch": 64,
+          "replies": 32768,
+          "calls": {
+            "epoll_wait": 162,
+            "read": 512,
+            "sendto": 512
+          },
+          "errors": {},
+          "read_bytes": {
+            "4480": 512
+          },
+          "send_bytes": {
+            "4224": 512
+          },
+          "ready_events": {
+            "1": 143,
+            "31": 8,
+            "4": 2,
+            "11": 1,
+            "8": 1,
+            "10": 1,
+            "15": 2,
+            "7": 1,
+            "16": 1,
+            "19": 1,
+            "12": 1
+          }
+        },
+        {
+          "size": 64,
+          "batch": 118,
+          "replies": 60416,
+          "calls": {
+            "epoll_wait": 254,
+            "read": 1024,
+            "sendto": 1024
+          },
+          "errors": {},
+          "read_bytes": {
+            "8208": 512,
+            "52": 512
+          },
+          "send_bytes": {
+            "7722": 512,
+            "66": 512
+          },
+          "ready_events": {
+            "1": 217,
+            "32": 4,
+            "31": 7,
+            "13": 1,
+            "19": 1,
+            "6": 2,
+            "28": 2,
+            "23": 1,
+            "27": 1,
+            "26": 2,
+            "15": 2,
+            "14": 2,
+            "30": 1,
+            "2": 1,
+            "9": 1,
+            "8": 1,
+            "29": 1,
+            "16": 2,
+            "20": 4,
+            "12": 1
+          }
+        }
+      ]
+    },
+    "8256": {
+      "input_mod4096": {
+        "88": 16,
+        "2136": 16
+      },
+      "memory_kib": [
+        {
+          "connections": 512,
+          "start": {
+            "Rss": 524,
+            "Private_Dirty": 120
+          },
+          "upgraded": {
+            "Rss": 5680,
+            "Private_Dirty": 5276
+          },
+          "after_batch": {
+            "Rss": 5680,
+            "Private_Dirty": 5276
+          },
+          "assembling": {
+            "Rss": 8252,
+            "Private_Dirty": 7848
+          },
+          "streaming": {
+            "Rss": 8252,
+            "Private_Dirty": 7848
+          },
+          "completed": {
+            "Rss": 8252,
+            "Private_Dirty": 7848
+          }
+        },
+        {
+          "connections": 512,
+          "start": {
+            "Rss": 524,
+            "Private_Dirty": 120
+          },
+          "upgraded": {
+            "Rss": 5684,
+            "Private_Dirty": 5280
+          },
+          "after_batch": {
+            "Rss": 5684,
+            "Private_Dirty": 5280
+          },
+          "assembling": {
+            "Rss": 8252,
+            "Private_Dirty": 7848
+          },
+          "streaming": {
+            "Rss": 8252,
+            "Private_Dirty": 7848
+          },
+          "completed": {
+            "Rss": 8252,
+            "Private_Dirty": 7848
+          }
+        },
+        {
+          "connections": 512,
+          "start": {
+            "Rss": 520,
+            "Private_Dirty": 116
+          },
+          "upgraded": {
+            "Rss": 5680,
+            "Private_Dirty": 5276
+          },
+          "after_batch": {
+            "Rss": 5680,
+            "Private_Dirty": 5276
+          },
+          "assembling": {
+            "Rss": 8252,
+            "Private_Dirty": 7848
+          },
+          "streaming": {
+            "Rss": 8252,
+            "Private_Dirty": 7848
+          },
+          "completed": {
+            "Rss": 8252,
+            "Private_Dirty": 7848
+          }
+        }
+      ],
+      "traces": [
+        {
+          "size": 4096,
+          "batch": 2,
+          "replies": 1024,
+          "calls": {
+            "epoll_wait": 184,
+            "read": 512,
+            "sendto": 512
+          },
+          "errors": {},
+          "read_bytes": {
+            "8208": 512
+          },
+          "send_bytes": {
+            "8200": 512
+          },
+          "ready_events": {
+            "1": 166,
+            "29": 2,
+            "18": 1,
+            "11": 1,
+            "3": 1,
+            "30": 1,
+            "5": 1,
+            "17": 2,
+            "4": 1,
+            "14": 1,
+            "31": 4,
+            "7": 1,
+            "22": 1,
+            "16": 1
+          }
+        },
+        {
+          "size": 4096,
+          "batch": 1,
+          "replies": 512,
+          "calls": {
+            "epoll_wait": 256,
+            "read": 512,
+            "sendto": 512
+          },
+          "errors": {},
+          "read_bytes": {
+            "4104": 512
+          },
+          "send_bytes": {
+            "4100": 512
+          },
+          "ready_events": {
+            "1": 241,
+            "31": 5,
+            "12": 2,
+            "19": 1,
+            "27": 2,
+            "4": 2,
+            "3": 1,
+            "6": 1,
+            "2": 1
+          }
+        },
+        {
+          "size": 1024,
+          "batch": 8,
+          "replies": 4096,
+          "calls": {
+            "epoll_wait": 189,
+            "read": 512,
+            "sendto": 512
+          },
+          "errors": {},
+          "read_bytes": {
+            "8256": 512
+          },
+          "send_bytes": {
+            "8224": 512
+          },
+          "ready_events": {
+            "1": 173,
+            "31": 2,
+            "30": 3,
+            "21": 1,
+            "10": 1,
+            "15": 1,
+            "16": 1,
+            "17": 1,
+            "14": 1,
+            "20": 2,
+            "11": 2,
+            "32": 1
+          }
+        },
+        {
+          "size": 64,
+          "batch": 64,
+          "replies": 32768,
+          "calls": {
+            "epoll_wait": 70,
+            "read": 512,
+            "sendto": 512
+          },
+          "errors": {},
+          "read_bytes": {
+            "4480": 512
+          },
+          "send_bytes": {
+            "4224": 512
+          },
+          "ready_events": {
+            "1": 47,
+            "31": 9,
+            "4": 1,
+            "11": 1,
+            "7": 2,
+            "14": 1,
+            "16": 2,
+            "15": 2,
+            "6": 1,
+            "20": 1,
+            "24": 1,
+            "13": 1,
+            "18": 1
+          }
+        },
+        {
+          "size": 64,
+          "batch": 118,
+          "replies": 60416,
+          "calls": {
+            "epoll_wait": 267,
+            "read": 1024,
+            "sendto": 1024
+          },
+          "errors": {},
+          "read_bytes": {
+            "8256": 512,
+            "4": 512
+          },
+          "send_bytes": {
+            "7722": 512,
+            "66": 512
+          },
+          "ready_events": {
+            "1": 230,
+            "18": 1,
+            "31": 9,
+            "14": 8,
+            "32": 6,
+            "4": 1,
+            "16": 1,
+            "27": 1,
+            "15": 2,
+            "23": 1,
+            "9": 1,
+            "20": 1,
+            "12": 1,
+            "13": 4
+          }
+        }
+      ]
+    }
+  }
+}
