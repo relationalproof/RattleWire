@@ -3,6 +3,7 @@ import os
 import re
 from pathlib import Path
 from statistics import median
+from typing import NamedTuple
 
 SYS = Path("/sys/devices/system/cpu")
 PARTITIONS = Path("/sys/fs/cgroup/cpuset.cpus.isolated")
@@ -72,6 +73,34 @@ def sibling_busy(start, end):
     return peak
 
 
+class PairedStats(NamedTuple):
+    center: float
+    scatter: float
+    busy: float
+    wait: float
+    slower: int
+
+    def noisy(self):
+        return max(self.wait, self.busy) > .05 or self.scatter > .03
+
+    def stable_control(self):
+        return not self.noisy() and .95 <= self.center <= 1.05
+
+
+def paired_stats(rows, rounds):
+    """Use one validated workload with both versions present in each round."""
+    rates = {(r["trial"], r["version"]): r["rps"] for r in rows}
+    ratios = [rates[i, "after"] / rates[i, "before"] for i in range(1, rounds + 1)]
+    center = median(ratios)
+    scatter = median(abs(x / center - 1) for x in ratios)
+    if any(not 0 <= r["sibling_busy"] <= 1 or r["cpu_ns"] <= 0 or r["runqueue_ns"] < 0
+           for r in rows):
+        raise ValueError("invalid scheduling sample")
+    busy = max(r["sibling_busy"] for r in rows)
+    wait = max(r["runqueue_ns"] / (r["cpu_ns"] + r["runqueue_ns"]) for r in rows)
+    return PairedStats(center, scatter, busy, wait, sum(x < 1 for x in ratios))
+
+
 def assess(data):
     """Called after compare.summarize has validated complete pairs and rates."""
     plan = data["isolation"]
@@ -92,28 +121,20 @@ def assess(data):
     status = set()
     for case in data["cases"]:
         rows = [row for row in data["rows"] if tuple(row["case"]) == tuple(case)]
-        rates = {(r["trial"], r["version"]): r["rps"] for r in rows}
-        ratios = [rates[i, "after"] / rates[i, "before"] for i in range(1, data["rounds"] + 1)]
-        center = median(ratios)
-        scatter = median(abs(x / center - 1) for x in ratios)
-        if any(not 0 <= r["sibling_busy"] <= 1 or r["cpu_ns"] <= 0 or r["runqueue_ns"] < 0
-               for r in rows):
-            raise ValueError("invalid scheduling sample")
-        busy = max(r["sibling_busy"] for r in rows)
-        wait = max(r["runqueue_ns"] / (r["cpu_ns"] + r["runqueue_ns"]) for r in rows)
+        stats = paired_stats(rows, data["rounds"])
         if mode == "observe":
             result = "observed"
-        elif max(wait, busy) > .05 or scatter > .03:
+        elif stats.noisy():
             result = "inconclusive"
         elif data["sha256"]["before"]["ws_echo"] == data["sha256"]["after"]["ws_echo"]:
-            result = "pass" if .95 <= center <= 1.05 else "inconclusive"
-        elif center < .95:
-            result = "regression" if sum(x < 1 for x in ratios) * 4 >= 3 * len(ratios) else "inconclusive"
+            result = "pass" if stats.stable_control() else "inconclusive"
+        elif stats.center < .95:
+            result = "regression" if stats.slower * 4 >= 3 * data["rounds"] else "inconclusive"
         else:
             result = "pass"
         status.add(result)
-        print(*case, result, f"paired {center - 1:+.1%}, relative MAD {scatter:.1%}, "
-              f"peak runnable wait {wait:.1%}, peak sibling busy {busy:.1%}")
+        print(*case, result, f"paired {stats.center - 1:+.1%}, relative MAD {stats.scatter:.1%}, "
+              f"peak runnable wait {stats.wait:.1%}, peak sibling busy {stats.busy:.1%}")
     if "regression" in status:
         raise SystemExit(1)
     if "inconclusive" in status:

@@ -172,3 +172,25 @@ sys.exit(1)
             (root / "noise").unlink()
             self.assertEqual(subprocess.run(command, cwd=root).returncode, 1)
             self.assertEqual((root / "build/regression.json").read_text(), "old")
+
+
+class ControlStatisticsTests(unittest.TestCase):
+    def test_control_limits_include_exact_boundaries(self):
+        stats = isolation.PairedStats(1.05, .03, .05, .05, 0)
+        self.assertTrue(stats.stable_control())
+        self.assertTrue(stats._replace(center=.95).stable_control())
+        for field, value in (("center", 1.051), ("center", .949), ("busy", .051),
+                             ("wait", .051), ("scatter", .031)):
+            self.assertFalse(stats._replace(**{field: value}).stable_control())
+
+    def test_medians_are_taken_after_pairing_and_use_worst_scheduling_sample(self):
+        rows = [dict(trial=i, version=v, rps=rate, cpu_ns=99, runqueue_ns=1, sibling_busy=.01)
+                for i, rates in enumerate([(10, 9), (20, 22), (50, 50)], 1)
+                for v, rate in zip(("before", "after"), rates)]
+        rows[0].update(cpu_ns=96, runqueue_ns=4)
+        rows[-1].update(sibling_busy=.08)
+        stats = isolation.paired_stats(rows[::-1], 3)
+        self.assertEqual(stats.center, 1)
+        self.assertAlmostEqual(stats.scatter, .1)
+        self.assertEqual((stats.wait, stats.busy, stats.slower), (.04, .08, 1))
+        self.assertFalse(stats.stable_control())
