@@ -4,18 +4,19 @@ import subprocess
 import tempfile
 from pathlib import Path
 
-# File, original source, incorrect replacement, expected failed obligation.
+# File, original source, incorrect replacement, expected proof diagnostic.
 MUTATIONS = [
-    ("limits", "return payload + 8;", "return payload + 7;", "long"),
-    ("framing", "if available < end", "if available <= end", "complete_short"),
-    ("framing", "buf[k + 3]", "buf[k + 2]", "mask"),
-    ("framing", "buf[2], buf[3]", "buf[3], buf[2]", "extended"),
-    ("framing", "return Some(size + 2);", "return Some(size + 1);", "short_write"),
-    ("framing", "&[op, 126]", "&[op, 125]", "long_write"),
+    ("limits", "return payload + 8;", "return payload + 7;", "clause-long"),
+    ("framing", "if available < end", "if available <= end", "clause-complete_short"),
+    ("framing", "buf[k + 3]", "buf[k + 2]", "clause-mask"),
+    ("framing", "buf[2], buf[3]", "buf[3], buf[2]", "clause-extended"),
+    ("framing", "return Some(size + 2);", "return Some(size + 1);", "clause-short_write"),
+    ("framing", "&[op, 126]", "&[op, 125]", "clause-long_write"),
+    ("masking", "lanes ^ mask", "lanes | mask", "get_or known.bitor.result i 0 ≡ bit_xor"),
 ]
 
 
-def check_rejection(module, original, changed, clause):
+def check_rejection(module, original, changed, diagnostic):
     with tempfile.TemporaryDirectory(dir=".", prefix="mutation_") as tmp:
         package = Path(tmp)
         shutil.copytree("wire-core", package, dirs_exist_ok=True)
@@ -25,9 +26,9 @@ def check_rejection(module, original, changed, clause):
         path.write_text(source.replace(original, changed))
         result = subprocess.run(["./bazelw", "build", f"//{package.name}:wire_core"],
                                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
-        if result.returncode == 0 or f"clause-{clause}" not in result.stdout:
+        if result.returncode == 0 or diagnostic not in result.stdout:
             raise AssertionError(result.stdout)
-        print(f"Rejected {module}.rt mutation {changed!r} (clause-{clause})", flush=True)
+        print(f"Rejected {module}.rt mutation {changed!r} ({diagnostic})", flush=True)
 
 
 if __name__ == "__main__":

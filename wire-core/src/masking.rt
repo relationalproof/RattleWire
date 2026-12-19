@@ -1,0 +1,47 @@
+#![dialect(Rattle)]
+
+use std::simd::{Simd, ToBytes};
+
+ghost { from native.List use get_or };
+
+#[total]
+#[inline(always)]
+pub fn pattern(key: [u8; 4]) -> Simd<u8, 32>
+    ensures repeated { (i : ℕ) → i < 32 → get_or result i 0 ≡ get_or key (i % 4) 0 }
+{
+    Simd::<u32, 8>::splat(u32::from_le_bytes(key)).to_le_bytes()
+}
+
+#[total]
+#[inline(always)]
+pub fn xor(lanes: Simd<u8, 32>, mask: Simd<u8, 32>) -> Simd<u8, 32>
+    ensures lane {
+        (i : ℕ) → i < 32 →
+        get_or result i 0 ≡ bit_xor (get_or lanes i 0) (get_or mask i 0)
+    }
+{
+    lanes ^ mask
+}
+
+#[total]
+#[inline]
+pub fn apply(data: &mut [u8], key: [u8; 4])
+    ensures size { length data.new ≡ length data.old }
+    ensures unmasked {
+        (j : ℕ) → j < length data.old →
+        get_or data.new j 0 ≡ bit_xor (get_or data.old j 0) (get_or key (j % 4) 0)
+    }
+{
+    let pattern = pattern(key);
+    let mut i = 0;
+    'vectors: while data.len() - i >= 32 {
+        let chunk = &mut data[i..i + 32];
+        let lanes = Simd::<u8, 32>::from_slice(chunk);
+        xor(lanes, pattern).copy_to_slice(chunk);
+        i += 32;
+    }
+    'tail: while i < data.len() {
+        data[i] ^= key[i % 4];
+        i += 1;
+    }
+}

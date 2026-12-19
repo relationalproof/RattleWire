@@ -1,4 +1,36 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+from RattleGenerated.Prelude use ◌-◌, bit_xor, drop, take, ◌%◌, ◌*◌, ◌/◌, ◌≡◌
 from Rattle.core.specs.Lemmas.Auto use auto
-from native.List use get_elem?-eq-none
+from Rattle.core.specs.Lemmas.Numbers.Simd use get_or-zip_with
+from Rattle.wire_core.crate.needs use
+    masking-apply-vectors-preserved-goal, masking-apply-tail-preserved-goal,
+    masking-pattern-returns-clause-repeated-goal, masking-xor-returns-clause-lane-goal
+from native.List use lengths, elements, get_elem?-eq-get_or, get_elem?-eq-none, get_or, get_or-drop, get_or-replicate, get_or-take
 
 pub ruleset default_tactic = (auto, get_elem?-eq-none)
+
+-- Each little-endian lane recovers the original four wire bytes.
+pub masking-pattern-returns-clause-repeated {𝓁} : masking-pattern-returns-clause-repeated-goal {𝓁}
+masking-pattern-returns-clause-repeated known i inside =
+  let group : take 4 (drop (4 * (i / 4)) known.to_le_bytes.result) ≡ known.args.key =
+        grind (known.to_le_bytes.ensures.value (i / 4) (omega), get_or-replicate)
+  in grind (group, get_or-take, get_or-drop)
+
+pub masking-xor-returns-clause-lane {𝓁} : masking-xor-returns-clause-lane-goal {𝓁}
+masking-xor-returns-clause-lane known i inside =
+  grind_qf (get_or-zip_with bit_xor known.args.lanes known.args.mask i 0 0 0 (omega) (omega))
+
+pub masking-apply-vectors-preserved {𝓁} : masking-apply-vectors-preserved-goal {𝓁}
+masking-apply-vectors-preserved known =
+  (grind_qf, (grind_qf,
+    (λ j below. grind (lengths, elements, known.xor.ensures.lane (j - known.vectors.i),
+      known.pattern-pattern.ensures.repeated (j - known.vectors.i))),
+    λ j later inside. grind (lengths, elements)))
+
+pub masking-apply-tail-preserved {𝓁} : masking-apply-tail-preserved-goal {𝓁}
+masking-apply-tail-preserved known =
+  (grind_qf,
+    (λ j below. grind (lengths, elements, get_elem?-eq-get_or known.tail.data 0, get_elem?-eq-get_or known.args.key 0)),
+    λ j later inside. grind (lengths, elements))
