@@ -1,8 +1,10 @@
 #![dialect(Rust)]
 
 mod handlers;
+mod handoff;
 
 pub use handlers::{Action, Chunk, ChunkAction, Echo, HttpHandler, Message, Request, Response, WebSocketHandler};
+use handoff::Outcome;
 use wire_core::fragments::streaming::{Stream, Chunk as Window};
 use wire_core::http;
 use wire_core::websocket::{self, Opcode};
@@ -115,16 +117,11 @@ fn ordinary<H: WebSocketHandler>(
         Opcode::Text => Message::Text(std::str::from_utf8(frame.payload).unwrap()),
         Opcode::Binary => Message::Binary(frame.payload),
     };
-    deliver(&mut peer.handler, mode, message, out)
+    respond(peer.handler.on_message(message), mode, out)
 }
 
-fn deliver<H: WebSocketHandler>(
-    handler: &mut H,
-    mode: &mut Mode,
-    message: Message<'_>,
-    out: &mut Output<'_>,
-) {
-    let sent = match handler.on_message(message) {
+fn respond(action: Action<'_>, mode: &mut Mode, out: &mut Output<'_>) {
+    let sent = match action {
         Action::Text(text) => websocket::encode(out, Opcode::Text, text.as_bytes()),
         Action::Binary(bytes) => websocket::encode(out, Opcode::Binary, bytes),
         Action::Ignore => true,
@@ -162,12 +159,11 @@ fn fragment<H: WebSocketHandler>(
         Ok(None) => return,
         Err(code) => return close(mode, out, code),
     };
-    let handler = &mut peer.handler;
-    let (last, echo) = event.visit(|window, streamed| {
-        let last = window.last;
-        let echo = handle_window(handler, mode, out, window, streamed, previous);
-        (last, echo)
-    });
+    let (window, outcome) = handoff::route(
+        event, &mut peer.handler, H::forward_binary, H::on_message, H::on_chunk,
+    );
+    let last = window.last;
+    let echo = apply_window(mode, out, window, outcome, previous);
     if matches!(*mode, Mode::AwaitClose) {
         peer.discard = parts.stream.remaining_payload();
     }
@@ -178,43 +174,32 @@ fn fragment<H: WebSocketHandler>(
     }
 }
 
-// This adapter cannot advance or rewind the input cursor.
-fn handle_window<H: WebSocketHandler>(
-    handler: &mut H,
+// Apply the selected action without access to the handler or input cursor.
+fn apply_window(
     mode: &mut Mode,
     out: &mut Output<'_>,
     window: Window<'_>,
-    streamed: bool,
+    outcome: Outcome<'_>,
     previous: bool,
 ) -> bool {
-    let data = match window.opcode {
-        Opcode::Text => match std::str::from_utf8(window.bytes) {
-            Ok(text) => Message::Text(text),
-            Err(_) => {
-                close(mode, out, 1007);
-                return false;
-            }
-        },
-        Opcode::Binary => Message::Binary(window.bytes),
-        _ => {
-            close(mode, out, 1002);
+    let echo = match outcome {
+        Outcome::Reject(code) => {
+            close(mode, out, code);
             return false;
         }
-    };
-    let echo = if streamed {
-        match handler.on_chunk(Chunk { data, first: window.first, last: window.last }) {
+        Outcome::Whole(action) => {
+            respond(action, mode, out);
+            return false;
+        }
+        Outcome::Forward => true,
+        Outcome::Part(action) => match action {
             ChunkAction::Close(code) => {
                 initiate(mode, out, code);
                 return false;
             }
             ChunkAction::Echo => true,
             ChunkAction::Ignore => false,
-        }
-    } else if matches!(window.opcode, Opcode::Binary) && handler.forward_binary() {
-        true
-    } else {
-        deliver(handler, mode, data, out);
-        return false;
+        },
     };
     if (!window.first && previous != echo) || (echo && !window.echo(out)) {
         close(mode, out, 1011);

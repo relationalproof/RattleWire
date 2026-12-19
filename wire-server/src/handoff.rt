@@ -1,0 +1,82 @@
+#![dialect(Rattle)]
+
+use super::{Action, Chunk, ChunkAction, Message, Opcode, Window};
+use std::marker::Unconditional;
+use wire_core::fragments::streaming::dispatch::Delivery;
+ghost { from Rattle.wire_core.types use Text, Binary };
+ghost { from Rattle.core.specs.Text.Utf8 use IsUtf8 };
+
+// Keep the original window until the selected action has been applied.
+pub enum Outcome<'a> {
+    Whole(Action<'a>),
+    Part(ChunkAction),
+    Forward,
+    Reject(u16),
+}
+
+#[inline(always)]
+#[total]
+pub fn route<'a, H, F, M, C>(
+    event: Delivery<'a>,
+    handler: &'a mut H,
+    forward: F,
+    message: M,
+    chunk: C,
+) -> (Window<'a>, Outcome<'a>)
+where
+    F: FnOnce(&H) -> bool + Unconditional + Drop,
+    M: FnOnce(&'a mut H, Message<'a>) -> Action<'a> + Unconditional + Drop,
+    C: FnOnce(&'a mut H, Chunk<'a>) -> ChunkAction + Unconditional + Drop,
+    ensures window { result.0 ≡ event.data }
+    ensures text {
+        event.data.opcode ≡ Text → IsUtf8 event.data.bytes.now → event.streamed ≡ false →
+        (a : _) × (result.1 ≡ types.Whole a) ×
+        M-FnOnce.post message (handler, types.Text event.data.bytes) a ×
+        C-Drop.dropped chunk × F-Drop.dropped forward
+    }
+    ensures binary {
+        event.data.opcode ≡ Binary → event.streamed ≡ false →
+        ((result.1 ≡ types.Forward) × (handler.new ≡ handler.old) ×
+         F-FnOnce.post forward (record { now = handler.old }) true ×
+         M-Drop.dropped message × C-Drop.dropped chunk) ⊎
+        ((a : _) × (result.1 ≡ types.Whole a) ×
+         F-FnOnce.post forward (record { now = handler.old }) false ×
+         M-FnOnce.post message (handler, types.Binary event.data.bytes) a × C-Drop.dropped chunk)
+    }
+    ensures streamed {
+        event.streamed ≡ true →
+        (d : _) →
+        ((event.data.opcode ≡ Text) × IsUtf8 event.data.bytes.now × (d ≡ types.Text event.data.bytes)) ⊎
+        ((event.data.opcode ≡ Binary) × (d ≡ types.Binary event.data.bytes)) →
+        (a : _) × (result.1 ≡ types.Part a) ×
+        C-FnOnce.post chunk (handler, record { «data» = d; first = event.data.first; last = event.data.last }) a ×
+        M-Drop.dropped message × F-Drop.dropped forward
+    }
+    ensures invalid {
+        (code : ℕ) → result.1 ≡ types.Reject code →
+        (handler.new ≡ handler.old) × M-Drop.dropped message × C-Drop.dropped chunk ×
+        F-Drop.dropped forward ×
+        (((code ≡ 1007) × (event.data.opcode ≡ Text) × (¬ IsUtf8 event.data.bytes.now)) ⊎
+         ((code ≡ 1002) × (event.data.opcode ≢ Text) × (event.data.opcode ≢ Binary)))
+    }
+{
+    let (window, streamed) = event.visit(|window, streamed|
+        ensures { result ≡ (window, streamed) }
+    { (window, streamed) });
+    let data = match window.opcode {
+        Opcode::Text => match std::str::from_utf8(window.bytes) {
+            Ok(text) => Message::Text(text),
+            Err(_) => return (window, Outcome::Reject(1007)),
+        },
+        Opcode::Binary => Message::Binary(window.bytes),
+        _ => return (window, Outcome::Reject(1002)),
+    };
+    let outcome = if streamed {
+        Outcome::Part(chunk(handler, Chunk { data, first: window.first, last: window.last }))
+    } else if matches!(window.opcode, Opcode::Binary) && forward(handler) {
+        Outcome::Forward
+    } else {
+        Outcome::Whole(message(handler, data))
+    };
+    (window, outcome)
+}
