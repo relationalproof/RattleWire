@@ -1,0 +1,150 @@
+# Choosing the native receive capacity
+
+The [first trace](SCHEDULING.md#count-calls-independently-of-throughput)
+found that a batch of two masked 4 KiB binary messages left 16 bytes
+for a second read. We compiled the native server with 8,192, 8,208 and
+8,256 input bytes per session. Only the size of the input array varies.
+Each worker still shares 16 KiB of output scratch across connections.
+
+## Fixed-count exchanges
+
+Each cell below counts reads and sends for 512 batches on 32 persistent
+connections. The client prepares the whole round before writing and
+checks every reply byte. Each run has 16 rounds. Counts exclude upgrade
+and teardown. The [raw traces](../results/capacity-probes.json) include
+histograms of returned bytes and events per poll. The tracer affects
+scheduling, so the throughput runs use separate processes without strace.
+
+| Payload × batch | Masked input bytes | 8,192 reads / sends | 8,208 reads / sends | 8,256 reads / sends |
+| --- | ---: | ---: | ---: | ---: |
+| 4 KiB × 2 | 8,208 | 1,024 / 1,024 | 512 / 512 | 512 / 512 |
+| 4 KiB × 1 | 4,104 | 512 / 512 | 512 / 512 | 512 / 512 |
+| 1 KiB × 8 | 8,256 | 1,024 / 1,024 | 1,024 / 1,024 | 512 / 512 |
+| 64 B × 64 | 4,480 | 512 / 512 | 512 / 512 | 512 / 512 |
+| 64 B × 118 | 8,260 | 1,024 / 1,024 | 1,024 / 1,024 | 1,024 / 1,024 |
+
+Four bytes of header and four of mask accompany a 1 KiB or 4 KiB
+payload. Eight 1 KiB messages take 8,256 bytes and generate an 8,224-byte
+reply. With an 8,208-byte input, each batch left 48 bytes for the next
+read. At 8,256 all eight replies went out together. By contrast, 118
+small messages still had four bytes left at the largest capacity.
+TCP can split a write anywhere. Fitting the batch in the array permits
+coalescing when the bytes are available together.
+
+## Memory and alignment
+
+We opened 512 connections per process in three independent processes
+per size. All three builds had the same median RSS at each of these
+stages. The [streaming probe](STREAMING.md) keeps a message in progress
+on every peer and records process RSS from Linux smaps_rollup.
+
+| Stage | Median RSS |
+| --- | ---: |
+| After upgrade | 5,680 KiB |
+| After a batch of 64 small messages | 5,680 KiB |
+| While streaming | 8,252 KiB |
+
+Relative to the baseline, the arrays themselves require 8 KiB more
+space for 512 peers at 8,208 and 32 KiB more at 8,256. Allocator size
+classes and page residency can hide this change in RSS. Handler state
+and other allocators may produce a different result.
+
+For every build, the separate [GDB probe](layout.py) observed 16 inputs
+at page offset 88 and 16 at 2,136. The first 4 KiB frame's payload
+started eight bytes later and was 32-byte aligned in every observation.
+The second payload in a contiguous pair starts 4,104 bytes after the
+first and has offset 8 modulo 32. No codec requires aligned input.
+
+## Timed comparisons
+
+The [runner](capacity.py) rotates all six orders of the three versions
+for each workload. Each capacity runs twice in every position, with
+one worker, 32 connections and a one-second timed interval after
+350 ms of warmup. Each rate change below uses the median of the six
+within-round ratios against 8,192. CPU time and user instructions
+are medians per verified message including warmup. Latency covers
+the whole batch. The client waits for all replies before sending again.
+
+The [first placement](../results/capacity-timing.json) used CPU 2 and
+clients on 3–7. The [second](../results/capacity-repeat.json) used CPU
+10 and clients on 11–15. Both used identical executables and Linux
+7.2.15-1-omarchy on a Ryzen AI MAX+ 395. The rates show wins in
+parentheses. Each group of three values follows the order
+8,192 / 8,208 / 8,256.
+
+| CPU | Bytes × batch | 8,208 paired rate | 8,256 paired rate | Worker CPU ns/message | User instructions/message |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 2 | 4096 × 2 | +64.4% (6/6) | +48.1% (6/6) | 2,471.1 / 1,655.7 / 1,737.1 | 1,183.2 / 784.7 / 785.9 |
+| 2 | 4096 × 1 | +6.9% (4/6) | +5.7% (4/6) | 2,787.3 / 2,623.3 / 3,119.4 | 903.7 / 904.3 / 904.8 |
+| 2 | 1024 × 8 | -1.0% (3/6) | +34.9% (5/6) | 605.9 / 627.2 / 442.1 | 364.2 / 364.0 / 307.3 |
+| 2 | 64 × 64 | -2.4% (2/6) | +0.8% (3/6) | 52.8 / 50.8 / 49.3 | 129.9 / 129.9 / 129.9 |
+| 2 | 64 × 118 | -5.4% (2/6) | -0.7% (3/6) | 45.6 / 46.1 / 43.5 | 130.5 / 130.4 / 130.4 |
+| 10 | 4096 × 2 | +6.4% (4/6) | +26.2% (4/6) | 3,000.7 / 2,113.0 / 2,422.8 | 1,188.3 / 787.3 / 787.8 |
+| 10 | 4096 × 1 | -20.4% (2/6) | -5.1% (3/6) | 3,615.4 / 3,712.0 / 3,631.0 | 909.2 / 908.2 / 908.9 |
+| 10 | 1024 × 8 | -10.8% (1/6) | +15.9% (4/6) | 697.5 / 734.7 / 561.3 | 365.3 / 365.3 / 307.8 |
+| 10 | 64 × 64 | +18.6% (4/6) | +24.8% (4/6) | 67.2 / 61.6 / 66.9 | 130.0 / 130.0 / 130.0 |
+| 10 | 64 × 118 | -10.1% (2/6) | -4.0% (3/6) | 51.0 / 51.7 / 52.2 | 130.5 / 130.5 / 130.5 |
+
+**Keep the default at 8,192 and prioritize 8,256 for a reserved runner.**
+With 8,256, two 4 KiB messages used about 34% fewer user instructions
+per message, and eight 1 KiB messages used about 16% fewer. Worker CPU
+time fell by 19–30% for these two batches across the two placements.
+The 8,208 build captured the first saving only. None of the other
+three loads showed a comparable instruction saving.
+
+The 8,256 build won ten of twelve pairs for two 4 KiB messages and
+nine of twelve for eight 1 KiB messages. For individual 4 KiB messages,
+the two placements gave +5.7% and −5.1%. On CPU 2 the worker also
+used 11.9% more CPU time per single reply. One or more trials for
+every comparison exceeded the [scheduling noise limits](SCHEDULING.md).
+Peak runnable wait reached 58.5% and sibling activity reached 100%.
+These shared-host results cannot establish a reliable throughput gain
+or exclude a single-message regression.
+
+## Reproduce
+
+Use the [Linux setup](../README.md#quick-start), a full checkout and
+Rattle `3237c1496`. The measured runtime comes from `f95ebbe`.
+The [builder](../tools/build-capacities) substitutes one constant in
+temporary Bazel package directories, builds each optimized server with
+fallback disabled and runs the transfer checks. The final build restores
+the default targets. The HTTP header limit and post-FIN TCP drain
+budget remain 8,192 bytes. The hosted C backends keep their existing
+buffers.
+
+```sh
+./tools/build-load
+./tools/build-capacities
+python3 -B -m benchmarks.check_capacity
+python3 -B check_autobahn.py --capacities
+python3 -B -m benchmarks.capacity_probes
+python3 -B -m benchmarks.capacity --cache
+python3 -B -m benchmarks.capacity --cache --first-cpu 10 --clients 11-15 --out build/capacity/repeat.json
+```
+
+The [socket checks](check_capacity.py) cover one byte below, on and
+above each boundary, a trailing Ping, TCP drain and compatibility.
+All three variants passed the same build verdicts and socket checks.
+The optional Docker [Autobahn](../AUTOBAHN.md) run produced 243 strict
+passes and three informational results per variant with no failures.
+The unchanged [proof scope](../CONFORMANCE.md) covers specific
+contracts. Socket scheduling and memory usage are measured properties.
+
+The [untimed probes](capacity_probes.py) require GDB, strace, Linux
+x86-64 and 4 KiB pages. Set `STRACE` if the tracer is outside PATH.
+The `--cache` option requires the [perf events](LOCALITY.md#reproduce).
+Omit it for timing alone. Read either archive without profiling tools
+using `python3 -B -m benchmarks.capacity --report results/capacity-timing.json`.
+
+For a decision on a [reserved runner](SCHEDULING.md#run-on-reserved-cores),
+first check the candidate against itself. Only continue with the
+comparison if the control passes. Select CPUs for the local topology.
+
+```bash
+set -e
+common=(--isolation require --first-cpu 2 --clients 3-7 --connections 32
+        --rounds 6 --seconds 2 --case 4096 2 --case 4096 1 --case 1024 8
+        --case 64 64 --case 64 118 --candidate build/capacity/8256)
+python3 -B compare.py "${common[@]}" --baseline build/capacity/8256 --out build/capacity/control.json
+python3 -B compare.py "${common[@]}" --baseline build/capacity/8192 --out build/capacity/regression.json
+```

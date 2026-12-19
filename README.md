@@ -244,6 +244,12 @@ measured 2.8–8.7% more user instructions per reply. Both versions used
 8,432 KiB RSS during the 512-peer streaming probe. Shared-host throughput
 varied by payload size, including a 9.5% drop at 4 KiB.
 
+The [receive capacity study](benchmarks/CAPACITY.md) compared three
+native input sizes in 180 socket trials. At 8,256 bytes the server
+halved read and send counts for batches of two 4 KiB or eight 1 KiB
+messages in the fixed-count trace. Single-message throughput varied
+across CPU placements. The native default remains 8,192 bytes.
+
 The [native regression runner and profiles](benchmarks/SCHEDULING.md)
 check CPU isolation and repeatability before comparing throughput.
 In a fixed-count trace, a batch of 117 masked 64 B messages fit in one

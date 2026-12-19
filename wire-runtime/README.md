@@ -141,6 +141,11 @@ seen by that table. Closing a connection leaves the initialized prefix
 in place to preserve the retired key. A single high descriptor can
 still grow the table to its full size.
 
+The [receive capacity experiments](../benchmarks/CAPACITY.md) change
+`INPUT_SIZE` in temporary native builds. The default is 8,192 bytes.
+The post-FIN discard budget uses its own `DRAIN_LIMIT` of 8,192 bytes.
+The HTTP scanner enforces the same header limit at all three capacities.
+
 The [native buffer layout](../benchmarks/LOCALITY.md) groups connection
 metadata ahead of the 8 KiB input. Payload alignment depends on the
 allocator, handler type and frame position. The codec accepts unaligned
