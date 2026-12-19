@@ -3,28 +3,39 @@
 use std::io;
 use wire_server::{Echo, Server};
 
+const USAGE: &str = "Usage: rattlewire [workers] [round-robin|reuseport] [--receive-capacity 8192|8256]";
+
+fn usage_error() -> io::Error {
+    io::Error::new(io::ErrorKind::InvalidInput, USAGE)
+}
+
 fn main() -> io::Result<()> {
     let mut args = std::env::args();
     args.next();
-    let count = match args.next() {
-        Some(arg) => {
-            if arg == "--help" || arg == "-h" {
-                println!("Usage: rattlewire [workers] [round-robin|reuseport]");
-                println!("Run the loopback echo server with 1-64 workers (default 1).");
-                println!("The server prints its port. Use GET /health or WebSocket /ws.");
-                return Ok(());
-            }
-            arg.parse::<usize>().expect("expected a worker count")
+    let mut server = Server::new(0);
+    let mut workers = false;
+    let mut mode = false;
+    let mut capacity = false;
+    while let Some(arg) = args.next() {
+        if arg == "--help" || arg == "-h" {
+            println!("{}", USAGE);
+            println!("Run the loopback echo server with 1-64 workers (default 1).");
+            println!("Receive bytes per session default to 8192. Use 8256 for larger batches.");
+            println!("The server prints its port. Use GET /health or WebSocket /ws.");
+            return Ok(());
+        } else if arg == "--receive-capacity" && !capacity {
+            let value = args.next().ok_or_else(usage_error)?;
+            server = server.receive_capacity(value.parse::<usize>().map_err(|_| usage_error())?);
+            capacity = true;
+        } else if !workers {
+            server = server.workers(arg.parse::<usize>().map_err(|_| usage_error())?);
+            workers = true;
+        } else if !mode && (arg == "round-robin" || arg == "reuseport") {
+            server = server.reuse_port(arg == "reuseport");
+            mode = true;
+        } else {
+            return Err(usage_error());
         }
-        None => 1,
-    };
-    let reuse = match args.next() {
-        Some(arg) => {
-            assert!(arg == "reuseport" || arg == "round-robin");
-            arg == "reuseport"
-        }
-        None => false,
-    };
-    assert!(args.next().is_none());
-    Server::new(0).workers(count).reuse_port(reuse).run::<Echo>()
+    }
+    server.run::<Echo>()
 }

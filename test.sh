@@ -15,6 +15,7 @@ bazel-bin/tests/codecs/codecs
 bazel-bin/tests/transfer/transfer_checks
 bazel-bin/rattlewire --help | grep -Fq "GET /health"
 python3 -B check.py bazel-bin/rattlewire
+python3 -B -m benchmarks.check_capacity --native
 python3 -B check_handlers.py
 python3 -B check_conformance.py
 bazel-bin/wire_test

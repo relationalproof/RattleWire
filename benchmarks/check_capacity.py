@@ -1,5 +1,7 @@
 """Test receive boundaries while keeping HTTP and post-FIN limits fixed."""
+import argparse
 import os
+import subprocess
 
 import check_conformance
 from benchmarks.capacity import ROOT, SIZES
@@ -26,9 +28,34 @@ def boundary_cases(addr):
                 assert receive(sock, len(expected)) == expected
 
 
+def native_options():
+    flag = "--receive-capacity"
+    binary = "bazel-bin/rattlewire"
+    for args in ([flag], [flag, "bad"], [flag, "-1"], [flag, "0"], [flag, "8208"],
+                 [flag, "8257"], [flag, str(2**64)], [flag, "8192", flag, "8256"],
+                 ["2", "invalid"], ["2", "reuseport", "extra"]):
+        result = subprocess.run([binary, *args], capture_output=True, timeout=5)
+        assert result.returncode > 0 and not result.stdout and b"InvalidInput" in result.stderr, args
+
+    for path, args in ((binary, [flag, "8192"]), (binary, [flag, "8256"]),
+                       (binary, ["2", "round-robin", flag, "8256"]),
+                       ("bazel-bin/ws_echo", [flag, "8256", "2", "reuseport"])):
+        with server(path, extra_args=args) as (addr, _):
+            check_conformance.http_cases(addr)
+            boundary_cases(addr)
+            if args == [flag, "8256"]:
+                check(addr)
+        print(path, *args, "HTTP and receive boundary checks passed", flush=True)
+
+
 def main():
     if not __debug__:
         raise SystemExit("requires Python assertions")
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--native", action="store_true", help="check the public CLI on normal builds")
+    if parser.parse_args().native:
+        native_options()
+        return
     binaries = []
     for capacity in SIZES:
         path = ROOT / str(capacity)
