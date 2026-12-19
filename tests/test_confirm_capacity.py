@@ -57,6 +57,14 @@ class ConfirmationTests(unittest.TestCase):
             with redirect_stdout(StringIO()), self.assertRaises(ValueError):
                 confirm(self.path)
 
+    def test_observations_cannot_pass_strict_confirmation(self):
+        path = self.path / "single-control.json"
+        data = json.loads(path.read_text())
+        data["isolation"]["mode"] = "observe"
+        path.write_text(json.dumps(data))
+        with redirect_stdout(StringIO()), self.assertRaisesRegex(ValueError, "requires isolated"):
+            confirm(self.path)
+
     def test_regression_stops_before_batches(self):
         path = self.path / "single-comparison.json"
         data = json.loads(path.read_text())

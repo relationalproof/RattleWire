@@ -15,11 +15,11 @@ BATCHES = [(4096, 2), (1024, 8), (64, 64), (64, 118)]
 PHASES = [("single", SINGLE), ("batches", BATCHES)]
 
 
-def verify(data, cases, hashes, control):
+def verify_workload(data, cases, hashes, control):
     """Reject mismatched or partial input before replaying the strict checks."""
     expected = [["ws_echo", 1, size, batch] for size, batch in cases]
     before = "8256" if control else "8192"
-    if (data["cases"] != expected or data["isolation"]["mode"] != "require"
+    if (data["cases"] != expected or data.get("cache")
             or data["connections"] != 32 or data["seconds"] != 2 or data["rounds"] != 6
             or data["fragment_after"] or data["fragment_both"] or data["perf"]):
         raise ValueError("incorrect capacity test configuration")
@@ -68,7 +68,9 @@ def confirm(directory, worker=None, clients=None):
                 environment = data["kernel"], data["isolation"]
             if (data["kernel"], data["isolation"]) != environment:
                 raise ValueError("kernel or CPU placement changed between phases")
-            verify(data, cases, hashes, control)
+            if data["isolation"]["mode"] != "require":
+                raise ValueError("capacity confirmation requires isolated CPUs")
+            verify_workload(data, cases, hashes, control)
             if replay:
                 report(data)
     print("All four stages passed.")
