@@ -85,3 +85,13 @@ nonce key =
   ((get_elem? key 21 ≡ Some 65) ⊎ (get_elem? key 21 ≡ Some 81) ⊎
    (get_elem? key 21 ≡ Some 103) ⊎ (get_elem? key 21 ≡ Some 119)) ×
   ((i : ℕ) → i < 21 → digit64 (get_or key i 0))
+
+-- HTTP/1.1 101 Switching Protocols, Upgrade, Connection and the
+-- Sec-WebSocket-Accept field name. Each complete line ends in CRLF.
+abbrev pub switching : List ℕ → List ℕ → List ℕ
+switching token suffix =
+  (72 ∷ 84 ∷ 84 ∷ 80 ∷ 47 ∷ 49 ∷ 46 ∷ 49 ∷ 32 ∷ 49 ∷ 48 ∷ 49 ∷ 32 ∷ 83 ∷ 119 ∷ 105 ∷ 116 ∷ 99 ∷ 104 ∷ 105 ∷ 110 ∷ 103 ∷ 32 ∷ 80 ∷ 114 ∷ 111 ∷ 116 ∷ 111 ∷ 99 ∷ 111 ∷ 108 ∷ 115 ∷ 13 ∷ 10 ∷
+   85 ∷ 112 ∷ 103 ∷ 114 ∷ 97 ∷ 100 ∷ 101 ∷ 58 ∷ 32 ∷ 119 ∷ 101 ∷ 98 ∷ 115 ∷ 111 ∷ 99 ∷ 107 ∷ 101 ∷ 116 ∷ 13 ∷ 10 ∷
+   67 ∷ 111 ∷ 110 ∷ 110 ∷ 101 ∷ 99 ∷ 116 ∷ 105 ∷ 111 ∷ 110 ∷ 58 ∷ 32 ∷ 85 ∷ 112 ∷ 103 ∷ 114 ∷ 97 ∷ 100 ∷ 101 ∷ 13 ∷ 10 ∷
+   83 ∷ 101 ∷ 99 ∷ 45 ∷ 87 ∷ 101 ∷ 98 ∷ 83 ∷ 111 ∷ 99 ∷ 107 ∷ 101 ∷ 116 ∷ 45 ∷ 65 ∷ 99 ∷ 99 ∷ 101 ∷ 112 ∷ 116 ∷ 58 ∷ 32 ∷
+   []) ++ (token ++ ((13 ∷ 10 ∷ 13 ∷ 10 ∷ []) ++ suffix))

@@ -56,8 +56,7 @@ fn http_request<H: HttpHandler>(
         Response::NotFound => http::not_found(out, req.close),
         Response::Upgrade => {
             if let Some(token) = &req.accept {
-                http::upgrade(out, token);
-                *mode = Mode::Open;
+                *mode = http::switch(out, token);
             } else {
                 http::bad_request(out);
                 *mode = Mode::Closing;

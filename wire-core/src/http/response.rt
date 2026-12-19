@@ -1,0 +1,57 @@
+#![dialect(Rattle)]
+
+use super::Accept;
+use crate::{connection::Mode, Output};
+
+/// Append a complete 101 reply. An overflow invalidates the batch and
+/// leaves its backing storage unchanged.
+#[total]
+pub fn upgrade(out: &mut Output<'_>, accept: &Accept)
+    ensures fits {
+        out.old.overflow ≡ false → out.old.len + 129 ≤ length out.old.bytes.old →
+        out.new.overflow ≡ false
+    }
+    ensures reply {
+        out.new.overflow ≡ false → (out.old.overflow ≡ false) ×
+        (out.new.len ≡ out.old.len + 129) × (out.new.len ≤ length out.old.bytes.old) ×
+        (out.new.bytes.old ≡ take out.old.len out.old.bytes.old ++
+          (specs.switching accept.now.token (drop out.new.len out.old.bytes.old)))
+    }
+    ensures failed {
+        out.new.overflow ≡ true →
+        (out.new.len ≡ out.old.len) × (out.new.bytes.old ≡ out.old.bytes.old)
+    }
+{
+    if out.overflow || out.len > out.bytes.len() || out.bytes.len() - out.len < 129 {
+        out.overflow = true;
+        return;
+    }
+    let (prefix, rest) = out.bytes[out.len..].split_at_mut(97);
+    prefix.copy_from_slice(b"HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ");
+    let (token, end) = rest.split_at_mut(28);
+    token.copy_from_slice(&accept.token);
+    end[..4].copy_from_slice(b"\r\n\r\n");
+    out.len += 129;
+}
+
+/// Queue the upgrade and choose the next server mode together.
+#[total]
+pub fn switch(out: &mut Output<'_>, accept: &Accept) -> Mode
+    ensures open {
+        result ≡ types.Open → (out.new.overflow ≡ false) × (out.new.len ≡ out.old.len + 129) ×
+        (out.new.bytes.old ≡ take out.old.len out.old.bytes.old ++
+          (specs.switching accept.now.token (drop out.new.len out.old.bytes.old)))
+    }
+    ensures fits {
+        out.old.overflow ≡ false → out.old.len + 129 ≤ length out.old.bytes.old →
+        result ≡ types.Open
+    }
+    ensures failed {
+        (out.old.overflow ≡ true) ⊎ (length out.old.bytes.old < out.old.len + 129) →
+        (result ≡ types.Closing) × (out.new.overflow ≡ true) ×
+        (out.new.len ≡ out.old.len) × (out.new.bytes.old ≡ out.old.bytes.old)
+    }
+{
+    upgrade(out, accept);
+    if out.overflow { Mode::Closing } else { Mode::Open }
+}
