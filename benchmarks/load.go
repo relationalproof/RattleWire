@@ -50,20 +50,6 @@ func upgrade(c net.Conn) {
 	}
 }
 
-// Each word contains two repetitions of the same frame mask. Keep the
-// original payload for the independent byte-for-byte response check.
-func maskPayload(dst, data, key []byte) {
-	word := uint64(binary.LittleEndian.Uint32(key))
-	word |= word << 32
-	for len(data) >= 8 {
-		binary.LittleEndian.PutUint64(dst, binary.LittleEndian.Uint64(data)^word)
-		dst, data = dst[8:], data[8:]
-	}
-	for i, b := range data {
-		dst[i] = b ^ key[i&3]
-	}
-}
-
 func client(port, size, batch int, duration time.Duration) func() {
 	c, err := net.DialTimeout("tcp4", fmt.Sprintf("127.0.0.1:%d", port), 3*time.Second)
 	must(err)
@@ -105,7 +91,9 @@ func client(port, size, batch int, duration time.Duration) func() {
 				data[0] = seq
 				mask := masks[j*4 : j*4+4]
 				copy(wire, mask)
-				maskPayload(wire[4:], data, mask)
+				for i, b := range data {
+					wire[4+i] = b ^ mask[i&3]
+				}
 			}
 		}
 		write(c, req)
@@ -140,7 +128,9 @@ func fresh(port int, websocket bool) func() {
 			upgrade(c)
 			rand.Read(request[2:6])
 			want[2]++
-			maskPayload(request[6:], want[2:], request[2:6])
+			for i, b := range want[2:] {
+				request[i+6] = b ^ request[2+(i&3)]
+			}
 		}
 		write(c, request)
 		_, err = io.ReadFull(c, got)
