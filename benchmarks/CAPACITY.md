@@ -204,6 +204,60 @@ Replay verifies the order of the pairs, binary hashes, kernel and CPU
 placement across stages. It also checks the capacity in each trial
 against the settings for its stage. Missing stages cannot produce a pass.
 
+### Ten-second trials and CPU sensors
+
+Use `--long` for ten timed seconds per trial. The four stages, six
+alternating pairs per workload, stopping rules and limits stay the same.
+A complete run takes about 21 minutes. The default remains two seconds.
+Replay requires the matching duration. Long runs also check elapsed time
+and reject overlapping client processes across stages.
+
+On Linux with two reserved physical cores and a third for monitoring,
+start the optional [sampler](sensors.py) in a separate shell outside the
+reserved partition. Use a fresh output path. This example matches the
+[two-core pilot](#two-core-pilot). Adapt all three CPU numbers to the
+host. Both shells must share the same monotonic clock.
+
+```sh
+python3 -B -m benchmarks.sensors --worker 1 --client 2 --observer 0 --out build/sensors.jsonl
+```
+
+Check that the file is receiving samples. In the reserved partition,
+run the following command, then stop the sampler with Ctrl-C in its
+shell after the last trial.
+
+```sh
+GOMAXPROCS=1 python3 -B -m benchmarks.confirm_capacity --long --same-binary --worker 1 --clients 2
+```
+
+Use the printed results directory for `DIR`. Run each command separately
+so an inconclusive gate still leaves the sensor report available.
+
+```sh
+python3 -B -m benchmarks.confirm_capacity --long --report "$DIR"
+python3 -B -m benchmarks.sensor_report build/sensors.jsonl "$DIR"/*-*.json
+```
+
+The sampler pins itself to a separate physical core. A metadata line
+precedes records of the form
+`[read_start_ns, read_end_ns, worker_kHz, client_kHz, Tctl_m°C]`.
+Every 250 ms it reads the two [CPUFreq](https://docs.kernel.org/admin-guide/pm/cpufreq.html)
+`cpuinfo_avg_freq` files and one AMD [k10temp](https://docs.kernel.org/hwmon/k10temp.html)
+`Tctl` sensor. Frequency readings represent short hardware feedback
+windows. Tctl is a cooling control reading and can differ from die
+temperature. Neither reading identifies a throttling event on its own.
+
+The [report](sensor_report.py) uses only complete reads between client
+exit minus 10 seconds and client launch plus 10.35 seconds. This inner
+window excludes startup, the [350 ms warmup](load.go) and post-run
+sorting without changing the measured client. It must span at least
+nine seconds with no gap over 625 ms, including the edges. The report
+averages readings within each trial, then compares the two versions
+within each pair. It uses relative changes for rate and frequency and
+a difference in degrees for Tctl. Pearson correlations use the six
+paired changes separately for each workload. These descriptive values
+never alter the throughput verdict.
+
 ## Custom paired runs
 
 Use `--receive-capacities BEFORE AFTER` with `--isolation observe` on a
