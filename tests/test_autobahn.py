@@ -17,9 +17,8 @@ class AutobahnTests(unittest.TestCase):
         self.assertEqual(self.archive["cases"], GROUPS)
         self.assertEqual(len(self.cases), COUNT)
         self.assertEqual(Counter(map(tuple, self.cases.values())), {
-            ("OK", "OK"): 217, ("INFORMATIONAL", "INFORMATIONAL"): 3,
-            ("NON-STRICT", "OK"): 1, ("OK", "WRONG CODE"): 1,
-            ("FAILED", "FAILED"): 19, ("FAILED", "WRONG CODE"): 5,
+            ("OK", "OK"): 237, ("INFORMATIONAL", "INFORMATIONAL"): 3,
+            ("FAILED", "FAILED"): 6,
         })
 
     def test_missing_backend_case_or_changed_id(self):
@@ -40,6 +39,6 @@ class AutobahnTests(unittest.TestCase):
     def test_close_regression_and_strict_improvement(self):
         changed = dict(self.cases)
         changed["1.1.1"] = ["OK", "WRONG CODE"]
-        changed["5.3"] = ["OK", "OK"]
+        changed["1.1.6"] = ["OK", "OK"]
         with redirect_stdout(StringIO()):
             self.assertEqual(compare(changed, self.cases), ["1.1.1"])
