@@ -4,16 +4,16 @@
 
 **RattleWire is a high-performance HTTP and WebSocket library for Rattle, built with formal verification in mind.**
 
-Use [wire-server](wire-server/README.md) to write HTTP and WebSocket
-handlers for the epoll server. Use [wire-core](wire-core/README.md)
-when your application already owns the event loop and buffers.
+Use [wire-server](wire-server/README.md) to write one set of HTTP and
+WebSocket handlers. Run them on [native epoll or a hosted epoll/io_uring
+loop](wire-runtime/README.md). Use [wire-core](wire-core/README.md) when
+your application already owns the event loop and buffers.
 
-**v0.2 scope** · Per-connection state, bodyless HTTP/1.1 GET, WebSocket
-upgrades and complete text and binary messages. The experimental io_uring
-host supports the reference echo policy only. Rattle checks the
-[frame-size contract](wire-core/src/limits.rt). Protocol verification
-remains partial. See the [roadmap](ROADMAP.md) for backend abstraction
-and conformance work.
+**v0.3 scope** · Per-connection state, bodyless HTTP/1.1 GET, WebSocket
+upgrades and complete text and binary messages. The single-worker C host
+is experimental. Rattle checks the [frame-size contract](wire-core/src/limits.rt).
+Protocol verification remains partial. See the [roadmap](ROADMAP.md)
+for conformance work.
 
 [Quick start](#quick-start) · [Handler API](wire-server/README.md) · [Embedded example](examples/embedded/README.md) · [Tests](#tests) · [Benchmarks](#benchmark-findings) · [Proof scope](#proof-scope)
 
@@ -37,9 +37,9 @@ bazel-bin/examples/handlers/handlers
 
 The [stateful example](examples/handlers/README.md) prints its port.
 Try `GET /hello`, visit `/visit` twice on a persistent connection or
-open a WebSocket at `/chat`. The [application](examples/handlers/src/main.rt)
-implements `HttpHandler` and `WebSocketHandler` and starts the loop
-with `Server::new(0).run::<App>()`. To use this in your own project,
+open a WebSocket at `/chat`. The [application](examples/handlers/src/app.rt)
+implements `HttpHandler` and `WebSocketHandler`. Its [native entry point](examples/handlers/src/main.rt)
+starts the loop with `Server::new(0).run::<App>()`. To use this in your own project,
 depend on `@rattlewire//wire-server:wire_server` and follow the
 [external build instructions](examples/handlers/README.md#build-outside-the-repository).
 
@@ -87,6 +87,14 @@ server with Ctrl+C.
 
 ## I/O backends
 
+To switch the [stateful example](examples/handlers/README.md) to io_uring,
+build `//examples/handlers:handlers_host_wire` and
+`//examples/handlers:handlers_host`, then run
+`bazel-bin/examples/handlers/handlers_host 64`. The
+[runtime guide](wire-runtime/README.md) covers the build rule, port selection,
+buffer lifetimes and disconnect behavior. The commands below run the
+reference echo policy.
+
 | Command | Workers | How it handles connections |
 | --- | --- | --- |
 | `bazel-bin/ws_echo` | 1 | Pure Rattle epoll, the default |
@@ -120,9 +128,9 @@ overhead, rejects out-of-range or non-minimal lengths, and bounds the
 input frame size at 4,104 bytes. Protocol conformance, progress under
 load and the socket lifecycle are tested empirically.
 
-The joined `ws_ring` executable has **no end-to-end Rattle verdict**.
-The Linux model excludes io_uring. Rattle checks the exported parser
-library separately. The C host, [foreign-call boundary](src/wire.rt)
+Joined executables such as `ws_ring` and `handlers_host` have **no end-to-end Rattle verdict**.
+The Linux model excludes io_uring. Build the exported Rattle library separately
+to check it. The C host, [foreign-call boundary](wire-server/src/host.rt)
 and kernel buffer lifetimes remain outside that guarantee.
 
 ## Tests
@@ -160,7 +168,7 @@ with gcov. The tests also use Linux procfs.
 | [Transport unit tests](tests/stream_test.c) | Partial writes, in-place replies, leftover input and invalid parser results. Requires 100% line and branch coverage of **`stream.c` only**. |
 | [Parser boundary tests](tests/wire_test.c) | Calls the exported Rattle parser with exact and undersized buffers at every binary payload length. Checks sentinels, an incomplete suffix and in-place replies. |
 | [Proof regression](check_proof.py) | Changing the extended frame overhead from eight bytes to seven in an isolated copy must fail the proof. |
-| [Handler integration](check_handlers.py) | Exercises the public example and a second app on real sockets, including state across upgrade, isolation, errors, partial writes and expansion of small requests into large replies. |
+| [Handler integration](check_handlers.py) | Runs two applications on native epoll and both host loops. Checks state across upgrade, isolation, errors, 8 MiB of ordered output to a slow reader, reset and descriptor reuse. |
 | [Worker integration](check_workers.py) | Both listener strategies with 1, 4 and 16 workers, including descriptor cleanup and epoll registrations. |
 | [Host integration](check_ring.py) | C epoll and io_uring at limits 1, 64 and 256, every binary payload length from 0 through 4,096 bytes, and 256 concurrent connections. |
 
@@ -212,6 +220,11 @@ Read an existing run with Python alone. From the repository root, run
 ```sh
 python3 -B bench.py --report results/confirm.json
 ```
+
+New runs also record worker CPU and run queue time per verified reply from
+Linux `/proc/PID/schedstat`, including warmup. A separate memory check
+reads `smaps_rollup` with 512 upgraded sockets. The timed client requires
+one complete response before sending another message on a connection.
 
 The report compares each backend's median rate with pure Rattle epoll
 and counts how often it was faster in the same round. It rejects missing

@@ -11,7 +11,7 @@ benchmarks that another developer can reproduce.
 | Module | Responsibility | Current status |
 | --- | --- | --- |
 | [wire-core](wire-core/) | HTTP and WebSocket parsing, encoding and protocol contracts | Public buffer API. No listener, event loop or foreign host. |
-| [wire-runtime](wire-runtime/) | epoll, io_uring, connections, backpressure and buffer reuse | Pure Rattle epoll plus a separate experimental C host. epoll supports application handlers. The C host runs the reference policy. |
+| [wire-runtime](wire-runtime/) | epoll, io_uring, connections, backpressure and buffer reuse | Application handlers work on native epoll, hosted epoll and hosted io_uring. |
 | [wire-server](wire-server/) | Application-facing server and handler API | Public Server, HttpHandler and WebSocketHandler APIs with connection-local state. |
 | [rattlewire](src/main.rt) | CLI and reference server | Runs the loopback server. The previous `ws_echo` target is retained. |
 | [benchmarks](benchmarks/) | Checked load generation, CPU and memory measurements, regression comparisons | Root commands remain available. Results include raw samples and reproduction steps. |
@@ -34,10 +34,13 @@ exercise upgrades, interleaved clients and slow readers.
 
 ## v0.3 · Replaceable I/O
 
-Separate the application policy from connection scheduling. Define how a
-backend reports reads, partial writes, cancellation and disconnects. Run
-the same handler and lifecycle tests on epoll and io_uring. Compare CPU
-time, memory, throughput and tail latency under the same loads.
+Implemented through [separate entry points](wire-runtime/README.md).
+Native epoll supports multiple workers. The experimental single-worker
+host selects epoll or io_uring at launch. The same [handler tests](check_handlers.py)
+exercise backpressure, upgrade, connection reset and reuse. The benchmark
+records CPU time, memory, throughput and tail latency. The hosted binary
+remains outside the Rattle verdict. Explicit cancellation and graceful
+shutdown are still open.
 
 ## v0.4 · Proofs and protocol compatibility
 

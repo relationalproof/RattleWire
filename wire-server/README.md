@@ -1,7 +1,7 @@
 # Server and handlers
 
 Use `@rattlewire//wire-server:wire_server` in a Rattle application. The
-[example](../examples/handlers/src/main.rt) imports this target and the
+[example](../examples/handlers/src/app.rt) imports this target and the
 standard library. It provides HTTP routes, a WebSocket endpoint and state
 that survives an upgrade.
 
@@ -95,8 +95,9 @@ The default `forward_binary()` is false. Returning true explicitly
 bypasses the callback for binary frames and forwards their bytes.
 The reference `Echo` policy uses this optimization.
 
-The public server currently uses pure Rattle epoll. The experimental
-C host continues to run only the reference policy. This API does not
+`Server::run` uses pure Rattle epoll. To run the same application with
+the experimental epoll or io_uring host, use the
+[host adapter](../wire-runtime/README.md). The handler API does not
 supply TLS, a full close handshake, fragmented messages or asynchronous
 handlers. The [tests](../check_handlers.py) cover behavior on real sockets.
 The existing frame-size proof does not establish full handler correctness.

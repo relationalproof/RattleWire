@@ -1,0 +1,86 @@
+# Choosing an I/O backend
+
+Keep the application in one module implementing `Default`, `HttpHandler`
+and `WebSocketHandler`. The [stateful example](../examples/handlers/src/app.rt)
+uses the same implementation with three event loops.
+
+| Entry point | Select at launch | Configuration | Validation |
+| --- | --- | --- | --- |
+| [Native Rattle](../examples/handlers/src/main.rt) | epoll | `Server::new(port)`, 1–64 workers, shared listener or reuseport | O3 verdict with fallback disabled in the example |
+| [Hosted](../examples/handlers/src/host.rt) | `epoll` | Single worker, ephemeral port | Separate Rattle library check and socket tests |
+| Same hosted binary | `1` through `256` | Single io_uring worker, maximum completions per iteration, default 64 | Same as hosted epoll |
+
+All listeners bind to IPv4 loopback and print their port. Native epoll is
+the default. The experimental host requires liburing and a Linux kernel
+that allows io_uring with SINGLE_ISSUER and DEFER_TASKRUN for the ring
+mode. Selecting a backend that fails to initialize stops the process.
+
+## Host an application
+
+The hosted entry point in `src/host.rt` exports a single handler type
+along with the allocator and C entry points. Make the type visible to
+the parent module, for example `pub struct App`. Its state must be
+`Send` and owned for the connection lifetime.
+
+```rust
+#![dialect(Rust)]
+
+mod app;
+
+wire_server::export_handler!(app::App);
+```
+
+Add the following rule to the application's BUILD.bazel. The rule includes
+`wire_server` and `std`. Supply extra application crates via `deps`.
+
+```starlark
+load("@rattlewire//wire-runtime:host.bzl", "wire_host")
+
+wire_host(name = "handlers_host")
+```
+
+Build both the library and the executable. The library target is named
+after the host target with a `_wire` suffix by default. From the RattleWire
+root, run the [example](../examples/handlers/README.md) with either backend.
+
+```sh
+./bazelw build //examples/handlers:handlers_host_wire //examples/handlers:handlers_host
+bazel-bin/examples/handlers/handlers_host 64
+# Stop with Ctrl+C before trying the other loop.
+bazel-bin/examples/handlers/handlers_host epoll
+```
+
+## Transport contract
+
+The [dispatcher](../wire-server/src/lib.rt) owns HTTP, upgrade, WebSocket
+and close decisions. The transport owns the descriptor, buffers and
+scheduling. The [native loop](src/lib.rt) calls the dispatcher directly.
+The [foreign adapter](../wire-server/src/host.rt) translates the same
+result to [wire.h](c/wire.h).
+
+1. Assign a unique live descriptor below 4096. Create a fresh handler
+   lazily. Keep it through HTTP keep-alive and upgrade. A hosted worker
+   holds a mutex around its Rattle session table during dispatch. Callbacks
+   run synchronously and must avoid reentering the host.
+2. Append a successful read to the retained input, up to 8192 bytes.
+   Dispatch with exclusive, disjoint input and 16384-byte output buffers.
+   Borrowed slices expire on return. Preserve input beyond `used`.
+3. Write `length` bytes from output, or from input starting at a nonzero
+   `offset` for an inline reply. Inline replies consume all input. Retain
+   the unsent bytes after a short write. Resume the write before any read
+   or callback. A retryable error leaves the operation in place.
+4. When output drains, close if the mode is Closing. If `more` is set,
+   dispatch the retained suffix immediately. An incomplete suffix without
+   `more` waits for another read. The [stream checks](c/stream.c) reject
+   continuations without both input and output progress.
+5. EOF, reset, fatal errors and cancelled completions discard the session.
+   The host queues at most one operation per descriptor, waits for that
+   completion, then calls `ws_disconnect` before closing the descriptor.
+   The current host has no API for requesting cancellation or graceful
+   shutdown. Never reuse storage while a kernel operation still owns it.
+
+The exported ABI is internal to a matched host build. The joined executable
+has **no end-to-end Rattle verdict**. The C event loops, buffer ownership
+across the ABI and kernel operations are tested separately. See the
+[handler tests](../check_handlers.py), [transport tests](../tests/stream_test.c)
+and [proof scope](../README.md#proof-scope).
