@@ -1,6 +1,7 @@
 #![dialect(Rattle)]
 
 use super::{Chunk, Stream};
+ghost { from Rattle.core.specs.Text.Utf8 use IsUtf8 };
 use std::marker::Unconditional;
 
 /// A linear handoff. Neither Drop nor Copy is implemented. The private
@@ -33,6 +34,16 @@ impl Stream {
         ensures wait {
             (d : _) → result ≡ Ok d → cursor.new ≡ cursor.old →
             (d ≡ None) × (self.new ≡ self.old)
+        }
+        ensures window {
+            (d : _) → result ≡ Ok d →
+            specs.StreamWindow self.old.total self.old.parts.kind self.old.parts.checked self.old.parts.bytes →
+            specs.StreamWindow self.new.total self.new.parts.kind self.new.parts.checked self.new.parts.bytes
+        }
+        ensures text {
+            (d : _) → result ≡ Ok (Some d) → d.data.opcode ≡ types.Text →
+            specs.StreamWindow self.old.total self.old.parts.kind self.old.parts.checked self.old.parts.bytes →
+            IsUtf8 d.data.bytes.now
         }
         ensures chain {
             (d : _) → result ≡ Ok d →

@@ -1,6 +1,11 @@
 from RattleGenerated.Prelude use ThisTarget
 mod proofs ⦃this_target : ThisTarget⦄ where
 
+from Rattle.wire_core.crate.needs use fragments-streaming-impl-Stream-consume-returns-clause-window-goal
+from Rattle.wire_core.crate.needs use fragments-impl-Assembly-consume-returns-clause-window-goal, fragments-streaming-impl-Stream-fill-returns-clause-window-goal
+from Rattle.core.specs.Text.Utf8 use IsUtf8
+from Rattle.core.specs.Lemmas.Text.Utf8 use utf8_append, utf8_empty
+from native.List use take-add
 from Rattle.wire_core.crate.needs use fragments-validate-returns-then-is_some-clause-partial-goal,
     fragments-validate-returns-clause-partial-goal, fragments-validate-returns-clause-carry-goal
 from Rattle.core.specs.Text.Utf8Error use IsError
@@ -599,3 +604,38 @@ fragments-validate-returns-clause-carry known n ok =
         let err : IsError known.args.bytes.now n None = grind
         in Utf8.carry err
   ]
+
+pub fragments-impl-Assembly-consume-returns-clause-window {𝓁} : fragments-impl-Assembly-consume-returns-clause-window-goal {𝓁}
+fragments-impl-Assembly-consume-returns-clause-window known n ok old =
+  (grind, λ text. elim known.if-kind-eq1.branch [
+    | inr binary ↦ absurd (grind)
+    | inl way ↦
+        let i = way.if-done.from
+        in let xs = known.borrow-append.new
+        in let k = way.in-Ok-validate.field-0
+        in let front : IsUtf8 (take i xs) =
+             grind (utf8_empty, take-take i known.args.self.old.used xs, take-take i known.args.self.old.used known.args.self.old.bytes)
+        in let back : IsUtf8 (take k (drop i xs)) =
+             grind (drop-take i (known.args.self.old.used + known.min-n.result) xs, take-take k (known.args.self.old.used + known.min-n.result - i) (drop i xs), lengths, way.validate.ensures.bound k way.in-Ok-validate.is, way.validate.ensures.prefix k way.in-Ok-validate.is)
+        in grind (utf8_append front back, take-add i k xs)
+  ])
+
+pub fragments-streaming-impl-Stream-fill-returns-clause-window {𝓁} : fragments-streaming-impl-Stream-fill-returns-clause-window-goal {𝓁}
+fragments-streaming-impl-Stream-fill-returns-clause-window known n ok text old =
+  elim known.if-kind-eq1.branch [
+    | inr binary ↦ absurd (grind)
+    | inl way ↦
+        let i = known.if-ready.p-checked
+        in let xs = known.borrow-append.new
+        in let k = way.in-Ok.field-0
+        in let front : IsUtf8 (take i xs) =
+             grind (utf8_empty, take-take i known.if-ready.p-used xs, take-take i known.if-ready.p-used known.if-ready.p-bytes)
+        in let back : IsUtf8 (take k (drop i xs)) =
+             grind (drop-take i (known.if-ready.p-used + known.n.result) xs, take-take k (known.if-ready.p-used + known.n.result - i) (drop i xs), lengths, way.validate.ensures.bound k way.in-Ok.is, way.validate.ensures.prefix k way.in-Ok.is)
+        in grind (utf8_append front back, take-add i k xs)
+  ]
+
+pub fragments-streaming-impl-Stream-consume-returns-clause-window {𝓁} : fragments-streaming-impl-Stream-consume-returns-clause-window-goal {𝓁}
+fragments-streaming-impl-Stream-consume-returns-clause-window known n ok old =
+  let step = known.in-Ok-fill
+  in (grind, (grind, λ text. grind (utf8_empty, known.fill.ensures.window step.field-0 step.is)))

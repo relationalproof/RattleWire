@@ -439,3 +439,7 @@ Extendible bytes = (tail : List ℕ) × IsUtf8 (bytes ++ tail)
 abbrev pub TextWindow : ℕ → ℕ → List ℕ → Type 0
 TextWindow kind checked bytes =
   (kind ≡ 0 → checked ≡ 0) × (kind ≡ 1 → IsUtf8 (take checked bytes))
+
+abbrev pub StreamWindow : ℕ → ℕ → ℕ → List ℕ → Type 0
+StreamWindow total kind checked bytes =
+  (kind ≡ 0 → total ≡ 0) × TextWindow kind checked bytes
