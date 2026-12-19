@@ -200,6 +200,11 @@ backend fails the full suite.
 
 ## Benchmark findings
 
+The [HTTP field parser comparison](benchmarks/PROOFS.md#http-field-parser)
+measured about 13 extra user instructions per `GET /health` reply
+(roughly 1%). Median throughput rose on the shared host, but single-request
+p99 increased and batched throughput wins were split evenly.
+
 The [streaming study](benchmarks/STREAMING.md) covers 64 KiB messages,
 512 simultaneous assemblies and 96 single-frame trials. Native epoll
 held at 8,420 KiB RSS as each peer advanced from 4,095 to 65,535 bytes.

@@ -35,6 +35,15 @@ class ProfileTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "invalid measurement"):
             summarize(self.data)
 
+    def test_http_field_parser_profile(self):
+        run = json.loads(Path("results/http-fields.json").read_text())
+        self.assertEqual(run["sha256"]["before"]["load"], run["sha256"]["after"]["load"])
+        self.assertNotEqual(run["sha256"]["before"]["ws_echo"], run["sha256"]["after"]["ws_echo"])
+        self.assertEqual(run["cases"], [["ws_echo", 1, 0, batch] for batch in (1, 64)])
+        self.assertEqual(len(run["rows"]), 16)
+        for summary in summarize(run).values():
+            self.assertGreater(summary["instructions"], 0)
+
     def test_archived_profiles(self):
         full = json.loads(Path("results/buffers.json").read_text())
         repeat = json.loads(Path("results/buffers-recheck.json").read_text())

@@ -83,3 +83,42 @@ git worktree remove build/proof-source
 The first two runs used the case order `64 1`, `4096 1`, `64 64`, `126 32`.
 The six-round run prepended `0 1` for HTTP. Each archive records all
 cases in order, binary hashes, CPU placement and the memory snapshots.
+
+## HTTP field parser
+
+The [field parser](../CONFORMANCE.md#http-field-parsing) replaces the
+per-line string operations in `aaf9258` with checked byte scans in
+`656eb28`. The [16 trials](../results/http-fields.json) use one native
+epoll worker, 64 persistent loopback connections and the same Go client.
+Each request is a GET for `/health` with one Host field. This measures the
+common short HTTP path. It does not exercise WebSocket token lists.
+
+Each number is the median over four alternating rounds. Throughput counts
+replies and p99 measures the full batch. The client checks every response.
+Each trial includes 350 ms of warmup and two timed seconds. User-mode
+instructions include setup and warmup and use all replies as the divisor.
+
+| Requests per write | Replies/s | Change | Wins | Batch p99 µs | User instructions/reply |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 1 | 164,635 → 172,601 | +4.8% | 3/4 | 1,181.8 → 1,328.8 | 1,489 → 1,502 |
+| 64 | 5,603,027 → 6,408,685 | +14.4% | 2/4 | 1,830.4 → 1,688.7 | 1,280 → 1,293 |
+
+Both workloads used about 13 additional user instructions per reply
+(+0.9% and +1.0%). The higher median rates do not establish a consistent
+speedup on this shared machine. Single-request p99 increased by 12.4%
+and the batched case won only two of four pairs. The new batched rate
+varied from 4.80 to 7.09 million replies/s. Repeat on reserved CPUs
+before drawing throughput or latency conclusions.
+
+To repeat, build `//:ws_echo` and `//:ws_ring` at the two revisions as
+above. Place the binaries in `build/before` and `build/after` respectively.
+The comparison CLI also collects memory snapshots. The archived run used
+the same measurement and reporting functions for the native trials alone.
+
+```sh
+python3 -B compare.py --report results/http-fields.json
+./tools/build-load
+python3 -B compare.py --baseline build/before --candidate build/after \
+  --first-cpu 0 --clients 8-15 --connections 64 --rounds 4 --seconds 2 \
+  --perf --case 0 1 --case 0 64 --out build/http-fields.json
+```
