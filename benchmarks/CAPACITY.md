@@ -136,6 +136,12 @@ The `--cache` option requires the [perf events](LOCALITY.md#reproduce).
 Omit it for timing alone. Read either archive without profiling tools
 using `python3 -B -m benchmarks.capacity --report results/capacity-timing.json`.
 
+## Independent guest follow-up
+
+The [hosted VM measurements](GUEST.md) found smaller but repeatable
+batch improvements on a separate machine. They also record why guest
+isolation alone is insufficient for a default change.
+
 ## Confirm on reserved CPUs
 
 After building both servers and the load generator, use a

@@ -248,7 +248,10 @@ The [receive capacity study](benchmarks/CAPACITY.md) compared three
 native input sizes in 180 socket trials. At 8,256 bytes the server
 halved read and send counts for batches of two 4 KiB or eight 1 KiB
 messages in the fixed-count trace. Single-message throughput varied
-across CPU placements. The native default remains 8,192 bytes.
+across CPU placements. An [independent VM study](benchmarks/GUEST.md)
+measured 9.03% and 8.28% higher paired throughput for those two batch
+sizes. On a separate VM, individual 4 KiB messages were slower in ten
+of twelve measured pairs. The native default remains 8,192 bytes.
 
 The [native regression runner and profiles](benchmarks/SCHEDULING.md)
 check CPU isolation and repeatability before comparing throughput.
