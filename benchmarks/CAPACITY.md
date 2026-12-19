@@ -255,8 +255,10 @@ nine seconds with no gap over 625 ms, including the edges. The report
 averages readings within each trial, then compares the two versions
 within each pair. It uses relative changes for rate and frequency and
 a difference in degrees for Tctl. Pearson correlations use the six
-paired changes separately for each workload. These descriptive values
-never alter the throughput verdict.
+paired changes separately for each workload. The leave-one-pair-out
+range recomputes the correlation six times, omitting a different pair
+each time. A wide range signals sensitivity to individual observations.
+These descriptive values never alter the throughput verdict.
 
 ## Custom paired runs
 

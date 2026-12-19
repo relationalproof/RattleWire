@@ -75,6 +75,18 @@ def association(rates, values):
         return "n/a"
 
 
+def sensitivity(rates, values):
+    """Show how far the correlation moves when any one pair is omitted."""
+    if len(rates) < 3:
+        return "n/a"
+    try:
+        estimates = [correlation(rates[:i] + rates[i+1:], values[:i] + values[i+1:])
+                     for i in range(len(rates))]
+    except StatisticsError:
+        return "n/a"
+    return f"{min(estimates):+.2f}..{max(estimates):+.2f}"
+
+
 def report(data, meta, samples):
     summarize(data)
     validate_intervals(data["rows"])
@@ -99,6 +111,8 @@ def report(data, meta, samples):
               f"client {median(clients):+.2%}, Tctl {median(temps):+.2f} C")
         print("  paired rate correlation", f"worker {association(rates, workers)}, "
               f"client {association(rates, clients)}, Tctl {association(rates, temps)}")
+        print("  leave-one-pair-out range", f"worker {sensitivity(rates, workers)}, "
+              f"client {sensitivity(rates, clients)}, Tctl {sensitivity(rates, temps)}")
 
 
 def main():

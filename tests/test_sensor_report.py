@@ -4,7 +4,7 @@ import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from benchmarks.sensor_report import association, paired_changes, read_trace, window
+from benchmarks.sensor_report import association, paired_changes, read_trace, sensitivity, window
 
 
 class SensorReportTests(unittest.TestCase):
@@ -42,6 +42,12 @@ class SensorReportTests(unittest.TestCase):
         for partial in ([], timed[3:], timed[:-4], timed[:13] + timed[15:]):
             with self.assertRaisesRegex(ValueError, "coverage"):
                 window(row, partial)
+
+    def test_sensitivity_exposes_an_influential_pair(self):
+        self.assertEqual(sensitivity([1, 2, 3], [1, 3, 2]), "-1.00..+1.00")
+        self.assertEqual(sensitivity([1, 2, 3, 4], [4, 3, 2, 1]), "-1.00..-1.00")
+        self.assertEqual(sensitivity([1, 2, 3], [1, 2, 2]), "n/a")
+        self.assertEqual(sensitivity([1, 2], [2, 1]), "n/a")
 
     def test_reversed_order_uses_frequency_ratios_and_temperature_differences(self):
         rows = [dict(trial=t, version=v, rps=r) for t, v, r in [
