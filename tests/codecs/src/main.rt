@@ -262,6 +262,67 @@ fn opening_handshake() {
     assert!(out.length() == 0 && storage == [0xa5u8; 129]);
 }
 
+// No prefix of two or four bytes here can include the mask. Rejection
+// and waiting must both leave all available input untouched.
+fn expect_prefix(input: &mut [u8], expected: u16) {
+    match websocket::decode(input) {
+        Ok(None) => assert!(expected == 0),
+        Err(code) => assert!(code == expected && expected != 0),
+        Ok(Some(_)) => panic!("frame without its mask"),
+    }
+}
+
+fn frame_prefixes() {
+    for n in 0usize..65536 {
+        let bytes = (n as u16).to_be_bytes();
+        let op = bytes[0];
+        let tag = bytes[1];
+        let mut pair = bytes;
+        let expected = match op {
+            129 | 130 if tag == 255 => 1009,
+            129 | 130 if tag >= 128 => 0,
+            136 if tag == 129 => 1002,
+            136 | 137 | 138 if tag >= 128 && tag <= 253 => 0,
+            _ => 1002,
+        };
+        expect_prefix(&mut pair, expected);
+        assert!(pair == bytes);
+
+        let mut long = [130u8, 254, bytes[0], bytes[1]];
+        let before = long;
+        expect_prefix(&mut long, if n < 126 { 1002 } else if n > 4096 { 1009 } else { 0 });
+        assert!(long == before);
+    }
+}
+
+// Cross every Close code with a legal and an invalid reason. The code
+// must win over a bad reason. The next masked Ping is never part of it.
+fn close_codes() {
+    let ping = [137u8, 129, 4, 3, 2, 1, 5];
+    for n in 0usize..65536 {
+        let valid = matches!(n, 1000..=1003 | 1007..=1014 | 3000..=4999);
+        let code = (n as u16).to_be_bytes();
+        for reason in [b'x', 255u8] {
+            let mut input = [0u8; 16];
+            input[..9].copy_from_slice(&[136, 131, 1, 2, 3, 4,
+                code[0] ^ 1, code[1] ^ 2, reason ^ 3]);
+            input[9..].copy_from_slice(&ping);
+            let before = input;
+            match websocket::decode(&mut input) {
+                Ok(Some(frame)) => {
+                    assert!(valid && reason == b'x' && frame.consumed == 9);
+                    assert!(matches!(frame.opcode, Opcode::Close));
+                    assert!(frame.payload == &[code[0], code[1], reason]);
+                }
+                Err(1002) => assert!(!valid),
+                Err(1007) => assert!(valid && reason == 255),
+                _ => panic!("unexpected Close verdict"),
+            }
+            assert!(input[..6] == before[..6] && input[9..] == ping);
+        }
+    }
+}
+
 fn frames() {
     let original = [130u8, 131, 1, 2, 3, 4, 5, 6, 7, 129];
     for end in 0..9 {
@@ -392,6 +453,8 @@ fn main() {
     field_syntax();
     opening_handshake();
     frames();
+    frame_prefixes();
+    close_codes();
     all_binary_frames();
     fragmented();
     println!("Public wire_core API checks passed");
