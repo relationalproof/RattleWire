@@ -7,6 +7,7 @@ from pathlib import Path
 # File, original source, incorrect replacement, expected proof diagnostic.
 MUTATIONS = [
     ("limits", "return payload + 8;", "return payload + 7;", "clause-long"),
+    ("scan", "return end;", "return end - 1;", "clause-found"),
     ("framing", "if available < end", "if available <= end", "clause-complete_short"),
     ("framing", "buf[k + 3]", "buf[k + 2]", "clause-mask"),
     ("framing", "buf[2], buf[3]", "buf[3], buf[2]", "clause-extended"),

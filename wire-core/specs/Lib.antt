@@ -1,0 +1,9 @@
+from RattleGenerated.Prelude use List, Some, length, ℕ, ◌-◌, ◌≡◌, ◌≤◌
+from native.List use get_elem?
+
+-- Exclusive endpoint of a CRLF CRLF sequence within the header budget.
+abbrev pub terminator : List ℕ → ℕ → Type 0
+terminator buf end =
+  (4 ≤ end) × (end ≤ length buf) × (end ≤ 8192) ×
+  (get_elem? buf (end - 4) ≡ Some 13) × (get_elem? buf (end - 3) ≡ Some 10) ×
+  (get_elem? buf (end - 2) ≡ Some 13) × (get_elem? buf (end - 1) ≡ Some 10)

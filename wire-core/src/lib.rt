@@ -5,6 +5,7 @@ mod framing;
 pub mod http;
 pub mod limits;
 mod masking;
+mod scan;
 pub mod websocket;
 
 // Each call writes into storage owned by the caller. On overflow, discard

@@ -1,0 +1,23 @@
+#![dialect(Rattle)]
+
+// Return the first complete header endpoint. Even when the input also
+// contains another request or a frame, the suffix belongs to the caller.
+#[total]
+#[inline]
+pub fn request_end(buf: &[u8]) -> usize
+    ensures found { 0 < result → specs.terminator buf.now result }
+    ensures first {
+        (j : ℕ) → specs.terminator buf.now j → (0 < result) × (result ≤ j)
+    }
+{
+    let mut end = 4;
+    while end <= 8192 && end <= buf.len() {
+        if buf[end - 4] == 13 && buf[end - 3] == 10
+            && buf[end - 2] == 13 && buf[end - 1] == 10
+        {
+            return end;
+        }
+        end += 1;
+    }
+    0
+}
