@@ -109,6 +109,42 @@ fn all_binary_frames() {
         assert!(output[3..head + 1] == original[2..head]);
         assert!(&output[head + 1..length + 1] == frame.payload);
         assert!(input[end] == 137);
+
+        // Use the generic encoder as the oracle for both forwarding paths.
+        // Inline replies replace four bytes of the header/key area.
+        let mut src = original;
+        let mut unused = [0xa5u8; 1];
+        let mut idle = Output::new(&mut unused);
+        let reply = websocket::forward_binary(&mut src[..end], &mut idle).unwrap().unwrap();
+        assert!(reply.inline && reply.consumed == end && idle.length() == 0);
+        assert!(unused[0] == 0xa5 && src[..4] == original[..4]);
+        assert!(src[4..end] == output[1..length + 1] && src[end] == 137);
+
+        // A following frame must survive even with no previous output.
+        let mut src = original;
+        let mut store = [0xa5u8; 4103];
+        let mut batch = Output::new(&mut store);
+        let reply = websocket::forward_binary(&mut src[..end + 1], &mut batch).unwrap().unwrap();
+        assert!(!reply.inline && reply.consumed == end && src == original);
+        assert!(batch.length() == length && store[..length] == output[1..length + 1]);
+        assert!(store[length] == 0xa5);
+
+        // Earlier replies force a copy even when the input is exactly one frame.
+        store.fill(0xa5);
+        let mut pending = Output::new(&mut store[..length + 2]);
+        assert!(websocket::encode(&mut pending, Opcode::Pong, b""));
+        let reply = websocket::forward_binary(&mut src[..end], &mut pending).unwrap().unwrap();
+        assert!(!reply.inline && reply.consumed == end && src == original);
+        assert!(pending.length() == length + 2 && store[..2] == [138, 0]);
+        assert!(store[2..length + 2] == output[1..length + 1] && store[length + 2] == 0xa5);
+
+        store.fill(0xa5);
+        let mut short = Output::new(&mut store[..length - 1]);
+        assert!(websocket::forward_binary(&mut src[..end - 1], &mut short).unwrap().is_none());
+        assert!(matches!(websocket::forward_binary(&mut src[..end + 1], &mut short), Err(1011)));
+        assert!(short.overflowed() && short.length() == 0);
+        assert!(matches!(websocket::forward_binary(&mut src[..end], &mut short), Err(1011)));
+        assert!(src == original && store == [0xa5; 4103]);
     }
 }
 
