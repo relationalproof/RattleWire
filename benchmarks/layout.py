@@ -21,7 +21,7 @@ set confirm off
 set pagination off
 set disable-randomization off
 set startup-with-shell off
-break _read if $rdx == 8192
+break _read if $rdx == @CAPACITY@
 commands
 silent
 printf "input %d %ld\n", $rdi, (long)$rsi % 4096
@@ -57,11 +57,13 @@ def offsets(output, count):
     return dict(sorted(Counter(replies.values()).items()))
 
 
-def probe(binary):
+def probe(binary, capacity=8192):
+    if type(capacity) is not int or capacity < 4104:
+        raise ValueError("expected room for a complete 4 KiB masked frame")
     with tempfile.TemporaryDirectory() as directory, ExitStack() as clients:
         script = Path(directory, "probe.gdb")
         log = Path(directory, "output")
-        script.write_text(SCRIPT)
+        script.write_text(SCRIPT.replace("@CAPACITY@", str(capacity)))
         with log.open("w") as output:
             proc = subprocess.Popen(["gdb", "-nx", "-q", "--batch", "-x", str(script), str(binary)],
                                     stdout=output, stderr=subprocess.STDOUT, start_new_session=True,
@@ -94,8 +96,9 @@ def probe(binary):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("binary", type=Path)
+    parser.add_argument("--capacity", type=int, default=8192)
     args = parser.parse_args()
     if not __debug__ or os.sysconf("SC_PAGE_SIZE") != 4096:
         parser.error("requires Python assertions and 4 KiB pages")
     print(json.dumps(dict(sha256=binary_hashes({"ws_echo": args.binary})["ws_echo"],
-                          input_mod4096=probe(args.binary))))
+                          input_mod4096=probe(args.binary, args.capacity))))
