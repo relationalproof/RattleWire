@@ -50,6 +50,16 @@ int main(void) {
     assert(!written(&s, 1));  // close only after the last reply byte
     assert(!received(&s, 1) && calls == closing_calls);
 
+    // A final reply with unread WebSocket input requests a bounded TCP
+    // drain. Without a reply the transport can release the fd immediately.
+    s = (struct stream){.fd = 17, .mode = WEBSOCKET};
+    answer = (struct reply){0, 0, 3, CLOSING, 0};
+    assert(received(&s, 2) && s.drain_tcp);
+    assert(written(&s, 1) && !written(&s, 2) && s.drain_tcp);
+    s = (struct stream){.fd = 17, .mode = WEBSOCKET};
+    answer = (struct reply){0, 0, 0, CLOSING, 0};
+    assert(!received(&s, 2) && !s.drain_tcp);
+
     // A stale host action cannot reopen a WebSocket as HTTP.
     s = (struct stream){.fd = 17, .mode = WEBSOCKET};
     answer = (struct reply){1, 0, 0, HTTP, 0};

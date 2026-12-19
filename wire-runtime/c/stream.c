@@ -21,6 +21,7 @@ static bool dispatch(struct stream *s) {
         if (r.used && r.used < s->filled)
             memmove(s->input, s->input + r.used, s->filled - r.used);
     }
+    s->drain_tcp = s->mode == WEBSOCKET && r.mode == CLOSING && r.used < s->filled && r.length;
     s->more = r.more;
     s->mode = r.mode;
     s->filled -= r.used;

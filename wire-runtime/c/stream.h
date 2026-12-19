@@ -8,7 +8,7 @@
 // until completion. No read may overwrite the bytes of a partial reply.
 struct stream {
     size_t fd, mode, filled, pending, sent;
-    bool more, expired;
+    bool more, expired, drain_tcp;
     uint64_t deadline;
     struct stream *previous, *next;
     uint8_t *reply;

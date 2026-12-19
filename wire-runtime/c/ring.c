@@ -20,7 +20,7 @@ static void fail(const char *operation) {
     exit(EXIT_FAILURE);
 }
 
-// All deadlines use the same duration. Only sockets whose local Close
+// All deadlines use the same duration. Only sockets whose final output
 // has drained join this FIFO. Incoming traffic never renews the wait.
 static struct stream *first, *last;
 
@@ -32,7 +32,7 @@ static uint64_t monotonic_ns(void) {
 }
 
 static void arm(struct stream *s) {
-    if (s->mode != WAIT_CLOSE || s->pending || s->deadline)
+    if ((s->mode != WAIT_CLOSE && !s->drain_tcp) || s->pending || s->deadline)
         return;
     s->deadline = monotonic_ns() + 500000000;
     s->previous = last;
@@ -56,6 +56,24 @@ static void disarm(struct stream *s) {
         last = s->previous;
     s->deadline = 0;
     s->previous = s->next = NULL;
+}
+
+// The WebSocket session ends at FIN. A peer may still be sending the
+// rejected frame. Drain at most one buffer before releasing the socket.
+static bool finish_write(struct stream *s, size_t n) {
+    if (written(s, n))
+        return true;
+    if (s->pending || !s->drain_tcp || shutdown((int)s->fd, SHUT_WR))
+        return false;
+    s->filled = 0;
+    return true;
+}
+
+static bool finish_read(struct stream *s, size_t n) {
+    if (!s->drain_tcp)
+        return received(s, n);
+    s->filled += n;
+    return s->filled < sizeof(s->input);
 }
 
 static void discard(int fd) {
@@ -155,7 +173,7 @@ static void run_epoll(int listener) {
                 ssize_t got = recv(fd, s->input + s->filled, sizeof(s->input) - s->filled, 0);
                 if (got < 0 && (errno == EAGAIN || errno == EINTR))
                     continue;
-                if (got <= 0 || !received(s, (size_t)got)) {
+                if (got <= 0 || !finish_read(s, (size_t)got)) {
                     discard(fd);
                     continue;
                 }
@@ -166,7 +184,7 @@ static void run_epoll(int listener) {
                     continue;
                 if (sent < 0 && errno == EAGAIN)
                     break;
-                if (sent <= 0 || !written(s, (size_t)sent)) {
+                if (sent <= 0 || !finish_write(s, (size_t)sent)) {
                     discard(fd);
                     break;
                 }
@@ -215,7 +233,7 @@ static void complete(struct io_uring *ring, int listener, int fd, int result) {
     } else {
         struct stream *s = clients[fd];
         if (s->expired || (result != -EINTR && result != -EAGAIN &&
-            (result <= 0 || !(s->pending ? written(s, result) : received(s, result))))) {
+            (result <= 0 || !(s->pending ? finish_write(s, result) : finish_read(s, result))))) {
             discard(fd);
             return;
         }

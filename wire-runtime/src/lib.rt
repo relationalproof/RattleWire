@@ -21,11 +21,12 @@ struct Buffers {
     sent: usize,
     inline_end: usize,
     more: bool,
+    drain_tcp: bool,
 }
 
 impl Buffers {
     fn waiting(&self) -> bool {
-        matches!(self.mode, Mode::AwaitClose) && self.inline_end == 0 && self.output.is_empty()
+        (self.drain_tcp || matches!(self.mode, Mode::AwaitClose)) && self.inline_end == 0 && self.output.is_empty()
     }
 
     // Level triggering allows one input batch per turn. Pause reads while
@@ -41,6 +42,19 @@ impl Buffers {
     ) -> bool {
         let writable = self.inline_end != 0 || !self.output.is_empty();
         if !writable {
+            // FIN is already sent. Discard at most one input buffer of
+            // in-flight TCP data, without re-entering the protocol.
+            if self.drain_tcp {
+                return match socket.read(&mut self.input[self.filled..]) {
+                    Ok(0) => false,
+                    Ok(n) => {
+                        self.filled += n;
+                        self.filled < self.input.len()
+                    }
+                    Err(e) => e.kind() == io::ErrorKind::WouldBlock
+                        || e.kind() == io::ErrorKind::Interrupted,
+                };
+            }
             if !matches!(protocol::next(self.mode, 0, false), Step::Read) {
                 return false;
             }
@@ -68,6 +82,7 @@ impl Buffers {
                 (bytes, self.sent, inline, self.more)
             } else {
                 let mut out = protocol::Output::new(scratch);
+                let open = matches!(self.mode, Mode::Open);
                 let (used, start, more) = protocol::dispatch(
                     peer,
                     spare,
@@ -76,6 +91,8 @@ impl Buffers {
                     &mut out,
                 );
                 let length = out.length();
+                self.drain_tcp = open && matches!(self.mode, Mode::Closing)
+                    && used < self.filled && length != 0;
                 if let Some(offset) = start {
                     // Inline forwarding consumes the entire read.
                     self.filled = 0;
@@ -131,8 +148,10 @@ impl Buffers {
                 Step::Read => return !writable || poller::watch(ep, fd, false, false),
                 Step::Disconnect => {
                     // Half-close only after all queued replies were accepted.
-                    std::os::linux::shutdown(fd, 1); // SHUT_WR
-                    return false;
+                    let sent_fin = std::os::linux::shutdown(fd, 1) == 0; // SHUT_WR
+                    self.filled = 0;
+                    return sent_fin && self.drain_tcp
+                        && (!writable || poller::watch(ep, fd, false, false));
                 }
                 Step::Write => return false,
             }
@@ -164,6 +183,7 @@ fn acquire<H: Default>(pool: &mut Vec<Box<Session<H>>>) -> Box<Session<H>> {
         b.sent = 0;
         b.inline_end = 0;
         b.more = false;
+        b.drain_tcp = false;
         return session;
     }
     Box::new(Session {
@@ -176,6 +196,7 @@ fn acquire<H: Default>(pool: &mut Vec<Box<Session<H>>>) -> Box<Session<H>> {
             sent: 0,
             inline_end: 0,
             more: false,
+            drain_tcp: false,
         },
     })
 }
@@ -232,7 +253,7 @@ impl Acceptor {
     }
 }
 
-// The queue contains only drained, locally initiated closes. All waits
+// The queue covers peer replies and bounded TCP drains. All waits
 // have the same duration, so insertion order is also expiry order.
 struct CloseTimers {
     queue: Vec<(usize, Instant)>,
