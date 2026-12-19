@@ -1,6 +1,40 @@
 #![dialect(Rust)]
 
 mod accept;
+pub mod http;
 pub mod limits;
 mod mask;
 pub mod protocol;
+
+// Each call writes into storage owned by the caller. On overflow, discard
+// the entire response and close instead of sending a partial frame.
+pub struct Output<'a> {
+    bytes: &'a mut [u8],
+    len: usize,
+    overflow: bool,
+}
+
+impl<'a> Output<'a> {
+    pub fn new(bytes: &'a mut [u8]) -> Self {
+        Self { bytes, len: 0, overflow: false }
+    }
+
+    pub fn length(&self) -> usize {
+        if self.overflow { 0 } else { self.len }
+    }
+
+    pub fn overflowed(&self) -> bool {
+        self.overflow
+    }
+
+    #[inline]
+    pub fn extend_from_slice(&mut self, data: &[u8]) {
+        if data.len() > self.bytes.len() - self.len {
+            self.overflow = true;
+            return;
+        }
+        let end = self.len + data.len();
+        self.bytes[self.len..end].copy_from_slice(data);
+        self.len = end;
+    }
+}

@@ -105,6 +105,8 @@ def check(addr):
         b"GET /health HTTP/1.1\r\n\r\n", health + b"Content-Length: 5\r\n\r\n",
         health + b"Transfer-Encoding: chunked\r\n\r\n", health + b"bad header\r\n\r\n",
         b"GET /ws HTTP/1.1\r\nHost: localhost\r\n\r\n", b"x" * 8192,
+        health + b"Host: duplicate\r\n\r\n", health + b"Content-Length : 5\r\n\r\n",
+        ws + b"Connection: close\r\nConnection: Upgrade\r\n" + key + b"\r\n",
         ws + b"\r\n", ws + key * 2 + b"\r\n", ws + key.replace(b"Q==", b"R==") + b"\r\n",
         ws.replace(b"13", b"12") + key + b"\r\n",
         ws.replace(b": Upgrade", b": close, Upgrade") + key + b"\r\n",
