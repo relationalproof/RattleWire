@@ -45,7 +45,7 @@ MUTATIONS = [
     ("fields", 'b"close"', 'b"closed"', "clause-close"),
     ("fields", "if value.is_empty()", "if false", "clause-rejected"),
     ("fields", "headers.push(&bytes[..end][start..])?;", "let _ = headers.push(&bytes[..end][start..]);",
-     "lines-preserved"),
+     "known.push.ensures.effect (grind_qf)"),
     ("fields", "while start < bytes.len()", "while false", "clause-checked"),
     ("handshake", "if slot.is_some()", "if false", "clause-duplicate"),
     ("handshake", "value[1] == 51", "value[1] == 50", "clause-exact"),
