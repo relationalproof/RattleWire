@@ -76,6 +76,7 @@ impl Transfer {
 
     // Validate a dispatch result before moving input or scheduling output.
     #[total]
+    #[inline(always)]
     pub fn begin(
         &mut self, mode: Mode, input: &mut [u8], used: usize,
         offset: Option<usize>, length_out: usize, more: bool,
@@ -282,7 +283,133 @@ impl Transfer {
 
 use super::Buffers;
 
+#[derive(Clone, Copy)]
+pub enum Interest {
+    Writable,
+    Readable,
+    DrainTcp,
+    Stop,
+}
+
 impl Buffers {
+    // Re-entering epoll must never let a read overwrite a pending reply.
+    #[total]
+    pub fn interest(&self) -> Interest
+        ensures priority { result ≡ types.Writable ↔ self.now.tx.sent < self.now.tx.end }
+        ensures drain {
+            result ≡ types.DrainTcp ↔ (self.now.tx.end ≤ self.now.tx.sent) × (self.now.drain_tcp ≡ true)
+        }
+        ensures read {
+            result ≡ types.Readable ↔
+            (self.now.tx.end ≤ self.now.tx.sent) × (self.now.drain_tcp ≡ false) × (self.now.mode ≢ Closing)
+        }
+        ensures stop {
+            result ≡ types.Stop ↔
+            (self.now.tx.end ≤ self.now.tx.sent) × (self.now.drain_tcp ≡ false) × (self.now.mode ≡ Closing)
+        }
+    {
+        if self.tx.pending() {
+            Interest::Writable
+        } else if self.drain_tcp {
+            Interest::DrainTcp
+        } else if matches!(self.mode, Mode::Closing) {
+            Interest::Stop
+        } else {
+            Interest::Readable
+        }
+    }
+
+
+    // The caller has just read into input[filled..]. Schedule that batch
+    // immediately so no fresh dispatch flag survives the call.
+    #[total]
+    pub fn received(&mut self, n: usize) -> Option<Step>
+        ensures accepts {
+            specs.Idle self.old.tx.inline self.old.tx.saved self.old.tx.sent self.old.tx.end self.old.tx.more →
+            self.old.mode ≢ Closing → 0 < n → self.old.filled + n ≤ length self.old.input →
+            result ≢ None
+        }
+        ensures rejected { result ≡ None → self.new ≡ self.old }
+        ensures scheduled {
+            (step : _) → result ≡ Some step →
+            (self.new.filled ≡ self.old.filled + n) × (self.new.filled ≤ length self.new.input) ×
+            (self.new.mode ≡ self.old.mode) × (self.new.input ≡ self.old.input) ×
+            specs.Idle self.new.tx.inline self.new.tx.saved self.new.tx.sent self.new.tx.end self.new.tx.more ×
+            ((self.old.mode ≡ Http) × (step ≡ Request) ⊎
+             (self.old.mode ≡ Open) × (step ≡ Frame) ⊎
+             (self.old.mode ≡ AwaitClose) × (step ≡ PeerClose))
+        }
+    {
+        if !self.tx.received(self.mode, &mut self.filled, self.input.len(), n) {
+            return None;
+        }
+        let dispatch = self.tx.next(self.mode);
+        Some(dispatch)
+    }
+
+    // Bind the compaction proof to the actual visible input and the
+    // decision returned to the socket loop.
+    #[total]
+    pub fn queued(
+        &mut self, was_open: bool, used: usize, offset: Option<usize>, length_out: usize, more: bool,
+    ) -> Option<Step>
+        ensures rejected { result ≡ None → self.new ≡ self.old }
+        ensures accepts {
+            specs.Idle self.old.tx.inline self.old.tx.saved self.old.tx.sent self.old.tx.end self.old.tx.more →
+            self.old.filled ≤ length self.old.input → used ≤ self.old.filled → length_out ≤ 16384 →
+            (more ≡ true → (0 < used) × (used < self.old.filled) × (0 < length_out) ×
+              ((self.old.mode ≡ Http) ⊎ (self.old.mode ≡ Open))) →
+            ((start : ℕ) → offset ≡ Some start →
+              (0 < start) × (start < used) × (used ≡ self.old.filled) × (length_out ≡ 0)) →
+            result ≢ None
+        }
+        ensures settled {
+            (step : _) → result ≡ Some step → step ≢ Write →
+            (self.new.mode ≡ Closing → step ≡ Disconnect) ×
+            (self.new.mode ≢ Closing → step ≡ Read) ×
+            specs.Idle self.new.tx.inline self.new.tx.saved self.new.tx.sent self.new.tx.end self.new.tx.more
+        }
+        ensures suffix {
+            (step : _) → result ≡ Some step →
+            (self.new.filled + used ≡ self.old.filled) ×
+            specs.Progress (take self.old.filled self.old.input) (take self.new.filled self.new.input) used ×
+            (self.new.mode ≡ self.old.mode) × (self.new.tx.more ≡ more)
+        }
+        ensures payload {
+            result ≡ Some Write →
+            (scratch : List ℕ) → length_out ≤ length scratch →
+            specs.Fits self.new.tx.inline self.new.tx.saved self.new.input scratch self.new.tx.sent self.new.tx.end ×
+            (offset ≡ None →
+              specs.remaining self.new.tx.inline self.new.tx.saved self.new.input scratch self.new.tx.sent self.new.tx.end
+                ≡ take length_out scratch) ×
+            ((start : ℕ) → offset ≡ Some start →
+              specs.remaining self.new.tx.inline self.new.tx.saved self.new.input scratch self.new.tx.sent self.new.tx.end
+                ≡ drop start (take self.old.filled self.old.input))
+        }
+        ensures write {
+            (step : _) → result ≡ Some step →
+            ((step ≡ Write) ↔ (self.new.tx.sent < self.new.tx.end)) ×
+            (more ≡ true → (step ≡ Write) × (0 < used) × (0 < self.new.filled)) ×
+            (0 < length_out → step ≡ Write) × (offset ≢ None → step ≡ Write)
+        }
+        ensures drain {
+            (step : _) → result ≡ Some step →
+            (self.new.drain_tcp ≡ true ↔
+              (was_open ≡ true) × (self.new.mode ≡ Closing) × (0 < self.new.filled) × (0 < length_out))
+        }
+    {
+        if self.filled > self.input.len() {
+            return None;
+        }
+        self.filled = self.tx.begin(
+            self.mode, &mut self.input[..self.filled], used, offset, length_out, more,
+        )?;
+        self.drain_tcp = was_open && matches!(self.mode, Mode::Closing)
+            && self.filled != 0 && length_out != 0;
+        Some(self.tx.next(self.mode))
+    }
+
+
     // Storage is reused, but no bytes from the last peer are visible.
     #[total]
     pub fn reset(&mut self)

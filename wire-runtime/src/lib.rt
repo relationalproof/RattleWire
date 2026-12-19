@@ -2,7 +2,7 @@
 
 mod poller;
 pub mod transfer;
-use transfer::{Attempt, Transfer};
+use transfer::{Attempt, Interest, Transfer};
 
 use wire_echo as protocol;
 use wire_echo::{HttpHandler, Mode, Step, WebSocketHandler};
@@ -39,11 +39,14 @@ impl Buffers {
         fd: u32,
         scratch: &mut [u8],
     ) -> bool {
-        let writable = self.tx.pending();
-        if !writable {
+        let interest = self.interest();
+        let writable = matches!(interest, Interest::Writable);
+        let mut step = match interest {
+            Interest::Writable => Step::Write,
+            Interest::Stop => return false,
             // FIN is already sent. Discard at most one input buffer of
             // in-flight TCP data, without re-entering the protocol.
-            if self.drain_tcp {
+            Interest::DrainTcp => {
                 return match socket.read(&mut self.input[self.filled..]) {
                     Ok(0) => false,
                     Ok(n) => {
@@ -54,27 +57,23 @@ impl Buffers {
                         || e.kind() == io::ErrorKind::Interrupted,
                 };
             }
-            if !matches!(protocol::next(self.mode, 0, false), Step::Read) {
-                return false;
-            }
-            match socket.read(&mut self.input[self.filled..]) {
+            Interest::Readable => match socket.read(&mut self.input[self.filled..]) {
                 Ok(0) => return false,
-                Ok(n) => {
-                    if !self.tx.received(self.mode, &mut self.filled, self.input.len(), n) {
-                        return false;
-                    }
-                }
+                Ok(n) => match self.received(n) {
+                    Some(next) => next,
+                    None => return false,
+                },
                 Err(e) => {
                     return e.kind() == io::ErrorKind::WouldBlock
                         || e.kind() == io::ErrorKind::Interrupted;
                 }
             }
-        }
+        };
 
         // A short write resumes before any handler is called. A large
         // pipeline can fill scratch repeatedly without another read event.
         loop {
-            match self.tx.next(self.mode) {
+            step = match step {
                 Step::Request | Step::Frame | Step::PeerClose => {
                     let mut out = protocol::Output::new(scratch);
                     let open = matches!(self.mode, Mode::Open);
@@ -85,15 +84,10 @@ impl Buffers {
                         &mut self.input[..self.filled],
                         &mut out,
                     );
-                    let length = out.length();
-                    self.drain_tcp = open && matches!(self.mode, Mode::Closing)
-                        && used < self.filled && length != 0;
-                    self.filled = match self.tx.begin(
-                        self.mode, &mut self.input[..self.filled], used, start, length, more,
-                    ) {
-                        Some(n) => n,
+                    match self.queued(open, used, start, out.length(), more) {
+                        Some(next) => next,
                         None => return false,
-                    };
+                    }
                 }
                 Step::Write => {
                     let attempt = self.tx.write(&self.input, scratch, |bytes| {
@@ -107,7 +101,7 @@ impl Buffers {
                         }
                     });
                     match attempt {
-                        Some(Attempt::Wrote(_)) | Some(Attempt::Retry) => {}
+                        Some(Attempt::Wrote(_)) | Some(Attempt::Retry) => self.tx.next(self.mode),
                         Some(Attempt::Blocked) => return writable || poller::watch(ep, fd, false, true),
                         Some(Attempt::Failed) | None => return false,
                     }
@@ -120,7 +114,7 @@ impl Buffers {
                     return sent_fin && self.drain_tcp
                         && (!writable || poller::watch(ep, fd, false, false));
                 }
-            }
+            };
         }
     }
 }
