@@ -277,16 +277,14 @@ GitHub Actions workflow. To compare both capacities in one executable, run
 on [reserved CPUs](benchmarks/CAPACITY.md#confirm-on-reserved-cpus).
 The [custom paired runs](benchmarks/CAPACITY.md#custom-paired-runs)
 support other workloads and replayable observations on shared hosts.
-In a [two-core pilot](benchmarks/CAPACITY.md#two-core-pilot), worker
-runnable wait stayed below 1% while sibling activity exceeded the 5%
-limit in 31 of 72 trials. A [temporary reservation](benchmarks/CAPACITY.md#temporary-two-core-reservation)
-kept sibling activity below 1% in all 12 single-message control trials.
-Throughput variation still exceeded the 3% limit, so the gate stopped
-before the capacity comparison.
-In a [ten-second follow-up](benchmarks/CAPACITY.md#ten-second-two-core-follow-up)
-all five controls passed. At 4 KiB × 2, 8,256 bytes improved paired
-throughput by 25.35%. Three consecutive trials exceeded the sibling
-activity limit on other batches, leaving the overall result inconclusive.
+
+On a [two-core host](benchmarks/CAPACITY.md#two-core-pilot), the first
+[ten-second run](benchmarks/CAPACITY.md#ten-second-two-core-follow-up)
+was inconclusive after three trials exceeded the SMT activity limit.
+A [repeat with interrupt counters](benchmarks/CAPACITY.md#ten-second-repeat-with-interrupt-counters)
+passed all four stages. At 8,256 bytes, median paired throughput rose
+25.13% for 4 KiB × 2 and 25.05% for 1 KiB × 8. Each won six of six
+pairs. The other three workloads changed by at most 0.60%.
 
 The [native regression runner and profiles](benchmarks/SCHEDULING.md)
 check CPU isolation and repeatability before comparing throughput.

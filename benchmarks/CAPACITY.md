@@ -529,3 +529,69 @@ DIR=results/options-2core-10s
 python3 -B -m benchmarks.confirm_capacity --long --report "$DIR"
 python3 -B -m benchmarks.sensor_report "$DIR/sensors.jsonl" "$DIR"/*-*.json
 ```
+
+### Ten-second repeat with interrupt counters
+
+**All four stages passed.** The [same server and client](../results/options-2core-irq/hashes.json)
+ran 120 trials on the same host with the previous 32 connections, ten
+timed seconds and six alternating pairs per workload. The
+[temporary partition](../results/options-2core-irq/partition.json) again
+reserved CPUs 1, 2, 9 and 10. The worker used CPU 1 and the client used
+CPU 2 with `GOMAXPROCS=1`. CPU 0 ran both observers. The comparison
+code from `35dfcb7` retained per-state sibling ticks from the existing
+snapshots. The [IRQ observer](#cross-checking-sibling-activity-against-network-interrupts)
+ran alongside the temperature and frequency sampler.
+
+The rate column shows the median paired throughput change from 8,192
+to 8,256 bytes. Both MAD columns use the relative MAD of paired ratios.
+Each control compared 8,256 bytes against itself. The final column
+covers both SMT siblings during the capacity comparison.
+
+| Payload × batch | A/A MAD | A/B rate | A/B wins | A/B MAD | Peak sibling in A/B |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 4 KiB × 1 | 0.10% | +0.12% | 3/6 | 0.84% | 1.73% |
+| 4 KiB × 2 | 0.40% | +25.13% | 6/6 | 0.27% | 1.93% |
+| 1 KiB × 8 | 0.36% | +25.05% | 6/6 | 0.15% | 0.19% |
+| 64 B × 64 | 0.09% | −0.10% | 3/6 | 0.38% | 0.19% |
+| 64 B × 118 | 1.68% | +0.60% | 3/6 | 1.74% | 1.54% |
+
+The two [batches](../results/options-2core-irq/batches-comparison.json)
+that fit in one read only with the larger input also used less worker CPU
+time per message. At 4 KiB × 2 and 1 KiB × 8 respectively, the median
+fell by 34.49% and 34.65%. Median batch p99 fell by 19.49% and 19.43%.
+The other three comparisons split their wins evenly. This result
+supports opting into 8,256 bytes for those two batch patterns. The
+8,192-byte default stays in place given the [variation across hosts](GUEST.md).
+
+#### What ran on CPU 10
+
+All 1,252 [IRQ samples](../results/options-2core-irq/irq.jsonl)
+showed CPU 10 as the network interface's sole effective IRQ target.
+The test changed no IRQ settings. Across 120 trials the client sibling
+recorded 239 busy ticks, including 188 softirq and 51 hardware IRQ
+ticks. All other busy categories recorded zero. The peak of 1.93%
+occurred in the first 4 KiB × 2 comparison at 8,256 bytes, with
+17 softirq and three hardware IRQ ticks. CPU 9 peaked at 0.19%.
+
+| CPU 10 event rate | Median per second | At peak busy time | Correlation with busy fraction | Leave-one-trial-out range |
+| --- | ---: | ---: | ---: | ---: |
+| NIC interrupts | 52.1 | 448.6 | +0.68 | +0.60 to +0.70 |
+| NET_RX softirqs | 84.7 | 5,423.8 | +0.97 | +0.96 to +0.98 |
+
+The correlations use all 120 trials, one rate and one busy fraction
+per trial. Receive processing is a plausible contributor to this run's
+sibling activity. The counters cannot attribute all softirq time to
+one device. The previous 15.83% spike did not recur and that run
+lacks these counters, so its cause remains unknown.
+
+Replay all three reports independently. The archive expresses timestamps
+relative to the first observer read and IRQ counters relative to their
+initial values. It retains every trial, 5,005 [sensor readings](../results/options-2core-irq/sensors.jsonl)
+and all interrupt samples.
+
+```sh
+DIR=results/options-2core-irq
+python3 -B -m benchmarks.confirm_capacity --long --report "$DIR"
+python3 -B -m benchmarks.irq_report "$DIR/irq.jsonl" "$DIR"/*-*.json
+python3 -B -m benchmarks.sensor_report "$DIR/sensors.jsonl" "$DIR"/*-*.json
+```
