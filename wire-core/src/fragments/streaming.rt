@@ -4,6 +4,7 @@ use super::{append, rotate, validate, Assembly, Opcode};
 use crate::{framing, Output};
 ghost { from Rattle.core.specs.Numbers.Bits use big_endian };
 ghost { from native.List use get_elem? as at_byte };
+ghost { from std.Bool use cond };
 
 #[derive(Clone, Copy)]
 struct Header {
@@ -194,6 +195,11 @@ impl Stream {
                 (specs.unread self.old.total self.old.remaining self.old.parts.end self.old.parts.used)
                 (specs.unread self.new.total self.new.remaining self.new.parts.end self.new.parts.used) n
         }
+        ensures first {
+            (n : ℕ) → result ≡ Ok n → 0 < n →
+            (self.old.ready ≡ false → self.new.first ≡ self.old.first) ×
+            (self.old.ready ≡ true → self.old.total ≢ 0 → self.new.first ≡ false)
+        }
         ensures visible {
             (n : ℕ) → result ≡ Ok n → 0 < n →
             (self.new.parts.checked ≤ self.new.parts.used) ×
@@ -335,6 +341,11 @@ impl Stream {
         ensures available {
             self.now.ready ≡ true → self.now.parts.checked ≤ 4096 → (c : _) × (result ≡ Some c)
         }
+        ensures kind {
+            (c : _) → result ≡ Some c →
+            (self.now.parts.kind ≡ 1 → c.opcode ≡ types.Text) ×
+            (self.now.parts.kind ≡ 2 → c.opcode ≡ types.Binary)
+        }
         ensures flags {
             (c : _) → result ≡ Some c →
             (self.now.ready ≡ true) × (c.first ≡ self.now.first) ×
@@ -379,6 +390,23 @@ impl<'a> Chunk<'a> {
     pub fn echo(&self, out: &mut Output<'_>) -> bool
         ensures fits { result ≡ true → out.new.len ≤ length out.old.bytes.old }
         ensures grows { result ≡ true → out.old.len < out.new.len }
+        ensures frame {
+            result ≡ true →
+            let kind : ℕ = elim self.now.opcode [
+              | types.Text ↦ 1 | types.Binary ↦ 2 | types.Close ↦ 0
+              | types.Ping ↦ 0 | types.Pong ↦ 0 ]
+            in let op = cond self.now.first kind 0 + cond self.now.last 128 0
+            in let size = length self.now.bytes.now
+            in (size ≤ 4096) ×
+              ((size ≤ 125 →
+               (out.new.len ≡ out.old.len + size + 2) ×
+               (out.new.bytes.old ≡ take out.old.len out.old.bytes.old ++
+                 ((op ∷ size ∷ []) ++ self.now.bytes.now ++ drop out.new.len out.old.bytes.old))) ×
+               (126 ≤ size →
+               (out.new.len ≡ out.old.len + size + 4) ×
+               (out.new.bytes.old ≡ take out.old.len out.old.bytes.old ++
+                 ((op ∷ 126 ∷ []) ++ big_endian 2 size ++ self.now.bytes.now ++ drop out.new.len out.old.bytes.old))))
+        }
         ensures preserve { result ≡ false → out.new.bytes.old ≡ out.old.bytes.old }
     {
         let kind = match self.opcode {
