@@ -182,12 +182,35 @@ MUTATIONS = [
     ("fragments/streaming", "if buf.is_empty() {", "if buf.len() <= 1 {", "clause-advances"),
     ("fragments/streaming", "self.ready = done || (p.used == 4096 && self.remaining != 0);",
      "self.ready = done;", "clause-capacity"),
+    ("fragments/streaming/dispatch", "visitor(data, streamed)", "visitor(data, !streamed)", "clause-called"),
+    ("handoff", "Outcome::Whole(message(handler, data))", "Outcome::Whole(Action::Ignore)", "clause-text"),
+    ("handoff", "Outcome::Part(chunk(handler, Chunk { data, first: window.first, last: window.last }))",
+     "Outcome::Part(ChunkAction::Ignore)", "clause-streamed"),
+    ("handoff", "first: window.first,", "first: true,", "clause-streamed"),
+    ("handoff", "last: window.last }", "last: false }", "clause-streamed"),
+    ("handoff", "Message::Binary(window.bytes)", "Message::Binary(&[])", "clause-binary"),
+    ("handoff", "Ok(text) => Message::Text(text)", 'Ok(text) => Message::Text("")', "clause-text"),
+    ("handoff", "&& forward(handler)", "&& !forward(handler)", "clause-binary"),
+    ("handoff", "if streamed {", "if !streamed {", "clause-streamed"),
+    ("handoff", "Ok(None) => return Ok(None)", "Ok(None) => return Err(1011)", "clause-advances"),
+    ("handoff", "Err(code) => return Err(code)", "Err(code) => return Err(1007)", "clause-rejected"),
+    ("handoff", "&& forward(handler)", "&& forward(handler) && forward(handler)",
+     "this value may have been moved"),
 ]
+
+
+def source_package(module):
+    return "wire-server" if module == "handoff" else "wire-core"
+
+
+def label(package):
+    target = "wire_echo" if package.startswith("mutation_echo_") else "wire_core"
+    return f"//{package}:{target}"
 
 
 def mutate(module, original, changed):
     relative = module if module.endswith(".antt") else f"src/{module}.rt"
-    source = Path("wire-core", relative).read_text()
+    source = Path(source_package(module), relative).read_text()
     if source.count(original) != 1:
         raise AssertionError(f"Expected one occurrence in {relative}: {original!r}")
     return relative, source.replace(original, changed)
@@ -195,16 +218,18 @@ def mutate(module, original, changed):
 
 def prepare(stack, module, original, changed, diagnostic):
     relative, source = mutate(module, original, changed)
-    tmp = stack.enter_context(tempfile.TemporaryDirectory(dir=".", prefix="mutation_"))
+    root = source_package(module)
+    prefix = "mutation_echo_" if root == "wire-server" else "mutation_core_"
+    tmp = stack.enter_context(tempfile.TemporaryDirectory(dir=".", prefix=prefix))
     package = Path(tmp)
-    shutil.copytree("wire-core", package, dirs_exist_ok=True)
+    shutil.copytree(root, package, dirs_exist_ok=True)
     (package / relative).write_text(source)
     return package.name, (relative, changed, diagnostic)
 
 
 def build(packages):
     options = ["--keep_going", f"--jobs={len(packages)}"] if len(packages) > 1 else []
-    labels = [f"//{name}:wire_core" for name in packages]
+    labels = [label(name) for name in packages]
     return subprocess.run(["./bazelw", "build", *options, *labels],
                           stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
 
@@ -215,7 +240,7 @@ def failures(output):
     for block in re.split(r"^ERROR: ", output, flags=re.MULTILINE)[1:]:
         header, _, body = block.partition("\n")
         match = re.search(r"/(mutation_\w+)/BUILD\.bazel:", header)
-        if (match and f"//{match[1]}:wire_core failed:" in header
+        if (match and f"{label(match[1])} failed:" in header
                 and re.search(r"^error: ", body, flags=re.MULTILINE)):
             yield match[1], body
 

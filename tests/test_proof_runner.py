@@ -19,6 +19,16 @@ class ProofRunnerTests(unittest.TestCase):
         self.mutations = check_proof.MUTATIONS[:2]
         self.diagnostics = [row[-1] for row in self.mutations]
 
+    def test_mixed_targets_require_the_matching_crate_and_package(self):
+        core, server = "mutation_core_a", "mutation_echo_b"
+        self.assertEqual(check_proof.label(core), f"//{core}:wire_core")
+        self.assertEqual(check_proof.label(server), f"//{server}:wire_echo")
+        output = (failure(server, "unrelated") + failure(core, "clause-called") +
+                  failure(server, "clause-streamed").replace(":wire_core", ":wire_echo"))
+        errors = list(check_proof.failures(output))
+        self.assertEqual([name for name, _ in errors], [core, server])
+        self.assertIn("clause-streamed", errors[1][1])
+
     def test_out_of_order_failures(self):
         def build(packages):
             first, second = packages
@@ -67,7 +77,7 @@ class ProofRunnerTests(unittest.TestCase):
         for module, original, replacement, diagnostic in check_proof.MUTATIONS:
             with self.subTest(module=module, replacement=replacement):
                 path, changed = check_proof.mutate(module, original, replacement)
-                self.assertNotEqual(changed, Path("wire-core", path).read_text())
+                self.assertNotEqual(changed, Path(check_proof.source_package(module), path).read_text())
                 self.assertIn(replacement, changed)
                 self.assertTrue(diagnostic)
                 self.assertNotIn((path, changed), seen)
