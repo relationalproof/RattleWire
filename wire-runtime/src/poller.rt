@@ -15,8 +15,8 @@ pub fn watch(ep: u32, fd: u32, add: bool, writing: bool) -> bool {
     }
 }
 
-pub fn wait(ep: u32, events: &mut [u8; 768]) -> isize {
-    linux::epoll_wait(ep, events, 64, u32::MAX)
+pub fn wait(ep: u32, events: &mut [u8; 768], timeout: u32) -> isize {
+    linux::epoll_wait(ep, events, 64, timeout)
 }
 
 use std::io;

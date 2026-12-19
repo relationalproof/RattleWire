@@ -8,6 +8,7 @@ use std::io::{self, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::os::fd::AsRawFd;
 use std::sync::{Arc, Mutex};
+use std::time::Instant;
 
 const LIMIT: usize = 4096;
 type Pending = Arc<Mutex<Vec<Option<TcpStream>>>>;
@@ -23,6 +24,10 @@ struct Buffers {
 }
 
 impl Buffers {
+    fn waiting(&self) -> bool {
+        matches!(self.mode, Mode::AwaitClose) && self.inline_end == 0 && self.output.is_empty()
+    }
+
     // Level triggering allows one input batch per turn. Pause reads while
     // a slow peer has outstanding output, without dropping partial writes.
     fn ready<H: HttpHandler + WebSocketHandler>(
@@ -227,6 +232,51 @@ impl Acceptor {
     }
 }
 
+// The queue contains only drained, locally initiated closes. All waits
+// have the same duration, so insertion order is also expiry order.
+struct CloseTimers {
+    queue: Vec<(usize, Instant)>,
+}
+
+impl CloseTimers {
+    fn cancel(&mut self, fd: usize) {
+        let len = self.queue.len();
+        for i in 0..len {
+            if self.queue[i].0 == fd {
+                self.queue.copy_within(i + 1..len, i);
+                self.queue.truncate(len - 1);
+                return;
+            }
+        }
+    }
+
+    fn expire<H>(&mut self, slots: &mut [Option<Client<H>>]) -> u32 {
+        let len = self.queue.len();
+        if len == 0 {
+            return u32::MAX;
+        }
+        let now = Instant::now();
+        let mut expired = 0;
+        let mut timeout = u32::MAX;
+        while expired < len {
+            let (fd, start) = self.queue[expired];
+            let elapsed = now.duration_since(start).as_millis();
+            if elapsed < 500 {
+                timeout = 500 - elapsed as u32;
+                break;
+            }
+            std::os::linux::shutdown(fd as u32, 1);
+            slots[fd] = None;
+            expired += 1;
+        }
+        if expired != 0 {
+            self.queue.copy_within(expired..len, 0);
+            self.queue.truncate(len - expired);
+        }
+        timeout
+    }
+}
+
 fn serve<H: HttpHandler + WebSocketHandler + Default>(ep: u32, pending: Option<Pending>, mut acceptor: Option<Acceptor>) -> io::Result<()> {
     let mut slots: Vec<Option<Client<H>>> = Vec::new();
     let mut pool = Vec::new();
@@ -236,8 +286,10 @@ fn serve<H: HttpHandler + WebSocketHandler + Default>(ep: u32, pending: Option<P
     let mut spare = None;
     let mut scratch = [0u8; protocol::OUTPUT_SIZE];
     let mut events = [0u8; 768];
+    let mut timers = CloseTimers { queue: Vec::new() };
     loop {
-        let count = poller::wait(ep, &mut events);
+        let timeout = timers.expire(&mut slots);
+        let count = poller::wait(ep, &mut events, timeout);
         if count == -4 {
             continue;
         }
@@ -265,14 +317,20 @@ fn serve<H: HttpHandler + WebSocketHandler + Default>(ep: u32, pending: Option<P
                 client.session = Some(acquire(&mut pool));
             }
             let session = client.session.as_mut().unwrap();
+            let waiting = session.buffers.waiting();
             if !session.buffers.ready(
                 session.peer.as_mut().unwrap(), &mut spare, &mut client.socket, ep, fd, &mut scratch,
             ) {
+                if waiting {
+                    timers.cancel(fd as usize);
+                }
                 if pool.len() < 32 && session.buffers.output.capacity() <= protocol::OUTPUT_SIZE {
                     session.peer = None;
                     pool.push(client.session.take().unwrap());
                 }
                 *slot = None;
+            } else if !waiting && session.buffers.waiting() {
+                timers.queue.push((fd as usize, Instant::now()));
             }
         }
     }
