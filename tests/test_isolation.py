@@ -194,3 +194,32 @@ class ControlStatisticsTests(unittest.TestCase):
         self.assertAlmostEqual(stats.scatter, .1)
         self.assertEqual((stats.wait, stats.busy, stats.slower), (.04, .08, 1))
         self.assertFalse(stats.stable_control())
+
+
+class BackgroundTests(unittest.TestCase):
+    def test_each_cpu_gets_two_second_windows_and_a_strict_five_percent_limit(self):
+        counters = [{1: (0, 0), 9: (0, 0)}, {1: (6, 94), 9: (5, 95)}, {1: (6, 194), 9: (15, 185)}]
+        with patch.object(isolation, "snapshot", side_effect=counters), patch("time.sleep") as sleep:
+            result = isolation.background(dict(selected=[1], siblings=[9]), 2)
+        self.assertEqual(sleep.call_count, 2)
+        sleep.assert_called_with(2)
+        self.assertEqual(result[1], dict(mean=.03, peak=.06, above_limit=1))
+        self.assertAlmostEqual(result[9]["mean"], .075)
+        self.assertEqual(result[9]["above_limit"], 1)
+        with self.assertRaises(ValueError):
+            isolation.background({}, 0)
+
+    def test_probe_distinguishes_unreserved_cpus_from_noisy_siblings(self):
+        for missing, noisy, expected in (([9], 1, 2), ([], 1, 3), ([], 0, 0)):
+            plan = dict(selected=[1], siblings=[9], unisolated=missing)
+            activity = {1: dict(above_limit=1), 9: dict(above_limit=noisy)}
+            with patch("sys.argv", ["isolation.py", "--worker", "1", "--clients", "2"]), \
+                    patch.object(isolation, "placement", return_value=plan), \
+                    patch.object(isolation, "background", return_value=activity), redirect_stdout(StringIO()) as out:
+                if expected:
+                    with self.assertRaises(SystemExit) as status:
+                        isolation.main()
+                    self.assertEqual(status.exception.code, expected)
+                else:
+                    isolation.main()
+                self.assertEqual(json.loads(out.getvalue())["placement"], plan)

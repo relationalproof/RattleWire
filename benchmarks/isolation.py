@@ -142,3 +142,52 @@ def assess(data):
         raise SystemExit(1)
     if "inconclusive" in status:
         raise SystemExit(3)
+
+
+def background(plan, samples):
+    """Measure idle-host activity for the selected CPUs and their siblings."""
+    import time
+
+    if samples < 1:
+        raise ValueError("expected a positive sample count")
+    cpuset = plan["selected"] + plan["siblings"]
+    target = {"siblings": cpuset}
+    history = {cpu: [] for cpu in cpuset}
+    start = snapshot(target)
+    for _ in range(samples):
+        time.sleep(2)
+        end = snapshot(target)
+        for cpu in cpuset:
+            history[cpu].append(sibling_busy({cpu: start[cpu]}, {cpu: end[cpu]}))
+        start = end
+    return {cpu: dict(mean=sum(values) / samples, peak=max(values),
+                      above_limit=sum(value > .05 for value in values))
+            for cpu, values in history.items()}
+
+
+def main():
+    # Keep this module standalone so a remote host can read it on stdin.
+    import argparse
+    import json
+
+    parser = argparse.ArgumentParser(description="Inspect candidate CPUs without changing scheduler settings")
+    parser.add_argument("--worker", type=int, required=True)
+    parser.add_argument("--clients", required=True)
+    parser.add_argument("--samples", type=int, default=30, help="number of two-second windows")
+    args = parser.parse_args()
+    try:
+        plan = placement(args.worker, args.clients, "observe")
+        activity = background(plan, args.samples)
+        if plan != placement(args.worker, args.clients, "observe"):
+            raise ValueError("placement changed while sampling")
+    except ValueError as error:
+        parser.error(str(error))
+    print(json.dumps(dict(placement=plan, samples=args.samples, activity=activity), indent=2))
+    if plan["unisolated"]:
+        raise SystemExit(2)
+    if any(activity[cpu]["above_limit"] for cpu in plan["siblings"]):
+        raise SystemExit(3)
+
+
+if __name__ == "__main__":
+    main()
