@@ -93,3 +93,24 @@ class ReceiveComparisonTests(unittest.TestCase):
                 main()
             self.assertEqual(error.exception.code, 2)
             plan.assert_not_called()
+
+
+class ArchivedReceiveTests(unittest.TestCase):
+    def test_observed_pairs_match_the_traced_executable_and_remain_observations(self):
+        traced = json.loads(Path("results/native-options.json").read_text())
+        aa, ab = [json.loads(Path(f"results/options-{name}.json").read_text()) for name in ("aa", "ab")]
+        for key in ("kernel", "sha256", "first_cpu", "clients", "isolation", "cases"):
+            self.assertEqual(aa[key], ab[key])
+        self.assertEqual(aa["sha256"]["before"]["ws_echo"], traced["sha256"]["ws_echo"])
+        self.assertEqual(aa["isolation"]["mode"], "observe")
+        self.assertEqual(aa["cases"], [["ws_echo", 1, 4096, 1], ["ws_echo", 1, 4096, 2],
+                                       ["ws_echo", 1, 1024, 8]])
+        for data, before in ((aa, 8256), (ab, 8192)):
+            self.assertEqual(data["receive_capacities"], dict(before=before, after=8256))
+            self.assertEqual((data["rounds"], data["seconds"], data["connections"]), (6, 2, 32))
+            with redirect_stdout(StringIO()) as log:
+                report(data)
+            self.assertEqual(log.getvalue().count("observed paired"), 3)
+            for case in data["cases"]:
+                rows = [r for r in data["rows"] if r["case"] == case]
+                self.assertTrue(isolation.paired_stats(rows, data["rounds"]).noisy())
