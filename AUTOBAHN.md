@@ -14,16 +14,20 @@ groups. These results describe this selection, not full RFC conformance.
 
 | Message | Close | Cases per backend | Interpretation |
 | --- | --- | ---: | --- |
-| OK | OK | 237 | Strict passes |
-| FAILED | FAILED | 6 | Oversized text and binary messages |
+| OK | OK | 243 | Strict passes |
+| FAILED | FAILED | 0 | No failing verdicts |
 | INFORMATIONAL | INFORMATIONAL | 3 | Cases 7.1.6, 7.13.1 and 7.13.2 |
 
-Compared with the [previous matrix](https://github.com/relationalproof/RattleWire/blob/5096dd9/results/autobahn.json),
-20 cases per backend now pass strictly. They cover controls between
-fragments, UTF-8 across fragments and Close during reassembly.
-All previously strict passes were preserved. The six failures are
-1.1.6–1.1.8 and 1.2.6–1.2.8. The server rejects their 65,535 and
-65,536 byte payloads with 1009 because the message limit is 4,096 bytes.
+All 237 strict passes in the [previous matrix](https://github.com/relationalproof/RattleWire/blob/71c64fa/results/autobahn.json)
+remain strict passes. Cases 1.1.6–1.1.8 and 1.2.6–1.2.8 now pass
+on each backend. They send 65,535 or 65,536 bytes of text or binary
+data. The reference server returns one logical message in multiple
+frames using the [streaming API](wire-server/README.md#large-messages).
+
+The three informational cases stay outside the pass count. Case 7.1.6
+sends a 256 KiB message followed by Close and Ping, beyond the echo
+server's 64 KiB limit. Cases 7.13.1 and 7.13.2 send Close codes 5000 and
+65535. The suite leaves their outcome unspecified.
 
 ## Reproduce on Linux
 
