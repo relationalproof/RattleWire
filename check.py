@@ -92,6 +92,12 @@ def check(addr):
             assert headers(s).startswith(b"HTTP/1.1 200 ")
             assert receive(s, 2) == b"ok"
         assert s.recv(1) == b""
+    # Densely pipelined health replies exceed the input buffer size.
+    with connect() as s:
+        request = b"GET /health HTTP/1.1\r\nHost:x\r\n\r\n"
+        response = b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok"
+        s.sendall(request * 512)
+        assert receive(s, len(response) * 512) == response * 512
     ws = (b"GET /ws HTTP/1.1\r\nHost: localhost\r\nUpgrade: websocket\r\n"
           b"Connection: Upgrade\r\nSec-WebSocket-Version: 13\r\n")
     key = b"Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n"
@@ -176,22 +182,26 @@ def check(addr):
 
     # Give the receiver a small window and withhold reads. A separate
     # client must make progress, then all queued frames must arrive intact.
-    with connect() as slow, ThreadPoolExecutor(max_workers=1) as worker:
-        slow.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 32768)
-        slow.setsockopt(socket.SOL_SOCKET, socket.SO_SNDBUF, 32768)
-        slow.settimeout(10)
-        upgrade(slow)
-        payload = os.urandom(4096)
-        batch = b"".join(frame(130, bytes([i]) + payload[1:]) for i in range(64))
-        send = worker.submit(slow.sendall, batch * 32)
-        time.sleep(.05)
-        assert not send.done(), "expected a blocked sender"
-        with connect() as fast:
-            upgrade(fast, frame(137, b"live"))
-            expect(fast, 138, b"live")
-        for i in range(2048):
-            expect(slow, 130, bytes([i % 64]) + payload[1:])
-        send.result()
+    # Text always goes through the shared output buffer. Binary may
+    # instead be sent from the connection's own input buffer.
+    for op in (129, 130):
+        with connect() as slow, ThreadPoolExecutor(max_workers=1) as worker:
+            slow.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 32768)
+            slow.setsockopt(socket.SOL_SOCKET, socket.SO_SNDBUF, 32768)
+            slow.settimeout(10)
+            upgrade(slow)
+            payload = os.urandom(4096) if op == 130 else b"a" * 4096
+            batch = b"".join(frame(op, bytes([i]) + payload[1:]) for i in range(64))
+            send = worker.submit(slow.sendall, batch * 32)
+            time.sleep(.05)
+            assert not send.done(), "expected a blocked sender"
+            with connect() as fast:
+                upgrade(fast, frame(137, b"live") + frame(129, b"b" * 4096))
+                expect(fast, 138, b"live")
+                expect(fast, 129, b"b" * 4096)
+            for i in range(2048):
+                expect(slow, op, bytes([i % 64]) + payload[1:])
+            send.result()
 
 
 if __name__ == "__main__":
