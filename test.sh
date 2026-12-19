@@ -14,6 +14,7 @@ bazel-bin/tests/codecs/codecs
 bazel-bin/rattlewire --help | grep -Fq "GET /health"
 python3 -B check.py bazel-bin/rattlewire
 python3 -B check_handlers.py
+python3 -B check_conformance.py
 bazel-bin/wire_test
 python3 -B check_proof.py
 python3 -B check_workers.py bazel-bin/ws_echo
