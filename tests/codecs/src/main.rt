@@ -152,5 +152,61 @@ fn main() {
     requests();
     frames();
     all_binary_frames();
+    fragmented();
     println!("Public wire_core API checks passed");
+}
+
+// Retain a short header, but consume every available payload byte.
+// Each continuation restarts its own mask independently of TCP cuts.
+fn fragmented() {
+    use wire_core::fragments::Assembly;
+    let first = [1u8, 130, 1, 2, 3, 4, 0xf0 ^ 1, 0x9f ^ 2];
+    let middle = [0u8, 129, 9, 3, 2, 1, 0x91 ^ 9];
+    let last = [128u8, 129, 7, 6, 5, 4, 0x8b ^ 7, 137];
+    let mut a = Assembly::new();
+    for cut in 0..6 {
+        assert!(a.consume(&first[..cut]).unwrap() == 0);
+    }
+    assert!(a.consume(&first[..7]).unwrap() == 7 && a.in_frame());
+    assert!(a.consume(&first[7..]).unwrap() == 1 && !a.in_frame());
+    assert!(a.consume(&middle).unwrap() == middle.len() && a.message().is_none());
+    assert!(a.consume(&last).unwrap() == 7);
+    let (op, bytes) = a.message().unwrap();
+    assert!(matches!(op, Opcode::Text) && bytes == &[0xf0, 0x9f, 0x91, 0x8b]);
+    assert!(matches!(a.consume(&first), Err(1002)));
+
+    let mut data = [0u8; 4104];
+    data[..8].copy_from_slice(&[2, 254, 16, 0, 31, 9, 17, 3]);
+    for i in 0usize..4096 {
+        data[i + 8] = (i % 251) as u8 ^ data[4 + i % 4];
+    }
+    for cut in 0..=data.len() {
+        let mut a = Assembly::new();
+        let n = a.consume(&data[..cut]).unwrap();
+        assert!(n == if cut < 8 { 0 } else { cut });
+        if n < data.len() {
+            assert!(a.consume(&data[n..]).unwrap() == data.len() - n);
+        }
+        assert!(!a.in_frame() && a.message().is_none());
+        assert!(a.consume(&[128, 128, 0, 0, 0, 0]).unwrap() == 6);
+        let (op, payload) = a.message().unwrap();
+        assert!(matches!(op, Opcode::Binary) && payload.len() == 4096);
+        for i in 0usize..4096 {
+            assert!(payload[i] == (i % 251) as u8);
+        }
+    }
+
+    let mut idle = Assembly::new();
+    assert!(matches!(idle.consume(&last), Err(1002)));
+    let mut nested = Assembly::new();
+    nested.consume(&first).unwrap();
+    assert!(matches!(nested.consume(&first), Err(1002)));
+    let mut oversized = Assembly::new();
+    oversized.consume(&data).unwrap();
+    assert!(matches!(oversized.consume(&[128, 129]), Err(1009)));
+    let mut truncated = Assembly::new();
+    truncated.consume(&first).unwrap();
+    assert!(matches!(truncated.consume(&[128, 128, 0, 0, 0, 0]), Err(1007)));
+    let mut invalid = Assembly::new();
+    assert!(matches!(invalid.consume(&[1, 130, 1, 2, 3, 4, 0xff ^ 1]), Err(1007)));
 }

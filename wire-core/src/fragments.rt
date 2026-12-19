@@ -1,6 +1,6 @@
 #![dialect(Rattle)]
 
-use crate::masking;
+use crate::{decoding::Opcode, masking};
 ghost { from native.List use get_or, get_elem? as at_byte };
 ghost { from Rattle.core.specs.Text.Utf8 use IsUtf8 };
 ghost { from Rattle.core.specs.Numbers.Bits use big_endian };
@@ -179,5 +179,147 @@ fn validate(bytes: &[u8], last: bool) -> Result<usize, u16>
             }
             Ok(e.valid_up_to())
         }
+    }
+}
+
+/// One bounded, fragmented data message. Feed data frames only. Between
+/// frames the caller can decode control frames without changing this state.
+/// Discard on error, Close, or after delivering the completed message.
+#[derive(Drop)]
+pub struct Assembly {
+    bytes: [u8; 4096],
+    kind: u8,
+    used: usize,
+    end: usize,
+    checked: usize,
+    last: bool,
+    key: [u8; 4],
+}
+
+impl Assembly {
+    #[total]
+    pub fn new() -> Self
+        ensures idle {
+            (result.kind ≡ 0) × (result.used ≡ 0) × (result.end ≡ 0) ×
+            (result.checked ≡ 0) × (result.last ≡ false)
+        }
+    {
+        Self {
+            bytes: [0; 4096], kind: 0, used: 0, end: 0,
+            checked: 0, last: false, key: [0; 4],
+        }
+    }
+
+    /// While true, the next byte is payload even if it looks like an opcode.
+    #[total]
+    pub fn in_frame(&self) -> bool
+        ensures { result ≡ true → self.now.used < self.now.end }
+        ensures boundary { result ≡ false → self.now.end ≤ self.now.used }
+    {
+        self.used < self.end
+    }
+
+    /// Consume at most one frame, possibly only its header or part of
+    /// its payload. Retain input on Ok(0). Every Err is terminal.
+    #[total]
+    pub fn consume(&mut self, buf: &[u8]) -> Result<usize, u16>
+        ensures fits { (n : ℕ) → result ≡ Ok n → n ≤ length buf.now }
+        ensures wait { result ≡ Ok 0 → self.new ≡ self.old }
+        ensures bound {
+            (n : ℕ) → result ≡ Ok n →
+            (self.old.used ≤ self.new.used) × (self.new.used ≤ self.new.end) ×
+            (self.new.end ≤ 4096) × (self.new.checked ≤ self.new.used)
+        }
+        ensures prefix {
+            (n : ℕ) → result ≡ Ok n →
+            take self.old.used self.new.bytes ≡ take self.old.used self.old.bytes
+        }
+        ensures kind {
+            (n : ℕ) → result ≡ Ok n → self.old.kind ≢ 0 → self.new.kind ≡ self.old.kind
+        }
+        ensures next {
+            (n : ℕ) → result ≡ Ok n → 0 < n → self.old.used ≡ self.old.end →
+            (self.new.last ≡ true → at_byte buf.now 0 ≡ Some 128) ×
+            (self.old.kind ≡ 0 → at_byte buf.now 0 ≡ Some self.new.kind) ×
+            (self.old.kind ≢ 0 → (at_byte buf.now 0 ≡ Some 0) ⊎ (at_byte buf.now 0 ≡ Some 128))
+        }
+        ensures resume {
+            (n : ℕ) → result ≡ Ok n → self.old.used < self.old.end →
+            (self.new.end ≡ self.old.end) × (self.new.last ≡ self.old.last) ×
+            (self.new.used ≡ self.old.used + n)
+        }
+        ensures progress {
+            (n : ℕ) → result ≡ Ok n → n < length buf.now → 0 < n →
+            self.new.used ≡ self.new.end
+        }
+        ensures opened {
+            (n : ℕ) → result ≡ Ok n → 0 < n →
+            (self.new.kind ≡ 1) ⊎ (self.new.kind ≡ 2)
+        }
+        ensures text {
+            (n : ℕ) → result ≡ Ok n → self.new.last ≡ true → self.new.used ≡ self.new.end →
+            self.new.kind ≡ 1 → IsUtf8 (take self.new.used self.new.bytes)
+        }
+    {
+        if self.used > self.end || self.end > 4096 || self.checked > self.used ||
+            self.kind > 2 || (self.kind == 0 && self.end != 0) || (self.last && self.used == self.end)
+        {
+            return Err(1002);
+        }
+        let head = if self.used == self.end {
+            let p = match piece(buf, self.kind, self.used) {
+                Err(code) => return Err(code),
+                Ok(None) => return Ok(0),
+                Ok(Some(p)) => p,
+            };
+            self.kind = p.next.kind;
+            self.last = p.next.last;
+            self.end = p.next.end;
+            self.key = p.key;
+            p.head
+        } else {
+            if buf.is_empty() {
+                return Ok(0);
+            }
+            0
+        };
+        let n = (self.end - self.used).min(buf.len() - head);
+        append(&mut self.bytes, self.used, &buf[head..head + n], self.key);
+        self.key = rotate(self.key, n);
+        self.used += n;
+        if self.kind == 1 {
+            let done = self.last && self.used == self.end;
+            // Validate the whole text once before exposing it to the handler.
+            let from = if done { 0 } else { self.checked };
+            match validate(&self.bytes[from..self.used], done) {
+                Ok(valid) => self.checked = from + valid,
+                Err(code) => return Err(code),
+            }
+        }
+        Ok(head + n)
+    }
+
+    /// Only a final continuation can deliver a message.
+    #[total]
+    pub fn message(&self) -> Option<(Opcode, &[u8])>
+        ensures typed {
+            (t : _) → result ≡ Some t →
+            ((self.now.kind ≡ 1) × (t.0 ≡ types.Text)) ⊎ ((self.now.kind ≡ 2) × (t.0 ≡ types.Binary))
+        }
+        ensures complete {
+            (t : _) → result ≡ Some t →
+            (self.now.last ≡ true) × (self.now.used ≡ self.now.end) ×
+            (t.1.now ≡ take self.now.used self.now.bytes) × (length t.1.now ≤ 4096)
+        }
+    {
+        if self.last && self.used == self.end && self.used <= 4096 {
+            let kind = match self.kind {
+                1 => Opcode::Text,
+                2 => Opcode::Binary,
+                _ => return None,
+            };
+            return Some((kind, &self.bytes[..self.used]));
+        }
+        None
     }
 }
