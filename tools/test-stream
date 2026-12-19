@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 set -euo pipefail
+export LC_ALL=C
 cd "$(dirname "$0")/.."
 mkdir -p build/coverage
 cd build/coverage
-rm -f stream.gcda
+rm -f stream.gcda stream_test-stream_test.gcda
 gcc -std=c11 -Wall -Wextra -Werror -O0 -g --coverage -I../.. -c ../../stream.c -o stream.o
 gcc -std=c11 -Wall -Wextra -Werror -O0 -g --coverage -I../.. ../../tests/stream_test.c stream.o -o stream_test
 ./stream_test

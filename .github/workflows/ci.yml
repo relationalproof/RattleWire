@@ -1,0 +1,31 @@
+name: Transport and benchmark tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  fast:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: '1.26.x'
+          cache: false
+      - name: Install Linux I/O headers
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends liburing-dev
+      - name: Check the load generator
+        run: go vet load.go
+      - name: Test transport, load generator and benchmark reports
+        run: ./tools/test-fast

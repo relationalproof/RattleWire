@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+unset PYTHONOPTIMIZE
+./tools/build-load
+./tools/test-stream
+gcc -std=c11 -Wall -Wextra -Werror -O2 -c ring.c -o build/ring.o
+gcc -std=c11 -Wall -Wextra -Werror -O1 -g -fsanitize=address,undefined \
+    -fno-sanitize-recover=all -fno-omit-frame-pointer -I. \
+    tests/stream_test.c stream.c -o build/stream_sanitized
+./build/stream_sanitized
+python3 -B -m unittest discover -s tests -v
