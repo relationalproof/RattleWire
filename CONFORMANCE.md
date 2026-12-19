@@ -11,6 +11,8 @@ The following production functions use the Rattle dialect and `#[total]`.
 Their builds check termination, absence of panics and the stated
 postconditions. The [AnTT invariants](wire-core/proofs/Invariants.antt)
 and [proof steps](wire-core/proofs/Lib.antt) are part of the build.
+For generic code, termination and panic guarantees assume the corresponding
+properties of the supplied methods.
 
 | Code | Checked property |
 | --- | --- |
@@ -28,6 +30,7 @@ and [proof steps](wire-core/proofs/Lib.antt) are part of the build.
 | [Streaming header](wire-core/src/fragments/streaming.rt) | Bounds the declared total by the configured limit, checks the mask bit and key positions, and relates the 63-bit length to the eight big-endian wire bytes. |
 | [Stream consume, fill and chunk](wire-core/src/fragments/streaming.rt) | A zero count preserves state. A positive read accounts for the header, mask phase, payload and unread bytes. A completed stream exposes its final window and rejects another read until reset. |
 | [Chunk echo](wire-core/src/fragments/streaming.rt) | Success writes the exact opcode, FIN bit, canonical length and payload, retaining earlier output and unused storage. Failure leaves the stored bytes unchanged. |
+| [Handler handoff](wire-server/src/handoff.rt) | Covers bounded frame dispatch and active assemblies. A data delivery selects the whole-message method, chunk method or opted-in binary forwarding. Checks payload, flags, cursor position and the chosen method's result. |
 | [Stream dispatch](wire-core/src/fragments/streaming/dispatch.rt) | Success bounds the cursor. Waiting preserves decoder state and produces no delivery. A delivery implies positive progress and carries the ready chunk or completed whole message. Errors preserve the cursor. |
 | [Batch handling](wire-core/src/batch.rt) | Early flush requires a proper input prefix, an open batch and more than 12,032 queued bytes. Native compaction retains the exact unread suffix and its length. |
 
@@ -340,6 +343,38 @@ positive step cannot skip a ready window. The resulting `Delivery` has
 private fields and implements neither `Drop` nor `Copy`. A visitor consumes
 it. The type checker rejects discarding it or visiting it twice.
 
+## Handler handoff
+
+The [server](wire-server/src/lib.rt) supplies the handler methods directly
+to two [checked functions](wire-server/src/handoff.rt). Each callback
+parameter is `FnOnce`. The contracts require the selected method's
+postcondition for the actual handler state, argument and returned action.
+They also account for dropping unused method values. The code that
+applies a returned action holds neither the handler nor the input cursor.
+
+| Input at this step | Data method |
+| --- | --- |
+| Waiting, a protocol error, Ping, Pong or Close | Neither |
+| Complete text or non-forwarded binary message | One `on_message` |
+| Whole binary message with forwarding enabled | Neither, the server echoes directly |
+| A ready streaming window, even with forwarding enabled | One `on_chunk` with the original first and last flags |
+
+`ordinary` handles the bounded final frame path after the fast forwarding
+decision. A successful decode advances the cursor by exactly the frame
+length. The [suffix lemma](wire-server/proofs/Lib.antt) preserves the
+following bytes. Waiting and a size rejection leave the entire input
+intact, so promotion can read the original mask and payload.
+
+For an active assembly, `dispatch` issues a window exactly when it made
+progress and the message or streaming window is ready. A second read
+after the terminal window fails until reset. The `flags` contract tracks
+whether the first and last markers are still due. A wait leaves both
+counts unchanged. A non-final delivery consumes the first marker if it
+was due. The [`once` theorem](wire-core/proofs/Stream.antt) sums those
+transitions over any completed schedule, from one of each marker due to
+zero of each. This counts windows. A large message can produce many
+callbacks, and a directly forwarded message produces none.
+
 **Caller obligations.** Pass the same batch and advanced cursor to the
 next step, stop on Close or error, and reset after the final delivery.
 The server calls `Stream::is_control` on active streams. This read-only
@@ -347,7 +382,8 @@ predicate recognizes exactly Close, Ping and Pong at a frame boundary.
 It is false for every byte while payload remains. The native compaction
 proof covers the bytes carried into the next batch. The C host uses its own
 tested compaction path. The proofs do not cover the outer loop, the
-visitor's calls into application code, scheduling or socket writes.
+choice of method values at the call site, arbitrary behavior inside a
+handler, scheduling or socket writes.
 An interrupted message may already have delivered a prefix.
 
 [Codec tests](tests/codecs/src/main.rt) sweep all 8,210 positions for
@@ -410,18 +446,25 @@ rechecked in a separate build. Increase concurrency only if memory allows.
 
 For a focused run, select modules by their names in the mutation list.
 For example, the following command runs 33 boundary, masking and codec
-checks. Omitting `--modules` runs all 144 cases.
+checks. Omitting `--modules` runs all 160 cases.
 
 ```sh
 python3 -B check_proof.py --jobs 4 --modules limits scan framing codec decoding websocket masking
 ```
 
-The fragmentation and streaming group covers 36 implementation and
+The fragmentation and streaming group covers 37 implementation and
 proof changes, including premature rejection of partial text and treating
 a payload byte as a control opcode.
 
 ```sh
 python3 -B check_proof.py --jobs 4 --modules fragments fragments/streaming fragments/streaming/dispatch proofs/Stream.antt
+```
+
+The following 22 checks cover the linear visitor and the server handoff.
+Each isolated copy targets the corresponding core or server library.
+
+```sh
+python3 -B check_proof.py --jobs 4 --modules fragments/streaming/dispatch handoff
 ```
 
 `python3 -B check_conformance.py` runs the compatibility cases against

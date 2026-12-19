@@ -141,10 +141,16 @@ ordinary path, including binary forwarding. Larger messages go to
 
 The [dispatcher](src/lib.rt) advances the input cursor before visiting
 a [single-use delivery](../wire-core/src/fragments/streaming/dispatch.rt).
-A zero-byte read produces no delivery. Pending writes resume before
-another callback runs. The [test handler](../tests/handlers/src/app.rt)
-reports byte counts and callback sequence numbers so the socket tests
-can detect a skipped or repeated window across a blocked write.
+The [checked handoff](src/handoff.rt) passes the original payload and flags
+to a single-use handler method. A wait, control frame or decoding error
+does not call either data method. A complete streamed message has one
+first and one last window. This guarantee assumes the caller carries the
+decoder state and resumes at the committed cursor. See the
+[proof scope](../CONFORMANCE.md#handler-handoff).
+
+The [test handler](../tests/handlers/src/app.rt) records callback kinds,
+flags, lengths and boundary bytes even when the handler returns `Ignore`.
+Separate socket tests check callback sequence numbers across blocked writes.
 
 ## Backends
 
