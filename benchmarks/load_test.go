@@ -25,3 +25,25 @@ func TestMaskPayload(t *testing.T) {
 		}
 	}
 }
+
+// Isolate client-side masking from socket scheduling and server work.
+func BenchmarkMask4096(b *testing.B) {
+	data, dst := make([]byte, 4096), make([]byte, 4096)
+	key := []byte{0x13, 0x5a, 0x91, 0xff}
+	b.Run("byte", func(b *testing.B) {
+		b.SetBytes(int64(len(data)))
+		for n := 0; n < b.N; n++ {
+			key[0] = byte(n)
+			for i, x := range data {
+				dst[i] = x ^ key[i&3]
+			}
+		}
+	})
+	b.Run("word", func(b *testing.B) {
+		b.SetBytes(int64(len(data)))
+		for n := 0; n < b.N; n++ {
+			key[0] = byte(n)
+			maskPayload(dst, data, key)
+		}
+	})
+}
