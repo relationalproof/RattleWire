@@ -4,6 +4,7 @@ mod accept;
 mod codec;
 mod decoding;
 mod framing;
+pub mod fragments;
 pub mod http;
 pub mod limits;
 mod masking;

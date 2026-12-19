@@ -1,0 +1,183 @@
+#![dialect(Rattle)]
+
+use crate::masking;
+ghost { from native.List use get_or, get_elem? as at_byte };
+ghost { from Rattle.core.specs.Text.Utf8 use IsUtf8 };
+ghost { from Rattle.core.specs.Numbers.Bits use big_endian };
+// A non-final data frame opens a message. Only continuation frames may
+// extend it. Control frames use the ordinary decoder between fragments.
+#[derive(Clone, Copy)]
+struct Start {
+    kind: u8,
+    last: bool,
+    end: usize,
+}
+
+#[total]
+fn start(kind: u8, used: usize, op: u8, size: usize) -> Result<Start, u16>
+    ensures bound {
+        (s : _) → result ≡ Ok s → (s.end ≡ used + size) × (s.end ≤ 4096)
+    }
+    ensures opening {
+        (s : _) → result ≡ Ok s → kind ≡ 0 →
+        ((op ≡ 1) ⊎ (op ≡ 2)) × (s.kind ≡ op) × (s.last ≡ false)
+    }
+    ensures continuing {
+        (s : _) → result ≡ Ok s → kind ≢ 0 →
+        ((op ≡ 0) ⊎ (op ≡ 128)) × (s.kind ≡ kind)
+    }
+    ensures only_last { (s : _) → result ≡ Ok s → s.last ≡ true → op ≡ 128 }
+    ensures finish { (s : _) → result ≡ Ok s → op ≡ 128 → s.last ≡ true }
+    ensures stray { kind ≡ 0 → op ≢ 1 → op ≢ 2 → result ≡ Err 1002 }
+    ensures nested { kind ≢ 0 → op ≢ 0 → op ≢ 128 → result ≡ Err 1002 }
+    ensures limit {
+        4096 < used + size → ((kind ≡ 0) × ((op ≡ 1) ⊎ (op ≡ 2))) ⊎
+          ((kind ≢ 0) × ((op ≡ 0) ⊎ (op ≡ 128))) → result ≡ Err 1009
+    }
+    ensures accepts {
+        used + size ≤ 4096 → ((kind ≡ 0) × ((op ≡ 1) ⊎ (op ≡ 2))) ⊎
+          ((kind ≢ 0) × ((op ≡ 0) ⊎ (op ≡ 128))) → (s : _) × (result ≡ Ok s)
+    }
+{
+    if kind == 0 {
+        if op != 1 && op != 2 {
+            return Err(1002);
+        }
+    } else if op != 0 && op != 128 {
+        return Err(1002);
+    }
+    if used > 4096 || size > 4096 - used {
+        return Err(1009);
+    }
+    Ok(Start { kind: if kind == 0 { op } else { kind }, last: op == 128, end: used + size })
+}
+
+#[derive(Clone, Copy)]
+struct Piece {
+    next: Start,
+    head: usize,
+    key: [u8; 4],
+}
+
+// Parse the header alone. A message can span reads even inside one frame.
+#[total]
+fn piece(buf: &[u8], kind: u8, used: usize) -> Result<Option<Piece>, u16>
+    ensures fits {
+        (p : _) → result ≡ Ok (Some p) →
+        (p.head ≤ length buf.now) × (used ≤ p.next.end) × (p.next.end ≤ 4096)
+    }
+    ensures header {
+        (p : _) → result ≡ Ok (Some p) →
+        ((p.head ≡ 6) × (p.next.end - used ≤ 125)) ⊎ ((p.head ≡ 8) × (126 ≤ p.next.end - used))
+    }
+    ensures key {
+        (p : _) (a b c d : ℕ) → result ≡ Ok (Some p) →
+        at_byte buf.now (p.head - 4) ≡ Some a → at_byte buf.now (p.head - 3) ≡ Some b →
+        at_byte buf.now (p.head - 2) ≡ Some c → at_byte buf.now (p.head - 1) ≡ Some d →
+        p.key ≡ a ∷ b ∷ c ∷ d ∷ []
+    }
+    ensures masked {
+        (p : _) (b : ℕ) → result ≡ Ok (Some p) → at_byte buf.now 1 ≡ Some b → 128 ≤ b
+    }
+    ensures short {
+        (p : _) (b : ℕ) → result ≡ Ok (Some p) → p.head ≡ 6 →
+        at_byte buf.now 1 ≡ Some b → p.next.end ≡ used + bit_and b 127
+    }
+    ensures long {
+        (p : _) (a b : ℕ) → result ≡ Ok (Some p) → p.head ≡ 8 →
+        at_byte buf.now 2 ≡ Some a → at_byte buf.now 3 ≡ Some b →
+        big_endian 2 (p.next.end - used) ≡ a ∷ b ∷ []
+    }
+    ensures first {
+        (p : _) → result ≡ Ok (Some p) → kind ≡ 0 →
+        (at_byte buf.now 0 ≡ Some p.next.kind) × ((p.next.kind ≡ 1) ⊎ (p.next.kind ≡ 2))
+    }
+    ensures continuation {
+        (p : _) → result ≡ Ok (Some p) → kind ≢ 0 →
+        (p.next.kind ≡ kind) × ((at_byte buf.now 0 ≡ Some 0) ⊎ (at_byte buf.now 0 ≡ Some 128))
+    }
+    ensures finish {
+        (p : _) → result ≡ Ok (Some p) → p.next.last ≡ true → at_byte buf.now 0 ≡ Some 128
+    }
+{
+    if buf.len() < 2 {
+        return Ok(None);
+    }
+    if buf[1] < 128 {
+        return Err(1002);
+    }
+    let tag = buf[1] & 127;
+    if tag == 127 {
+        return Err(1009);
+    }
+    let (size, k) = if tag == 126 {
+        if buf.len() < 4 {
+            return Ok(None);
+        }
+        let n = u16::from_be_bytes([buf[2], buf[3]]) as usize;
+        if n <= 125 {
+            return Err(1002);
+        }
+        (n, 4)
+    } else {
+        (tag as usize, 2)
+    };
+    let next = match start(kind, used, buf[0], size) {
+        Ok(s) => s,
+        Err(code) => return Err(code),
+    };
+    if buf.len() < k + 4 {
+        return Ok(None);
+    }
+    let key = [buf[k], buf[k + 1], buf[k + 2], buf[k + 3]];
+    Ok(Some(Piece { next, head: k + 4, key }))
+}
+
+// Every new frame starts at key[0]. Only TCP splits inside a frame
+// advance the phase of that frame's key.
+#[total]
+fn rotate(key: [u8; 4], n: usize) -> [u8; 4]
+    ensures phase { (i : ℕ) → i < 4 → get_or result i 0 ≡ get_or key ((n + i) % 4) 0 }
+{
+    let i = n % 4;
+    [key[i], key[(i + 1) % 4], key[(i + 2) % 4], key[(i + 3) % 4]]
+}
+
+#[total]
+fn append(storage: &mut [u8], used: usize, bytes: &[u8], key: [u8; 4])
+    requires { used + length bytes.now ≤ length storage.old }
+    ensures prefix { take used storage.new ≡ take used storage.old }
+    ensures suffix {
+        drop (used + length bytes.now) storage.new ≡ drop (used + length bytes.now) storage.old
+    }
+    ensures decoded {
+        (j : ℕ) → j < length bytes.now →
+        get_or storage.new (used + j) 0 ≡ bit_xor (get_or bytes.now j 0) (get_or key (j % 4) 0)
+    }
+{
+    let end = used + bytes.len();
+    masking::decode_into(bytes, &mut storage[used..end], key);
+}
+
+// A valid prefix can end inside a scalar only while more data is expected.
+// Recheck from the last scalar boundary on the next read.
+#[total]
+fn validate(bytes: &[u8], last: bool) -> Result<usize, u16>
+    ensures bound { (n : ℕ) → result ≡ Ok n → n ≤ length bytes.now }
+    ensures complete {
+        (n : ℕ) → result ≡ Ok n → last ≡ true →
+        (n ≡ length bytes.now) × IsUtf8 bytes.now
+    }
+    ensures valid { IsUtf8 bytes.now → result ≡ Ok (length bytes.now) }
+    ensures invalid { last ≡ true → ¬ (IsUtf8 bytes.now) → result ≡ Err 1007 }
+{
+    match std::str::from_utf8(bytes) {
+        Ok(_) => Ok(bytes.len()),
+        Err(e) => {
+            if last || e.error_len().is_some() {
+                return Err(1007);
+            }
+            Ok(e.valid_up_to())
+        }
+    }
+}

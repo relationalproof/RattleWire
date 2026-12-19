@@ -10,6 +10,8 @@ from Rattle.wire_core.crate.needs use
     masking-decode_into-quarter-preserved-goal,
     masking-apply-vectors-preserved-goal, masking-apply-tail-preserved-goal,
     masking-pattern-returns-clause-repeated-goal, masking-xor-returns-clause-lane-goal
+from Rattle.wire_core.crate.needs use fragments-append-returns-clause-suffix-goal,
+    fragments-append-returns-clause-decoded-goal
 from Rattle.wire_core.crate.needs use decoding-decode-returns-clause-bytes-goal
 from Rattle.wire_core.crate.needs use codec-forward-returns-clause-batch_storage-goal,
     codec-forward-returns-clause-batch_bytes-goal
@@ -115,3 +117,11 @@ websocket-forward_binary-returns-clause-suffix known r ok batch =
   in let tail = known.index.result.new
   in grind (lengths, drop_left (take n dst) tail, drop-drop (r.consumed - 4) n known.args.out.new.bytes.old,
       drop-drop (r.consumed - 4) n dst)
+
+pub fragments-append-returns-clause-suffix {𝓁} : fragments-append-returns-clause-suffix-goal {𝓁}
+fragments-append-returns-clause-suffix known =
+  ext_get_or 0 _ _ (grind lengths) (λ i inside. grind (lengths, elements))
+
+pub fragments-append-returns-clause-decoded {𝓁} : fragments-append-returns-clause-decoded-goal {𝓁}
+fragments-append-returns-clause-decoded known j inside =
+  grind (lengths, elements, known.decode_into.ensures.unmasked (grind lengths) j)
