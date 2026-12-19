@@ -1,4 +1,5 @@
-load("@rattle//bazel:rules.bzl", "rattle_binary", "rattle_library")
+load("@rules_cc//cc:cc_binary.bzl", "cc_binary")
+load("@rattle//bazel:rules.bzl", "rattle_binary", "rattle_exports", "rattle_join", "rattle_library")
 
 rattle_binary(
     name = "ws_echo",
@@ -12,4 +13,27 @@ rattle_library(
     name = "ws_wire",
     root = "src/wire.rt",
     deps = ["@rattle//library/std"],
+)
+
+rattle_exports(
+    name = "wire_exports",
+    crate = ":ws_wire",
+    tags = ["manual"],
+)
+
+cc_binary(
+    name = "ring_image",
+    srcs = ["ring.c", "stream.c", "stream.h", "wire.h"],
+    copts = ["-O3", "-Wall", "-Wextra"],
+    linkopts = ["-luring"],
+    tags = ["manual"],
+    deps = [":wire_exports"],
+)
+
+rattle_join(
+    name = "ws_ring",
+    crate = ":ws_wire",
+    image = ":ring_image",
+    o3 = True,
+    tags = ["manual"],
 )

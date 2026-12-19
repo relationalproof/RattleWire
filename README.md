@@ -39,3 +39,27 @@ client checks each response, including handshake tokens and frame payloads.
 Use size 0 for HTTP. The client waits for all replies to one batch before
 sending the next. Rates count messages and latencies cover entire batches.
 `-reconnect` includes connection setup and teardown at depth one.
+
+## Experimental io_uring host
+
+Requires Linux with SINGLE_ISSUER and DEFER_TASKRUN support, liburing
+development headers and the shared library. Build all three targets so
+the Rattle protocol library is independently checked.
+
+```sh
+./bazelw build //:ws_echo //:ws_wire //:ws_ring
+bazel-bin/ws_ring 64
+```
+
+This single-worker executable runs the same Rattle protocol code. Pass
+`epoll` to select its matched epoll control or a completion batch limit
+from 1 to 256 for io_uring. The default is 64. The loop waits for one
+completion and takes up to the limit without adding a batching timer.
+It allows only one in-flight operation per descriptor. This keeps each
+buffer live until its request completes, including partial sends.
+
+The pure Rattle `ws_echo` target retains its verdict. The joined `ws_ring`
+image has **no end-to-end verdict**. The Linux model excludes io_uring.
+Rattle checks the exported parser library separately. The C host,
+foreign-call boundary, kernel buffer lifetimes and joined executable
+remain outside that guarantee.
