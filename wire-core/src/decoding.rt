@@ -22,6 +22,7 @@ pub struct Frame<'a> {
 
 #[total]
 pub fn validate(op: u8, data: &[u8]) -> Result<(), u16>
+    ensures code { (c : ℕ) → result ≡ Err c → (c ≡ 1002) ⊎ (c ≡ 1007) }
     ensures valid { result ≡ Ok tt ↔ specs.ValidContent op data.now }
     ensures error { (c : ℕ) → result ≡ Err c ↔ specs.ContentError op data.now c }
     ensures text { op ≡ 129 → result ≡ Ok tt → IsUtf8 data.now }
@@ -60,6 +61,7 @@ pub fn decode(buf: &mut [u8]) -> Result<Option<Frame<'_>>, u16>
     ensures body {
         (f : _) → result ≡ Ok (Some f) → specs.Body buf.old f.consumed f.payload.now
     }
+    ensures oversized { result ≡ Err 1009 → buf.new ≡ buf.old }
     ensures header_error {
         (c : ℕ) → specs.HeaderError buf.old c → buf.new ≡ buf.old
     }
