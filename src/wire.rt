@@ -1,0 +1,62 @@
+#![dialect(Rust)]
+
+// Synchronous boundary. No reference into the host's buffers survives
+// this call. Only the host schedules asynchronous socket operations.
+mod accept;
+mod limits;
+mod mask;
+mod protocol;
+
+use protocol::Mode;
+use std::alloc::Heap;
+
+#[global_allocator]
+static HEAP: Heap = Heap;
+
+#[repr(C)]
+pub struct Reply {
+    used: usize,
+    offset: usize,
+    length: usize,
+    mode: usize,
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn ws_consume(state: usize, input: &mut [u8], output: &mut [u8]) -> Reply {
+    let mut mode = match state {
+        0 => Mode::Http,
+        1 => Mode::Open,
+        _ => Mode::Closing,
+    };
+    let mut queue = Vec::new();
+    let (used, inline) = protocol::consume(&mut mode, input, &mut queue);
+    let next = match mode {
+        Mode::Http => 0,
+        Mode::Open => 1,
+        Mode::Closing => 2,
+    };
+    if let Some(start) = inline {
+        return Reply {
+            used,
+            offset: start,
+            length: used - start,
+            mode: next,
+        };
+    }
+    let len = queue.len();
+    if len > output.len() {
+        return Reply {
+            used,
+            offset: 0,
+            length: 0,
+            mode: 2,
+        };
+    }
+    output[..len].copy_from_slice(&queue);
+    Reply {
+        used,
+        offset: 0,
+        length: len,
+        mode: next,
+    }
+}

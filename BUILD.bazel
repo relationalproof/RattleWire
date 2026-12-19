@@ -1,8 +1,15 @@
-load("@rattle//bazel:rules.bzl", "rattle_binary")
+load("@rattle//bazel:rules.bzl", "rattle_binary", "rattle_library")
 
 rattle_binary(
     name = "ws_echo",
     fallback = False,
     o3 = True,
+    deps = ["@rattle//library/std"],
+)
+
+# Check the protocol library before linking to an external I/O host.
+rattle_library(
+    name = "ws_wire",
+    root = "src/wire.rt",
     deps = ["@rattle//library/std"],
 )
