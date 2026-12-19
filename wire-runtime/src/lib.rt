@@ -16,6 +16,10 @@ use std::time::Instant;
 use lifecycle::{LIMIT, Slot, Timer};
 type Pending = Arc<Mutex<Vec<Slot<TcpStream>>>>;
 
+// Keep the post-FIN discard budget independent of ordinary receive capacity.
+const INPUT_SIZE: usize = 8192;
+const DRAIN_LIMIT: usize = 8192;
+
 // Keep the active transfer metadata together before the input array.
 #[repr(C)]
 struct Buffers {
@@ -23,7 +27,7 @@ struct Buffers {
     drain_tcp: bool,
     filled: usize,
     tx: Transfer,
-    input: [u8; 8192],
+    input: [u8; INPUT_SIZE],
 }
 
 impl Buffers {
@@ -44,14 +48,14 @@ impl Buffers {
         let mut step = match interest {
             Interest::Writable => Step::Write,
             Interest::Stop => return false,
-            // FIN is already sent. Discard at most one input buffer of
+            // FIN is already sent. Discard at most DRAIN_LIMIT bytes of
             // in-flight TCP data, without re-entering the protocol.
             Interest::DrainTcp => {
-                return match socket.read(&mut self.input[self.filled..]) {
+                return match socket.read(&mut self.input[self.filled..DRAIN_LIMIT]) {
                     Ok(0) => false,
                     Ok(n) => {
                         self.filled += n;
-                        self.filled < self.input.len()
+                        self.filled < DRAIN_LIMIT
                     }
                     Err(e) => e.kind() == io::ErrorKind::WouldBlock
                         || e.kind() == io::ErrorKind::Interrupted,

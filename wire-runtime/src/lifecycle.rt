@@ -160,7 +160,7 @@ impl<H> Session<H> {
             peer: Some(Peer::fresh(handler)),
             buffers: Buffers {
                 mode: Mode::Http,
-                input: [0; 8192],
+                input: [0; super::INPUT_SIZE],
                 filled: 0,
                 tx: Transfer::new(),
                 drain_tcp: false,
