@@ -78,6 +78,14 @@ def check_probe(workers, port=None, binary=PROBE):
                 s.sendall(get(b"/first") + get(route) + get(b"/never"))
                 response(s, 200, b"/first")
                 response(s, 500, close=True)
+        with connect(addr) as s:
+            upgrade(s, frame(1, b"la") + frame(137, b"first"))
+            expect(s, 138, b"first")
+            s.sendall(frame(128, b"rge") + frame(2, b"abc") + frame(128, b"def") +
+                      frame(129, b"large"))
+            expect(s, 130, numbered(1))
+            expect(s, 130, b"bcdef")
+            expect(s, 130, numbered(2))
         for text in (b"error", b"oversize", b"bad-code"):
             with connect(addr) as s:
                 upgrade(s)
@@ -96,7 +104,9 @@ def check_probe(workers, port=None, binary=PROBE):
             upgrade(slow)
             # Back up 8 MiB of replies, then resume without another input event.
             partial = frame(129, b"last")
-            slow.sendall(b"".join(frame(129, b"large") for _ in range(2048)) + partial[:3])
+            # Alternate complete and fragmented requests across flushes.
+            large = frame(129, b"large") + frame(1, b"la") + frame(128, b"rge")
+            slow.sendall(large * 1024 + partial[:3])
             time.sleep(.05)
             with connect(addr) as fast:
                 fast.sendall(get(b"/large", True))
@@ -120,6 +130,17 @@ def check_probe(workers, port=None, binary=PROBE):
         while len(list(fds.iterdir())) >= live and time.monotonic() < deadline:
             time.sleep(.01)
         assert len(list(fds.iterdir())) < live
+        with connect(addr) as incomplete:
+            upgrade(incomplete, frame(2, b"discard") + frame(137, b"ready"))
+            expect(incomplete, 138, b"ready")
+            live = len(list(fds.iterdir()))
+        deadline = time.monotonic() + 5
+        while len(list(fds.iterdir())) >= live and time.monotonic() < deadline:
+            time.sleep(.01)
+        assert len(list(fds.iterdir())) < live
+        with connect(addr) as next_peer:
+            upgrade(next_peer, frame(128, b"stray"))
+            expect(next_peer, 136, (1002).to_bytes(2, "big"))
         with connect(addr) as fresh:
             fresh.sendall(get(b"/large", True))
             response(fresh, 200, numbered(1), close=True)
