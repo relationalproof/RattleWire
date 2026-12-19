@@ -7,7 +7,7 @@ RattleWire runs on x86-64 Linux and compares a pure Rattle epoll server
 with an experimental io_uring host. Both use the [same protocol parser](src/protocol.rt).
 The load generator checks every reply.
 
-[Quick start](#quick-start) · [Tests](#tests) · [Benchmark results](RESULTS.md) · [Proof scope](#proof-scope)
+[Quick start](#quick-start) · [Tests](#tests) · [Buffer and scaling results](BUFFERS.md) · [Backend results](RESULTS.md) · [Proof scope](#proof-scope)
 
 | Endpoint | Behavior |
 | --- | --- |
@@ -120,6 +120,7 @@ with gcov. The tests also use Linux procfs.
 | Test | What it checks |
 | --- | --- |
 | [Transport unit tests](tests/stream_test.c) | Partial writes, in-place replies, leftover input and invalid parser results. Requires 100% line and branch coverage of **`stream.c` only**. |
+| [Parser boundary tests](tests/wire_test.c) | Calls the exported Rattle parser with exact and undersized buffers at every binary payload length. Checks sentinels, an incomplete suffix and in-place replies. |
 | [Proof regression](check_proof.py) | Changing the extended frame overhead from eight bytes to seven in an isolated copy must fail the proof. |
 | [Worker integration](check_workers.py) | Both listener strategies with 1, 4 and 16 workers, including descriptor cleanup and epoll registrations. |
 | [Host integration](check_ring.py) | C epoll and io_uring at limits 1, 64 and 256, every binary payload length from 0 through 4,096 bytes, and 256 concurrent connections. |
@@ -129,6 +130,15 @@ frames, invalid requests, slow readers and connection reuse. An unavailable
 backend fails the full suite.
 
 ## Benchmark findings
+
+The [reply buffer comparison](BUFFERS.md) measures user-mode CPU costs,
+memory use and throughput with 1, 4 and 8 workers. With 512 WebSockets
+still open after batched traffic, the pure Rattle server used **5,752 KiB**
+of resident memory, down from **10,972 KiB** in the previous build.
+The new server shares a scratch buffer within each worker and saves a
+private copy of the unsent bytes when a scratch-backed write blocks.
+
+### Earlier comparison of I/O backends
 
 In [eight follow-up rounds](RESULTS.md#follow-up-on-64-byte-frames-with-32-connections)
 with one worker, 32 connections and 64-byte WebSocket messages, the median

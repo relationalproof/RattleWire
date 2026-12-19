@@ -1,4 +1,6 @@
+import json
 import unittest
+from pathlib import Path
 
 from compare import summarize
 
@@ -32,3 +34,12 @@ class ProfileTests(unittest.TestCase):
         self.data["rows"][0]["warmup_count"] = 63
         with self.assertRaisesRegex(ValueError, "invalid measurement"):
             summarize(self.data)
+
+    def test_archived_profiles(self):
+        full = json.loads(Path("results/buffers.json").read_text())
+        repeat = json.loads(Path("results/buffers-recheck.json").read_text())
+        self.assertEqual(full["sha256"], repeat["sha256"])
+        self.assertEqual(len(summarize(full)), 26)
+        self.assertEqual(len(summarize(repeat)), 4)
+        self.assertEqual(len(full["rows"]), 104)
+        self.assertEqual(len(repeat["rows"]), 32)
