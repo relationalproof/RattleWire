@@ -1,5 +1,7 @@
 """Check isolation decisions without depending on the CI host's CPU topology."""
 import json
+import shutil
+import subprocess
 import unittest
 from contextlib import redirect_stdout
 from io import StringIO
@@ -8,7 +10,7 @@ from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 from benchmarks import isolation
-from benchmarks.compare import report
+from benchmarks.compare import main, report
 
 
 class PlacementTests(unittest.TestCase):
@@ -116,3 +118,57 @@ class RegressionTests(unittest.TestCase):
         self.data["rows"][0]["sibling_busy"] = float("nan")
         with self.assertRaisesRegex(ValueError, "scheduling"):
             self.evaluate([100] * 6)
+
+    def test_strict_cli_archives_complete_pairs_and_replays_verdict(self):
+        with TemporaryDirectory() as temp:
+            root = Path(temp)
+            for name in ("before", "after"):
+                (root / name).mkdir()
+                (root / name / "ws_echo").write_text(name)
+            (root / "load").write_text("client")
+            target = root / "comparison.json"
+            args = ["compare.py", "--baseline", str(root / "before"), "--candidate", str(root / "after"),
+                    "--load", str(root / "load"), "--out", str(target), "--first-cpu", "0", "--clients", "1",
+                    "--rounds", "6", "--case", "4096", "1", "--isolation", "require"]
+
+            def measure(path, *args, **kwargs):
+                n = 91 if path.name == "after" else 100
+                return dict(self.data["rows"][0], count=n, batches=n, rps=n)
+
+            with patch("sys.argv", args), patch("benchmarks.compare.memory", return_value={}), \
+                    patch("benchmarks.compare.measure", side_effect=measure), \
+                    patch.object(isolation, "placement", return_value=self.data["isolation"]), \
+                    redirect_stdout(StringIO()), self.assertRaises(SystemExit) as status:
+                main()
+            self.assertEqual(status.exception.code, 1)
+            archived = json.loads(target.read_text())
+            self.assertEqual([r["version"] for r in archived["rows"]], ["before", "after", "after", "before"] * 3)
+            with redirect_stdout(StringIO()), self.assertRaises(SystemExit) as replay:
+                report(archived)
+            self.assertEqual(replay.exception.code, 1)
+
+    def test_runner_stops_on_inconclusive_control_and_propagates_regression(self):
+        with TemporaryDirectory() as temp:
+            root = Path(temp)
+            (root / "tools").mkdir()
+            shutil.copy("tools/test-regression", root / "tools")
+            (root / "compare.py").write_text("""
+import sys
+from pathlib import Path
+def option(flag):
+    return sys.argv[sys.argv.index(flag) + 1]
+assert option("--isolation") == "require"
+assert option("--candidate") == "new"
+Path(option("--out")).write_text(option("--baseline"))
+if option("--baseline") == "new":
+    sys.exit(3 if Path("noise").exists() else 0)
+sys.exit(1)
+""")
+            command = ["bash", "tools/test-regression", "old", "new", "2", "3-7"]
+            (root / "noise").touch()
+            self.assertEqual(subprocess.run(command, cwd=root).returncode, 3)
+            self.assertEqual((root / "build/control.json").read_text(), "new")
+            self.assertFalse((root / "build/regression.json").exists())
+            (root / "noise").unlink()
+            self.assertEqual(subprocess.run(command, cwd=root).returncode, 1)
+            self.assertEqual((root / "build/regression.json").read_text(), "old")
