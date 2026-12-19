@@ -4,6 +4,7 @@ import hashlib
 import json
 import socket
 import subprocess
+import time
 import unittest
 from contextlib import contextmanager
 
@@ -11,13 +12,13 @@ from check import frame, headers, receive
 
 
 @contextmanager
-def load(size, batch=1, reconnect=False, fragmented=False):
+def load(size, batch=1, reconnect=False, fragmented=False, duration="100ms"):
     with socket.socket() as listener:
         listener.bind(("127.0.0.1", 0))
         listener.listen()
         listener.settimeout(5)
         cmd = ["build/load", "-port", str(listener.getsockname()[1]), "-c", "1",
-               "-time", "100ms", "-size", str(size), "-batch", str(batch)]
+               "-time", duration, "-size", str(size), "-batch", str(batch)]
         if fragmented:
             cmd.append("-fragmented")
         if reconnect:
@@ -102,7 +103,7 @@ class LoadTests(unittest.TestCase):
                                          (65536, True, False), (65536, False, False),
                                          (8192, False, True)]:
             with self.subTest(size=size, fragmented=fragmented, corrupt=corrupt), \
-                    load(size, 2, fragmented=fragmented) as (listener, proc):
+                    load(size, 2, fragmented=fragmented, duration="500ms") as (listener, proc):
                 with listener.accept()[0] as sock:
                     sock.settimeout(5)
                     handshake(sock)
@@ -134,6 +135,19 @@ class LoadTests(unittest.TestCase):
                     row = json.loads(stdout)
                     self.assertGreater(row["count"], 0)
                     self.assertEqual(row["count"] + row["warmup_count"], messages)
+
+    def test_warmup_overrun_never_produces_a_rate(self):
+        with load(0) as (listener, proc):
+            with listener.accept()[0] as sock:
+                sock.settimeout(5)
+                self.assertTrue(headers(sock).startswith(b"GET /health HTTP/1.1\r\n"))
+                # Hold the first warmup reply beyond the 350 ms + 100 ms window.
+                time.sleep(0.5)
+                sock.sendall(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok")
+            stdout, stderr = proc.communicate(timeout=5)
+            self.assertNotEqual(proc.returncode, 0)
+            self.assertEqual(stdout, b"")
+            self.assertIn(b"no timed samples", stderr)
 
     def test_large_load_size_and_batch_limits(self):
         for size, batch in ((65537, 1), (65536, 17)):

@@ -273,6 +273,10 @@ func main() {
 		warmCount += batches * (*batch)
 	}
 	samples := slices.Concat(groups...)
+	if len(samples) == 0 {
+		fmt.Fprintln(os.Stderr, "no timed samples after warmup, increase -time")
+		os.Exit(1)
+	}
 	slices.Sort(samples)
 	quantile := func(q int) float64 { return float64(samples[(len(samples)*q-1)/100]) / 1000 }
 	must(json.NewEncoder(os.Stdout).Encode(map[string]any{
