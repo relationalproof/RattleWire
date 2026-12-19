@@ -29,12 +29,8 @@ impl<H: Default> Default for Peer<H> {
     }
 }
 
-#[derive(Clone, Copy)]
-pub enum Mode {
-    Http,
-    Open,
-    Closing,
-}
+pub use wire_core::connection::{Mode, Step, next, written};
+use wire_core::connection::finish;
 
 fn http_request<H: HttpHandler>(
     handler: &mut H,
@@ -79,10 +75,7 @@ fn http_request<H: HttpHandler>(
 }
 
 fn close(mode: &mut Mode, out: &mut Output<'_>, code: u16) {
-    if !websocket::encode(out, Opcode::Close, &code.to_be_bytes()) {
-        websocket::encode(out, Opcode::Close, &1011u16.to_be_bytes());
-    }
-    *mode = Mode::Closing;
+    finish(mode, out, &code.to_be_bytes());
 }
 
 #[inline(never)]
@@ -116,8 +109,7 @@ fn ordinary<H: WebSocketHandler>(
         }
         Opcode::Pong => return,
         Opcode::Close => {
-            websocket::encode(out, Opcode::Close, frame.payload);
-            *mode = Mode::Closing;
+            finish(mode, out, frame.payload);
             return;
         }
         Opcode::Text => Message::Text(std::str::from_utf8(frame.payload).unwrap()),
@@ -245,10 +237,10 @@ pub fn dispatch<H: HttpHandler + WebSocketHandler>(
             return (used, None, true);
         }
         let before = used;
-        match *mode {
-            Mode::Http => used += http_request(&mut peer.handler, mode, &buf[used..], out),
+        match next(*mode, 0, true) {
+            Step::Request => used += http_request(&mut peer.handler, mode, &buf[used..], out),
             // Payload bytes can resemble opcodes. Forward only while idle.
-            Mode::Open if peer.fragments.is_none() && buf[used] == 130 && peer.handler.forward_binary() => {
+            Step::Frame if peer.fragments.is_none() && buf[used] == 130 && peer.handler.forward_binary() => {
                 match websocket::forward_binary(&mut buf[used..], out) {
                     Ok(Some(reply)) => {
                         if reply.inline {
@@ -262,8 +254,8 @@ pub fn dispatch<H: HttpHandler + WebSocketHandler>(
                     Err(code) => close(mode, out, code),
                 }
             }
-            Mode::Open => ordinary(peer, spare, mode, buf, &mut used, out),
-            Mode::Closing => break,
+            Step::Frame => ordinary(peer, spare, mode, buf, &mut used, out),
+            Step::Disconnect | Step::Read | Step::Write => break,
         };
         if out.overflowed() {
             *mode = Mode::Closing;

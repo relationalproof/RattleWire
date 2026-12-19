@@ -3,7 +3,7 @@
 mod poller;
 
 use wire_echo as protocol;
-use wire_echo::{HttpHandler, Mode, WebSocketHandler};
+use wire_echo::{HttpHandler, Mode, Step, WebSocketHandler};
 use std::io::{self, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::os::fd::AsRawFd;
@@ -36,6 +36,9 @@ impl Buffers {
     ) -> bool {
         let writable = self.inline_end != 0 || !self.output.is_empty();
         if !writable {
+            if !matches!(protocol::next(self.mode, 0, false), Step::Read) {
+                return false;
+            }
             match socket.read(&mut self.input[self.filled..]) {
                 Ok(0) => return false,
                 Ok(n) => self.filled += n,
@@ -80,10 +83,17 @@ impl Buffers {
                     (&scratch[..length], 0, false, more)
                 }
             };
-            while sent < bytes.len() {
+            let after = loop {
+                let step = protocol::next(self.mode, bytes.len() - sent, more);
+                if !matches!(step, Step::Write) {
+                    break step;
+                }
                 match socket.write(&bytes[sent..]) {
-                    Ok(0) => return false,
-                    Ok(n) => sent += n,
+                    Ok(n) => {
+                        if !protocol::written(&mut sent, bytes.len(), n) {
+                            return false;
+                        }
+                    }
                     Err(e) => {
                         if e.kind() == io::ErrorKind::Interrupted {
                             continue;
@@ -105,15 +115,16 @@ impl Buffers {
                         return writable || poller::watch(ep, fd, false, true);
                     }
                 }
-            }
+            };
             if pending {
                 self.output.clear();
                 self.inline_end = 0;
                 pending = false;
             }
-            if !more {
-                return !matches!(self.mode, Mode::Closing)
-                    && (!writable || poller::watch(ep, fd, false, false));
+            match after {
+                Step::Request | Step::Frame => continue,
+                Step::Read => return !writable || poller::watch(ep, fd, false, false),
+                Step::Disconnect | Step::Write => return false,
             }
         }
     }

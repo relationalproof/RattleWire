@@ -70,3 +70,22 @@ pub fn finish(mode: &mut Mode, out: &mut Output<'_>, payload: &[u8]) -> bool
     }
     encode(out, Opcode::Close, &1011u16.to_be_bytes())
 }
+
+/// Advance only by a successful, nonempty write within the unsent range.
+#[total]
+#[inline(always)]
+pub fn written(sent: &mut usize, total: usize, n: usize) -> bool
+    ensures advanced {
+        result ≡ true → (0 < n) × (sent.new ≡ sent.old + n) × (sent.new ≤ total) ×
+        (total - sent.old ≡ n + (total - sent.new))
+    }
+    ensures rejected {
+        result ≡ false → (sent.new ≡ sent.old) × ((n ≡ 0) ⊎ (total < sent.old + n))
+    }
+{
+    if n == 0 || *sent > total || n > total - *sent {
+        return false;
+    }
+    *sent += n;
+    true
+}
