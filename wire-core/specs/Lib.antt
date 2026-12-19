@@ -430,3 +430,12 @@ Rejects bytes =
   ((end : ℕ) × terminator bytes end × ((j : ℕ) → terminator bytes j → end ≤ j) ×
     (¬ ValidHeader (take end bytes))) ⊎
   ((8192 ≤ length bytes) × ((j : ℕ) → ¬ terminator bytes j))
+
+-- A partial text window is safe to retain exactly when some suffix
+-- can complete it. The suffix can be empty at a scalar boundary.
+abbrev pub Extendible : List ℕ → Type 0
+Extendible bytes = (tail : List ℕ) × IsUtf8 (bytes ++ tail)
+
+abbrev pub TextWindow : ℕ → ℕ → List ℕ → Type 0
+TextWindow kind checked bytes =
+  (kind ≡ 0 → checked ≡ 0) × (kind ≡ 1 → IsUtf8 (take checked bytes))

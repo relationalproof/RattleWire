@@ -1,6 +1,11 @@
 from RattleGenerated.Prelude use ThisTarget
 mod proofs ⦃this_target : ThisTarget⦄ where
 
+from Rattle.wire_core.crate.needs use fragments-validate-returns-then-is_some-clause-partial-goal,
+    fragments-validate-returns-clause-partial-goal, fragments-validate-returns-clause-carry-goal
+from Rattle.core.specs.Text.Utf8Error use IsError
+from RattleGenerated.Prelude use None
+from std.List use append-nil
 from Rattle.wire_core.specs use Body, opByte
 from Rattle.wire_core.crate.needs use codec-decode_payload-returns-clause-body-goal,
     decoding-decode-returns-in-Err-2-clause-exact-goal, decoding-decode-returns-in-Err-2-clause-error-goal,
@@ -57,6 +62,7 @@ from Rattle.wire_core.crate.needs use codec-decode_payload-returns-clause-prefix
 from native.List use lengths, elements, get_elem?, get_elem?-eq-get_or, get_elem?-eq-none, get_or, get_or-drop, get_or-replicate, get_or-take
 
 pub mod Stream
+pub mod Utf8
 
 pub byte_at : (xs : List ℕ) (i : ℕ) → i < length xs →
   get_elem? xs i ≡ Some (get_or xs i 0)
@@ -566,3 +572,30 @@ replace_suffix {xs} {payload} {end} body suffix =
   in let lo = here 3 (grind_qf)
   in ((body.0, grind lengths, grind lengths, body.3,
       λ j inside. grind (body.4 j inside, here (body.0 + j), here (body.0 - 4 + j % 4))), op)
+
+pub fragments-validate-returns-then-is_some-clause-partial {𝓁} : fragments-validate-returns-then-is_some-clause-partial-goal {𝓁}
+fragments-validate-returns-then-is_some-clause-partial known waiting =
+  let e = known.in-Err.field-0
+  in let size : (k : ℕ) × (e.error_len ≡ Some k) = grind
+  in let err : IsError known.args.bytes.now e.valid_up_to (Some size.0) =
+       rw (known.in-Err.is, size.1) at known.from_utf8.ensures.locates
+  in (grind_qf, λ more. absurd (Utf8.impossible err more))
+
+pub fragments-validate-returns-clause-partial {𝓁} : fragments-validate-returns-clause-partial-goal {𝓁}
+fragments-validate-returns-clause-partial known waiting =
+  ((λ ok. elim known.match-from_utf8.branch [
+    | inl way ↦ ([], grind append-nil)
+    | inr way ↦
+        let e = way.in-Err.field-0
+        in let err : IsError known.args.bytes.now e.valid_up_to None = grind
+        in Utf8.finish err
+  ]), grind_qf)
+
+pub fragments-validate-returns-clause-carry {𝓁} : fragments-validate-returns-clause-carry-goal {𝓁}
+fragments-validate-returns-clause-carry known n ok =
+  elim known.match-from_utf8.branch [
+    | inl way ↦ grind_qf
+    | inr way ↦
+        let err : IsError known.args.bytes.now n None = grind
+        in Utf8.carry err
+  ]

@@ -1,0 +1,76 @@
+-- A complete scalar prefix and the recoverable tail of a text window.
+from RattleGenerated.Prelude use List, ℕ, Some, None, drop, take, length, [], ◌∷◌, ◌++◌, ◌+◌, ◌<◌, ◌≤◌, ◌≡◌, ◌⊎◌, inl, inr
+from Rattle.core.specs.Text.Utf8 use IsUtf8, IsScalar, AreScalars, encode_all, encode
+from Rattle.core.specs.Text.Utf8Error use IsError, IsLongestValid, BeginsCharacter
+from Rattle.core.specs.Lemmas.Text.Utf8 use utf8_after, utf8_encode, utf8_append, encode_length
+from Rattle.wire_core.specs use Extendible
+from native.List use lengths, take-add, take-length, take-append_of_le, take-append-drop, drop-append_of_le
+from std.List use append_assoc, append-nil
+from std.Path use ap, sym, subst, ◌∙◌
+
+-- Remove a prefix known to end on a character boundary.
+pub cancel : {a b : List ℕ} → IsUtf8 a → IsUtf8 (a ++ b) → IsUtf8 b
+cancel {a} {b} prefix whole = go prefix.0 prefix.1 (rw prefix.2 at whole)
+  where
+    go : (cs : List ℕ) → AreScalars cs → IsUtf8 (encode_all cs ++ b) → IsUtf8 b
+    go [] _ valid = valid
+    go (c ∷ cs) scalars valid =
+      go cs scalars.1 (utf8_after c (encode_all cs ++ b)
+        (scalars.0, append_assoc (encode c) (encode_all cs) b) valid)
+
+pub finish : {xs : List ℕ} {n : ℕ} → IsError xs n None → Extendible xs
+finish {xs} {n} err =
+  let char = err.2
+  in let valid = utf8_append err.1.1 (utf8_encode char.0 char.2)
+  in (char.1, rw (char.3, ← append_assoc, take-append-drop n xs) at valid)
+
+pub carry : {xs : List ℕ} {n : ℕ} → IsError xs n None → length xs ≤ n + 3
+unfolding finish
+carry {xs} {n} err =
+  let char = err.2
+  in let short : length char.1 ≡ 0 ⊎ (length xs ≤ n + 3) = grind (lengths, encode_length char.0)
+  in elim short [
+    | inr small ↦ small
+    | inl empty ↦
+      let valid = finish err
+      in let exact : xs ++ char.1 ≡ xs = grind (lengths, append-nil)
+      in absurd (err.1.2 (length xs) err.0 (omega) (rw (take-length xs, ← exact) valid.1))
+  ]
+
+-- If adding any suffix yields UTF-8, the residual bytes must be an
+-- initial segment of its first character. A shorter character would
+-- contradict maximality of the validated prefix.
+first : {xs : List ℕ} {n : ℕ} → IsLongestValid xs n → n < length xs →
+  (tail : List ℕ) → IsUtf8 (drop n xs ++ tail) → BeginsCharacter (drop n xs)
+first {xs} {n} longest inside tail ([], _, same) = absurd (grind lengths)
+first {xs} {n} longest inside tail (c ∷ cs, scalar, same) =
+  let rest = drop n xs
+  in let enc = encode c
+  in let eq : rest ++ tail ≡ enc ++ encode_all cs = same
+  in let sides : (length enc ≤ length rest) ⊎ (length rest ≤ length enc) = omega
+  in elim sides [
+    | inl fits ↦
+        let front : take (length enc) rest ≡ enc =
+              grind (take-append_of_le, take-length)
+        in let more = utf8_append longest.1 (utf8_encode c scalar.0)
+        in absurd (longest.2 (n + length enc) (grind (encode_length c)) (grind lengths)
+             (rw (take-add n (length enc) xs, front) more))
+    | inr fits ↦
+        let front : take (length rest) enc ≡ rest =
+              sym (take-append_of_le (length rest) enc (encode_all cs) fits)
+              ∙ ap (take (length rest)) (sym eq)
+              ∙ take-append_of_le (length rest) rest tail (omega) ∙ take-length rest
+        in (c, drop (length rest) enc, scalar.0, sym (take-append-drop (length rest) enc) ∙
+            ap (λ prefix. prefix ++ drop (length rest) enc) front)
+  ]
+
+pub impossible : {xs : List ℕ} {n k : ℕ} → IsError xs n (Some k) → ¬ Extendible xs
+impossible {xs} {n} {k} err extension =
+  let eq : take n xs ++ (drop n xs ++ extension.0) ≡ xs ++ extension.0 =
+        sym (append_assoc (take n xs) (drop n xs) extension.0)
+          ∙ ap (λ prefix. prefix ++ extension.0) (take-append-drop n xs)
+  in let rest = cancel err.1.1 (rw eq extension.1)
+  in let char = first err.1 err.0 extension.0 rest
+  in err.2.3 (char.0, drop (k + 1) (drop n xs) ++ char.1, char.2,
+    char.3 ∙ ap (λ prefix. prefix ++ char.1) (sym (take-append-drop (k + 1) (drop n xs)))
+      ∙ append_assoc _ _ char.1)

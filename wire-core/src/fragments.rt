@@ -170,6 +170,9 @@ fn append(storage: &mut [u8], used: usize, bytes: &[u8], key: [u8; 4])
 // Recheck from the last scalar boundary on the next read.
 #[total]
 fn validate(bytes: &[u8], last: bool) -> Result<usize, u16>
+    ensures prefix { (n : ℕ) → result ≡ Ok n → IsUtf8 (take n bytes.now) }
+    ensures carry { (n : ℕ) → result ≡ Ok n → length bytes.now ≤ n + 3 }
+    ensures partial { last ≡ false → (result ≢ Err 1007 ↔ specs.Extendible bytes.now) }
     ensures code { (c : ℕ) → result ≡ Err c → c ≡ 1007 }
     ensures bound { (n : ℕ) → result ≡ Ok n → n ≤ length bytes.now }
     ensures complete {
