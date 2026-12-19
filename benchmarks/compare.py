@@ -1,4 +1,4 @@
-"""Compare two RattleWire builds on Linux, including server-side CPU costs."""
+"""Compare two RattleWire builds or two native receive capacities on Linux."""
 import argparse
 import json
 import os
@@ -44,11 +44,11 @@ def perf_counters(output, events):
     return counters
 
 
-def measure(path, load, case, args, fragmented=False):
+def measure(path, load, case, args, fragmented=False, extra_args=()):
     backend, workers, size, batch = case
     cpus = ",".join(str(args.first_cpu + i) for i in range(workers))
     option = 64 if backend == "ws_ring" else workers
-    with server(str(path / backend), cpus, option) as (addr, proc):
+    with server(str(path / backend), cpus, option, extra_args=extra_args) as (addr, proc):
         cmd = ["taskset", "-c", args.clients, str(load), "-port", str(addr[1]),
                "-c", str(args.connections), "-size", str(size), "-batch", str(batch),
                "-time", f"{args.seconds}s"]
@@ -90,7 +90,43 @@ def uses_fragments(data, version):
     return data.get("fragment_both", False) or (data.get("fragment_after", False) and version == "after")
 
 
+CAPACITIES = (8192, 8256)
+
+
+def pair_order(trial, index):
+    return ("before", "after") if (trial + index) % 2 else ("after", "before")
+
+
+def validate_capacities(data):
+    if "receive_capacities" not in data:
+        if any("receive_capacity" in row for row in data["rows"]):
+            raise ValueError("missing receive capacity settings")
+        return
+    sizes = data["receive_capacities"]
+    hashes = data["sha256"]
+    if (not isinstance(sizes, dict) or set(sizes) != {"before", "after"}
+            or any(type(n) is not int or n not in CAPACITIES for n in sizes.values())
+            or "isolation" not in data or data.get("fragment_after")
+            or any(tuple(case[:2]) != ("ws_echo", 1) for case in data["cases"])
+            or set(hashes) != {"before", "after"}
+            or set(hashes["before"]) != {"ws_echo", "load"}
+            or any(not isinstance(h, str) or not h for h in hashes["before"].values())
+            or hashes["before"] != hashes["after"]
+            or type(data["rounds"]) is not int
+            or len(data["rows"]) != 2 * len(data["cases"]) * data["rounds"]):
+        raise ValueError("invalid single-binary receive capacity comparison")
+    expected = [(trial, case, version) for trial in range(1, data["rounds"] + 1)
+                for index, case in enumerate(data["cases"]) for version in pair_order(trial, index)]
+    if [(r["trial"], r["case"], r["version"]) for r in data["rows"]] != expected:
+        raise ValueError("incorrect receive capacity trial order")
+    for row in data["rows"]:
+        if (type(row.get("receive_capacity")) is not int
+                or row["receive_capacity"] != sizes[row["version"]]):
+            raise ValueError("incorrect receive capacity in trial")
+
+
 def summarize(data):
+    validate_capacities(data)
     if data.get("fragment_both") and data.get("fragment_after"):
         raise ValueError("ambiguous fragmentation mode")
     if data.get("cache") and not data["perf"]:
@@ -138,6 +174,10 @@ def summarize(data):
 
 def report(data):
     summaries = summarize(data)
+    if "receive_capacities" in data:
+        sizes = data["receive_capacities"]
+        kind = "A/A control" if sizes["before"] == sizes["after"] else "A/B comparison"
+        print(f"Single binary {kind}, receive bytes {sizes['before']} -> {sizes['after']}")
     if data.get("fragment_both"):
         print("Both versions use two equal fragments per message.")
     elif data.get("fragment_after"):
@@ -161,7 +201,11 @@ def report(data):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--baseline", type=Path, default=Path("build/baseline"))
+    source = parser.add_mutually_exclusive_group()
+    source.add_argument("--baseline", type=Path)
+    source.add_argument("--receive-capacities", nargs=2, type=int, choices=CAPACITIES,
+                        metavar=("BEFORE", "AFTER"),
+                        help="compare two input sizes using only the candidate ws_echo")
     parser.add_argument("--candidate", type=Path, default=Path("bazel-bin"))
     parser.add_argument("--load", type=Path, default=Path("build/load"),
                         help="checked client used for both builds")
@@ -190,6 +234,9 @@ def main():
     parser.add_argument("--report", type=Path)
     args = parser.parse_args()
     args.perf = args.perf or args.cache
+    if args.receive_capacities and (args.report or not args.isolation or not args.case
+                                    or args.baseline_load or args.fragment_after):
+        parser.error("--receive-capacities needs --case and --isolation with one client and workload")
     if args.report:
         report(json.loads(args.report.read_text()))
         return
@@ -203,7 +250,8 @@ def main():
             parser.error("use unique cases with 0..65536 bytes, batch size 1..256 and at most 1 MiB per batch")
     if (args.fragment_after or args.fragment_both) and any(not size or size % 2 for _, _, size, _ in cases):
         parser.error("fragmentation requires explicit even WebSocket sizes")
-    versions = {"before": args.baseline, "after": args.candidate}
+    baseline = args.candidate if args.receive_capacities else args.baseline or Path("build/baseline")
+    versions = {"before": baseline, "after": args.candidate}
     loads = {"before": args.baseline_load or args.load, "after": args.load}
     data = dict(kernel=platform.release(), rounds=args.rounds, seconds=args.seconds,
                 first_cpu=args.first_cpu, clients=args.clients, connections=args.connections,
@@ -219,21 +267,26 @@ def main():
         except ValueError as error:
             parser.error(str(error))
         print("CPU placement", args.plan, flush=True)
+    options = {version: {} for version in versions}
+    if args.receive_capacities:
+        data["receive_capacities"] = dict(zip(versions, args.receive_capacities))
+        for version, size in data["receive_capacities"].items():
+            options[version] = dict(extra_args=("--receive-capacity", str(size)))
     binaries = {}
     for version, path in versions.items():
         binaries[version] = {backend: path / backend for backend, *_ in cases}
         binaries[version]["load"] = loads[version]
         data["sha256"][version] = binary_hashes(binaries[version])
         data["memory_kib"][version] = memory(
-            path / "ws_echo", fragments=uses_fragments(data, version), streaming=args.streaming_memory)
+            path / "ws_echo", fragments=uses_fragments(data, version), streaming=args.streaming_memory,
+            **options[version])
     for trial in range(1, args.rounds + 1):
         for index, case in enumerate(cases):
-            order = list(versions)
-            if (trial + index) % 2 == 0:
-                order.reverse()
-            for version in order:
+            for version in pair_order(trial, index):
                 row = measure(versions[version], loads[version], case, args,
-                              fragmented=uses_fragments(data, version))
+                              fragmented=uses_fragments(data, version), **options[version])
+                if args.receive_capacities:
+                    row["receive_capacity"] = data["receive_capacities"][version]
                 row.update(case=case, trial=trial, version=version)
                 data["rows"].append(row)
                 print(trial, *case, version, round(row["rps"]), flush=True)

@@ -118,6 +118,9 @@ def assess(data):
             or data.get("fragment_after")):
         raise ValueError("isolation comparisons require identical clients and workloads")
     print("CPU placement", plan)
+    sizes = data.get("receive_capacities", {})
+    control = (data["sha256"]["before"]["ws_echo"] == data["sha256"]["after"]["ws_echo"]
+               and sizes.get("before") == sizes.get("after"))
     status = set()
     for case in data["cases"]:
         rows = [row for row in data["rows"] if tuple(row["case"]) == tuple(case)]
@@ -126,7 +129,7 @@ def assess(data):
             result = "observed"
         elif stats.noisy():
             result = "inconclusive"
-        elif data["sha256"]["before"]["ws_echo"] == data["sha256"]["after"]["ws_echo"]:
+        elif control:
             result = "pass" if stats.stable_control() else "inconclusive"
         elif stats.center < .95:
             result = "regression" if stats.slower * 4 >= 3 * data["rounds"] else "inconclusive"

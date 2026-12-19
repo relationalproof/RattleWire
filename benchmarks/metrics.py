@@ -45,13 +45,13 @@ def cpu_summary(rows):
             for key in ("cpu_ns", "runqueue_ns")}
 
 
-def memory(binary, connections=512, option=1, fragments=False, streaming=False):
+def memory(binary, connections=512, option=1, fragments=False, streaming=False, extra_args=()):
     def snapshot(pid):
         lines = Path(f"/proc/{pid}/smaps_rollup").read_text().splitlines()
         return {s.split(":")[0]: int(s.split()[1]) for s in lines
                 if s.startswith(("Rss:", "Private_Dirty:"))}
 
-    with server(str(binary), workers=option) as (addr, proc), ExitStack() as live:
+    with server(str(binary), workers=option, extra_args=extra_args) as (addr, proc), ExitStack() as live:
         result = dict(connections=connections, start=snapshot(proc.pid))
         clients = []
         for _ in range(connections):
