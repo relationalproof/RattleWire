@@ -280,3 +280,23 @@ Summary bytes cursor host ver key up conn close =
   (up ≡ true ↔ Seen bytes cursor websocket) ×
   (conn ≡ true ↔ Seen bytes cursor connection) ×
   (close ≡ true ↔ Seen bytes cursor closing)
+
+-- Eligibility is stated directly over the wire bytes. The key stays
+-- encoded, as required by the accept calculation.
+abbrev pub Ready : List ℕ → Type 0
+Ready block =
+  Seen block (length block) hostField × Seen block (length block) websocket ×
+  Seen block (length block) connection × (¬ Seen block (length block) closing) ×
+  Seen block (length block) version13 ×
+  ((k : RefValue (List ℕ)) × Seen block (length block) (keyField k.now) × nonce k.now)
+
+abbrev pub Decision : List ℕ → Bool → Type 0 → Type 0
+Decision block close upgrade =
+  Checked block (length block) × Seen block (length block) hostField ×
+  (close ≡ true ↔ Seen block (length block) closing) × (upgrade ↔ Ready block)
+
+abbrev pub Request : List ℕ → List ℕ → Bool → Type 0 → Type 0
+Request header target close upgrade =
+  (end : ℕ) × Head (take (length header - 2) header) end ×
+  (target ≡ targetBytes (take end (take (length header - 2) header))) ×
+  Decision (drop (end + 1) (take (length header - 2) header)) close upgrade

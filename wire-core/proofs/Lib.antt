@@ -1,6 +1,7 @@
 from RattleGenerated.Prelude use ThisTarget
 mod proofs ⦃this_target : ThisTarget⦄ where
 
+from Rattle.wire_core.crate.needs use http-incoming-parse-complete-requires-goal, http-incoming-decide-returns-clause-decision-goal
 from Rattle.wire_core.crate.needs use fields-parse-lines-preserved-goal, fields-parse-returns-clause-summary-goal
 from Rattle.wire_core.specs use Entry, Query, Seen, Line, hostField, versionField, version13, keyField, websocket, connection, closing
 from std.Logic use ◌↔◌
@@ -330,3 +331,31 @@ fields-parse-returns-clause-summary known h ok =
   let done : known.lines.start ≡ length known.args.bytes.now = grind_qf
   in let same : known.lines.headers ≡ h = grind_qf
   in rw (done, same) at known.lines.invariant.1
+
+-- The four terminator bytes survive slicing at the scanner's endpoint.
+pub http-incoming-parse-complete-requires {𝓁} : http-incoming-parse-complete-requires-goal {𝓁}
+http-incoming-parse-complete-requires known =
+  let found = known.request_end-end.ensures.found (grind_qf) in
+  grind (lengths, elements, get_elem?-eq-get_or known.args.bytes.now 0,
+    get_elem?-eq-get_or known.index.result.now 0)
+
+-- Bridge the field-block witnesses to the actual handshake decision.
+pub http-incoming-decide-returns-clause-decision {𝓁} : http-incoming-decide-returns-clause-decision-goal {𝓁}
+http-incoming-decide-returns-clause-decision known pair ok =
+  let summary = known.parse-fields.ensures.summary known.in_ok-fields.field-0 known.in_ok-fields.is
+  in let host = summary.0.0 (grind_qf)
+  in (known.parse-fields.ensures.checked (grind_qf), host, grind_qf,
+    ((λ issued. elim known.match-select.branch [
+      | inl way ↦
+          let required = known.select.ensures.required way.in-Some.field-0 (grind_qf)
+          in let key = required.6
+          in (host, summary.4.0 required.1, summary.5.0 required.2,
+              (λ closes. grind (summary.6.1 closes)), summary.2.0 required.4,
+              (key.0, (summary.3 key.0).0 key.1, key.2))
+      | inr way ↦ grind_qf
+    ]), λ ready.
+      let key = ready.5
+      in let issued = known.select.ensures.eligible key.0 (grind_qf)
+             (summary.4.1 ready.1) (summary.5.1 ready.2) (grind (summary.6, ready.3))
+             (summary.2.1 ready.4) ((summary.3 key.0).1 key.1) key.2
+      in grind_qf))

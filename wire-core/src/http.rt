@@ -1,6 +1,8 @@
+mod incoming;
 mod response;
+pub use incoming::parse;
 pub use response::{upgrade, switch};
-use crate::{fields, handshake, request, scan, Output};
+use crate::Output;
 
 /// An upgrade token produced only by the handshake parser.
 pub struct Accept {
@@ -13,31 +15,6 @@ pub struct Request<'a> {
     pub close: bool,
     pub accept: Option<Accept>,
     pub consumed: usize,
-}
-
-/// Ok(None) asks for more input. Err(()) rejects the request.
-pub fn parse(bytes: &[u8]) -> Result<Option<Request<'_>>, ()> {
-    let end = scan::request_end(bytes);
-    if end != 0 {
-        return match request(&bytes[..end]) {
-            Some(req) => Ok(Some(req)),
-            None => Err(()),
-        };
-    }
-    if bytes.len() >= 8192 { Err(()) } else { Ok(None) }
-}
-
-fn request(bytes: &[u8]) -> Option<Request<'_>> {
-    let (target, block) = request::split(&bytes[..bytes.len() - 2])?;
-    let fields = fields::parse(block)?;
-    let close = fields.close;
-    let accept = match handshake::select(
-        fields.host.is_some(), fields.upgrade, fields.connection, close, fields.version, fields.key,
-    )? {
-        Some(token) => Some(Accept { token }),
-        None => None,
-    };
-    Some(Request { target, close, accept, consumed: bytes.len() })
 }
 
 /// Encode a 200 reply with a computed Content-Length and no allocation.
