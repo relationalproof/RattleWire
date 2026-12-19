@@ -1,0 +1,39 @@
+{
+  "run": "50541162065",
+  "commit": "86a4ee7847949d942998c13cce28d9488e21656e",
+  "isolated": "1-3",
+  "model": "Intel(R) Xeon(R) 6975P-C",
+  "topology": {
+    "0": [
+      0,
+      2
+    ],
+    "1": [
+      1,
+      3
+    ],
+    "2": [
+      0,
+      2
+    ],
+    "3": [
+      1,
+      3
+    ]
+  },
+  "go": "go version go1.26.11 linux/amd64",
+  "placement": {
+    "mode": "observe",
+    "selected": [
+      1,
+      2
+    ],
+    "siblings": [
+      0,
+      3
+    ],
+    "unisolated": [
+      0
+    ]
+  }
+}

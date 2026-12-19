@@ -1,0 +1,50 @@
+"""Verify the hosted VM evidence without treating it as a promotion test."""
+import json
+import shutil
+import unittest
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+from benchmarks.confirm_capacity import BATCHES, SINGLE
+from benchmarks.guest_capacity import review
+
+ARCHIVE = Path("results/capacity-guest")
+
+
+class GuestCapacityTests(unittest.TestCase):
+    def test_every_workload_has_one_control_and_only_stable_controls_continue(self):
+        rows = review(ARCHIVE)
+        controls = [(s, b) for s, b, stage, *_ in rows if stage == "control"]
+        self.assertEqual(controls, SINGLE + BATCHES)
+        expected = [(s, b) for s, b, stage, stats, *_ in rows if stage == "control" and stats.stable_control()]
+        self.assertEqual([(s, b) for s, b, stage, *_ in rows if stage == "comparison"], expected)
+
+    def test_guest_placement_and_binary_provenance_are_checked(self):
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            shutil.copytree(ARCHIVE, root, dirs_exist_ok=True)
+            host = root / "host.json"
+            data = json.loads(host.read_text())
+            data["isolated"] = str(data["placement"]["selected"][1])
+            host.write_text(json.dumps(data))
+            with self.assertRaisesRegex(ValueError, "placement"):
+                review(root)
+            shutil.copy(ARCHIVE / host.name, root)
+            control = root / "4096-1-control.json"
+            data = json.loads(control.read_text())
+            data["sha256"]["after"]["ws_echo"] = "different server"
+            control.write_text(json.dumps(data))
+            with self.assertRaisesRegex(ValueError, "binary"):
+                review(root)
+
+    def test_extra_comparison_after_noisy_control_is_rejected(self):
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            shutil.copytree(ARCHIVE, root, dirs_exist_ok=True)
+            path = root / "4096-1-control.json"
+            data = json.loads(path.read_text())
+            data["rows"][0]["sibling_busy"] = .99
+            path.write_text(json.dumps(data))
+            (root / "4096-1-comparison.json").touch()
+            with self.assertRaisesRegex(ValueError, "unstable control"):
+                review(root)
