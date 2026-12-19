@@ -4,6 +4,8 @@ import random
 import shutil
 import socket
 import subprocess
+import time
+from concurrent.futures import ThreadPoolExecutor
 
 from check import expect, frame, headers, receive, server, upgrade
 
@@ -204,6 +206,37 @@ def streaming_cases(addr):
             expect(s, 136, code.to_bytes(2, "big"))
 
 
+def blocked_stream(addr):
+    # Keep the server's output blocked across many window boundaries.
+    # An independent peer must progress while this one withholds reads.
+    rng = random.Random(8209)
+    requests = bytearray()
+    replies = []
+    for i in range(128):
+        payload = bytes([i]) + rng.randbytes(65535)
+        requests.extend(frame(130, payload))
+        replies.append(b"".join(frame(2 if j == 0 else 128 if j == 15 else 0,
+                                      payload[j * 4096:(j + 1) * 4096], False)
+                                 for j in range(16)))
+    with connect(addr) as slow, ThreadPoolExecutor(max_workers=1) as worker:
+        slow.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 32768)
+        slow.setsockopt(socket.SOL_SOCKET, socket.SO_SNDBUF, 32768)
+        slow.settimeout(15)
+        upgrade(slow)
+        send = worker.submit(slow.sendall, requests)
+        time.sleep(.05)
+        assert not send.done(), "expected a blocked sender"
+        with connect(addr) as other:
+            upgrade(other, frame(137, b"live") + frame(130, b"independent"))
+            expect(other, 138, b"live")
+            expect(other, 130, b"independent")
+        for reply in replies:
+            assert receive(slow, len(reply)) == reply
+        send.result()
+        slow.sendall(frame(137, b"end"))
+        expect(slow, 138, b"end")
+
+
 def mixed_streams(addr):
     # The oracle knows only message bytes, kind and Ping order. No
     # assumptions about where the server will split a text window.
@@ -300,6 +333,7 @@ if __name__ == "__main__":
             fragmented_cases(addr)
             streaming_cases(addr)
             mixed_streams(addr)
+            blocked_stream(addr)
             mixed_messages(addr)
             if node:
                 subprocess.run([node, "tests/interop.mjs", str(addr[1])], check=True, timeout=10)
