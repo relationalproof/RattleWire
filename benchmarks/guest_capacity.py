@@ -8,7 +8,7 @@ from benchmarks.confirm_capacity import BATCHES, SINGLE, verify_workload
 from benchmarks.isolation import cpus, paired_stats
 
 
-def review(root):
+def review(root, *, single_only=False):
     host = json.loads((root / "host.json").read_text())
     plan = host["placement"]
     worker, client = plan["selected"]
@@ -24,7 +24,8 @@ def review(root):
     environment = None
     expected = {"host.json"}
     rows = []
-    for size, batch in SINGLE + BATCHES:
+    cases = SINGLE if single_only else SINGLE + BATCHES
+    for size, batch in cases:
         case = ("ws_echo", 1, size, batch)
         for stage in ("control", "comparison"):
             name = f"{size}-{batch}-{stage}.json"
@@ -51,9 +52,10 @@ def review(root):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("directory", type=Path)
+    parser.add_argument("--single-only", action="store_true", help="expect only the 4 KiB follow-up")
     args = parser.parse_args()
     print("VM observations only. No promotion verdict.")
-    for size, batch, stage, stats, before, after in review(args.directory):
+    for size, batch, stage, stats, before, after in review(args.directory, single_only=args.single_only):
         label = ""
         if stage == "control" and not stats.stable_control():
             label = "unstable control, comparison skipped"

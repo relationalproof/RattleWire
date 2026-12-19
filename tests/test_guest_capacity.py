@@ -19,6 +19,15 @@ class GuestCapacityTests(unittest.TestCase):
         expected = [(s, b) for s, b, stage, stats, *_ in rows if stage == "control" and stats.stable_control()]
         self.assertEqual([(s, b) for s, b, stage, *_ in rows if stage == "comparison"], expected)
 
+    def test_single_followup_needs_its_own_control(self):
+        path = Path("results/capacity-guest-single")
+        rows = review(path, single_only=True)
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0][:3], (4096, 1, "control"))
+        self.assertGreater(rows[0][3].busy, .05)
+        with self.assertRaises(FileNotFoundError):
+            review(path)
+
     def test_guest_placement_and_binary_provenance_are_checked(self):
         with TemporaryDirectory() as tmp:
             root = Path(tmp)
