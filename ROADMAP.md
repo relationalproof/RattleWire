@@ -47,12 +47,15 @@ shutdown are still open.
 The [compatibility matrix](CONFORMANCE.md) covers the bounded protocol
 subset. It links HTTP scan, frame header, encoding and mask contracts to
 the implementation and lists separate socket and interoperability tests.
-Eight proof mutations guard against accidental loss of these properties.
+Public WebSocket decoding, encoding and binary forwarding carry
+contracts for payload and buffer handling. Seventeen proof mutations
+check that targeted changes break a corresponding proof.
 
-Open work includes specifying the complete public decode and forwarding
-operations, verifying handshake and close behavior, and testing against a
-broader interoperability suite. Fragmented WebSocket messages, extensions
-and HTTP bodies remain unsupported.
+[Autobahn groups 1–7](AUTOBAHN.md) expose gaps for fragmented messages
+and large payloads. Future work includes a bounded reassembly design
+with interleaved controls, proving acceptance of valid inputs, handshake
+verification and the connection Close state machine. Extensions and
+HTTP bodies remain unsupported.
 
 The [v0.4 benchmark](benchmarks/PROOFS.md) also leaves a performance
 question open. Recheck the higher 4 KiB p99 with longer runs and

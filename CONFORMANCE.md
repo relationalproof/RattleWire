@@ -19,14 +19,18 @@ and [proof steps](wire-core/proofs/Lib.antt) are part of the build.
 | [header](wire-core/src/framing.rt) | On success the opcode is supported, the client mask bit is set, the key is read from the four bytes before the payload, and the encoded length matches the returned range. Payloads are bounded by 4096 bytes, controls by 125. The endpoint fits the input and never exceeds 4104. Unmasked input with a second byte is rejected. |
 | [apply and decode_into](wire-core/src/masking.rt) | Each output byte equals the corresponding input byte XOR the key byte at that index modulo four. Covers both the in-place and separate-output implementations, including scalar tails. A destination size mismatch leaves storage unchanged. |
 | [write_frame](wire-core/src/framing.rt) | Given the opcode byte and payload, checks size limits, writes the exact unmasked header and payload, preserves the remaining destination suffix and returns the correct length up to 4100 bytes. Rejection and insufficient capacity leave the destination untouched. |
+| [decode_payload](wire-core/src/codec.rt) and [decode](wire-core/src/decoding.rt) | Incomplete input leaves storage unchanged. A returned frame has the original opcode, consumes exactly the payload plus 6 or 8 bytes and leaves the unread suffix intact. Each returned payload byte is the original wire byte XOR the corresponding original mask byte. |
+| [validate](wire-core/src/decoding.rt) | A decoded text frame is UTF-8. Invalid text fails validation with 1007. A decoded Close is empty or has a [permitted code and UTF-8 reason](wire-core/specs/Lib.antt). |
+| [encode](wire-core/src/websocket.rt) | A successful append advances the output cursor by the exact frame length and writes the opcode, canonical length and payload. Earlier replies and trailing storage are preserved. A failed append leaves stored bytes unchanged. |
+| [forward](wire-core/src/codec.rt) and [forward_binary](wire-core/src/websocket.rt) | The inner conversion writes a canonical binary header and XOR-decoded payload. Inline output requires an empty queue and consumes the entire input. Batched output preserves input, earlier replies and unused capacity, advancing by the consumed length minus four. Rejection leaves both byte buffers unchanged. |
 
-The public codec wrappers, UTF-8 validation, Close codes, HTTP field
-semantics, handshake calculation, fast binary header rewrite and handler
-dispatch do not have complete functional specifications. The proof for a
-successful header bounds what can be returned. Acceptance of every valid
-wire representation is a separate question. The native executable has
-a Rattle verdict with fallback disabled. Joined C executables have no
-end-to-end verdict. See [transport ownership](wire-runtime/README.md).
+The proofs constrain successful results and specific failure paths.
+They do not show that every legal wire representation is accepted.
+A text or Close validation error may follow in-place unmasking and
+remains terminal. The HTTP field rules, handshake calculation, handler
+dispatch and transport lifecycle lack complete functional specifications.
+The native executable has a Rattle verdict with fallback disabled. Joined C
+executables have no end-to-end verdict. See [transport ownership](wire-runtime/README.md).
 
 ## Compatibility matrix
 
@@ -39,6 +43,10 @@ end-to-end verdict. See [transport ownership](wire-runtime/README.md).
 | [Frame format](https://www.rfc-editor.org/rfc/rfc6455.html#section-5.2) | Sweep all 256 first bytes with an empty masked frame. Test every incomplete prefix for each supported binary payload length, exact capacity and one byte short | [Compatibility cases](check_conformance.py), [codecs](tests/codecs/src/main.rt) |
 | [Masking](https://www.rfc-editor.org/rfc/rfc6455.html#section-5.3) and [examples](https://www.rfc-editor.org/rfc/rfc6455.html#section-5.7) | Masked Hello example, randomized masks, inline and coalesced replies, payload sizes 0 through 4096 | [Compatibility cases](check_conformance.py), [ABI harness](tests/wire_test.c), [host tests](check_ring.py) |
 | [Controls](https://www.rfc-editor.org/rfc/rfc6455.html#section-5.5) and [errors](https://www.rfc-editor.org/rfc/rfc6455.html#section-7.4) | Ping and Pong, peer Close, bad UTF-8, invalid Close payloads and codes, 1002/1007/1009/1011 responses | [Socket suite](check.py), [handler tests](check_handlers.py), [Node.js client](tests/interop.mjs) |
+
+The [Autobahn report](AUTOBAHN.md) records both message and Close
+verdicts for 246 cases on each of three backends. The external check
+is optional and requires Docker.
 
 Transport splits are supported. WebSocket message fragmentation,
 extensions, 64-bit lengths, request bodies, general HTTP methods, TLS

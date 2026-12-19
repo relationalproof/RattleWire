@@ -62,6 +62,9 @@ The [verification guide](../CONFORMANCE.md) maps the checked contracts
 to executable compatibility tests. The [HTTP scanner](src/scan.rt)
 checks the first header endpoint. [Frame parsing and encoding](src/framing.rt)
 and [both masking paths](src/masking.rt) have functional contracts with
-[AnTT loop invariants](proofs/Invariants.antt). The fast forwarding
-header rewrite, handshake and public wrappers remain outside those
-functional guarantees. The joined C host has no end-to-end verdict.
+[AnTT loop invariants](proofs/Invariants.antt). The public [decoder](src/decoding.rt)
+checks the original wire bytes, opcode, UTF-8 and Close content on
+success. The [encoder and forwarding API](src/websocket.rt) check
+queued output ownership and cursor changes. [Binary forwarding](src/codec.rt)
+checks the actual frame bytes for inline and separate destinations.
+The HTTP handshake and joined C host remain outside these guarantees.
