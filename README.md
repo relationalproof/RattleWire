@@ -279,7 +279,10 @@ The [custom paired runs](benchmarks/CAPACITY.md#custom-paired-runs)
 support other workloads and replayable observations on shared hosts.
 In a [two-core pilot](benchmarks/CAPACITY.md#two-core-pilot), worker
 runnable wait stayed below 1% while sibling activity exceeded the 5%
-limit in 31 of 72 trials. New reports show the counts for each sibling.
+limit in 31 of 72 trials. A [temporary reservation](benchmarks/CAPACITY.md#temporary-two-core-reservation)
+kept sibling activity below 1% in all 12 single-message control trials.
+Throughput variation still exceeded the 3% limit, so the gate stopped
+before the capacity comparison.
 
 The [native regression runner and profiles](benchmarks/SCHEDULING.md)
 check CPU isolation and repeatability before comparing throughput.

@@ -298,6 +298,42 @@ All three comparisons exceeded the sibling limit too.
 The larger array won all twelve batch pairs. Median worker CPU time
 per message fell by 33.0% and 33.4% for the two batch cases. Single
 4 KiB messages changed little in this run. Treat these as observations.
-The next test should reserve both physical cores including their
-siblings for one [strict run](#confirm-on-reserved-cpus) before deciding
-on a permanent reservation. Keep the 8,192-byte default.
+
+### Temporary two-core reservation
+
+**Inconclusive at the first control.** The same host ran the
+[strict confirmation](#confirm-on-reserved-cpus) at revision `9fe8711`
+with the same [server and load generator](../results/options-2core-isolated/hashes.json).
+A temporary cgroup v2 partition reserved CPUs 1, 2, 9 and 10. The
+worker ran on CPU 1 and the client on CPU 2 with `GOMAXPROCS=1`.
+The [CPU set snapshots](../results/options-2core-isolated/partition.json)
+show the reservation before and after the timed stage and the return
+to the original CPU sets after cleanup.
+
+Both columns below cover only the 4 KiB single-message A/A workload.
+Each contains six pairs with 8,256 bytes on both sides, 32 connections
+and two timed seconds per trial. The [shared run](../results/options-2core-aa.json)
+interleaved other workloads. The [reserved run](../results/options-2core-isolated/single-control.json)
+ran the six pairs consecutively. The two sessions ran at different
+times, so these measurements cannot isolate the effect of reserving CPUs.
+
+| Control metric | Shared | Reserved | Strict limit |
+| --- | ---: | ---: | ---: |
+| Peak worker runnable wait | 0.46% | 0.07% | 5% |
+| Peak sibling activity | 29.11% | 0.84% | 5% |
+| Trials over the sibling limit | 8/12 | 0/12 | 0 |
+| Median paired rate change | −0.02% | +1.54% | ±5% |
+| Relative MAD of paired rates | 4.63% | 3.33% | 3% |
+
+The reserved control failed only the dispersion check. The gate
+stopped before the 8,192 vs 8,256 comparison and both batch stages.
+It retained all twelve samples. The source of the remaining variation
+is unknown. Keep the 8,192-byte default and use temporary reservations
+for further checks.
+
+Replay from the repository root. Exit 3 reproduces the inconclusive
+decision.
+
+```sh
+python3 -B -m benchmarks.confirm_capacity --report results/options-2core-isolated
+```
