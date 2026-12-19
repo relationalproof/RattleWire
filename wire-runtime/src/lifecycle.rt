@@ -143,7 +143,7 @@ use wire_echo::Peer;
 use super::transfer::Transfer;
 ghost { from Rattle.wire_core.types use Http, AwaitClose };
 
-impl<H> Session<H> {
+impl<H, const N: usize> Session<H, N> {
     #[total]
     pub fn fresh(handler: H) -> Self
         ensures owner {
@@ -160,7 +160,7 @@ impl<H> Session<H> {
             peer: Some(Peer::fresh(handler)),
             buffers: Buffers {
                 mode: Mode::Http,
-                input: [0; super::INPUT_SIZE],
+                input: [0; N],
                 filled: 0,
                 tx: Transfer::new(),
                 drain_tcp: false,
@@ -201,7 +201,7 @@ pub enum Timer {
     Cancel,
 }
 
-impl Buffers {
+impl<const N: usize> Buffers<N> {
     #[total]
     pub fn waiting(&self) -> bool
         ensures drained {

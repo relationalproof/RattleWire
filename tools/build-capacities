@@ -9,8 +9,8 @@ overlay=$(mktemp -d "$PWD/$base/overlay.XXXXXXXX")
 trap 'rm -rf -- "$overlay"' EXIT
 cp -R wire-runtime "$overlay/"
 file=wire-runtime/src/lib.rt
-default=$(sed -nE 's/^const INPUT_SIZE: usize = (8192|8208|8256);$/\1/p' "$file")
-[[ -n "$default" ]] || { echo "Unsupported native INPUT_SIZE" >&2; exit 1; }
+default=$(sed -nE 's/^pub const DEFAULT_RECEIVE_CAPACITY: usize = (8192|8208|8256);$/\1/p' "$file")
+[[ -n "$default" ]] || { echo "Unsupported default receive capacity" >&2; exit 1; }
 for bytes in 8192 8208 8256 normal; do
   flags=()
   if [[ $bytes == normal ]]; then
@@ -18,8 +18,8 @@ for bytes in 8192 8208 8256 normal; do
   elif [[ $bytes == "$default" ]]; then
     continue
   else
-    sed "s/^const INPUT_SIZE: usize = $default;$/const INPUT_SIZE: usize = $bytes;/" "$file" >"$overlay/$file"
-    grep -Fxq "const INPUT_SIZE: usize = $bytes;" "$overlay/$file"
+    sed "s/^pub const DEFAULT_RECEIVE_CAPACITY: usize = $default;$/pub const DEFAULT_RECEIVE_CAPACITY: usize = $bytes;/" "$file" >"$overlay/$file"
+    grep -Fxq "pub const DEFAULT_RECEIVE_CAPACITY: usize = $bytes;" "$overlay/$file"
     flags=("--package_path=$overlay:%workspace%")
   fi
   echo "Checking $bytes input bytes"

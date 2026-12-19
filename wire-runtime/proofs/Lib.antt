@@ -4,8 +4,8 @@ pub mod Drain
 pub mod Lifetime
 from Rattle.wire_runtime.crate.needs use lifecycle-extend_slots-grow-preserved-goal
 from Rattle.core.specs.Lemmas.Unsafe.Elements use at_front, at_end
-from Rattle.wire_runtime.crate.needs use lifecycle-impl-Session-H-attach-returns-clause-owner-goal
-from Rattle.wire_runtime.crate.needs use lifecycle-impl-Session-H-fresh-returns-clause-owner-goal
+from Rattle.wire_runtime.crate.needs use lifecycle-impl-Session-H-N-attach-returns-clause-owner-goal
+from Rattle.wire_runtime.crate.needs use lifecycle-impl-Session-H-N-fresh-returns-clause-owner-goal
 
 from Rattle.wire_runtime.crate.needs use transfer-impl-Transfer-2-write-returns-then-not-written-clause-rejected-goal
 from Rattle.core.specs.Lemmas.Auto use auto
@@ -19,12 +19,12 @@ pub transfer-impl-Transfer-2-write-returns-then-not-written-clause-rejected {�
 transfer-impl-Transfer-2-write-returns-then-not-written-clause-rejected generics known rejected fits =
   (known.in-Wrote.field-0, grind, grind lengths)
 
-pub lifecycle-impl-Session-H-fresh-returns-clause-owner {𝓁} : lifecycle-impl-Session-H-fresh-returns-clause-owner-goal {𝓁}
-lifecycle-impl-Session-H-fresh-returns-clause-owner generics known =
+pub lifecycle-impl-Session-H-N-fresh-returns-clause-owner {𝓁} : lifecycle-impl-Session-H-N-fresh-returns-clause-owner-goal {𝓁}
+lifecycle-impl-Session-H-N-fresh-returns-clause-owner generics known =
   (known.fresh.result, grind, known.fresh.ensures.owner, known.fresh.ensures.empty.0, known.fresh.ensures.empty.1)
 
-pub lifecycle-impl-Session-H-attach-returns-clause-owner {𝓁} : lifecycle-impl-Session-H-attach-returns-clause-owner-goal {𝓁}
-lifecycle-impl-Session-H-attach-returns-clause-owner generics known =
+pub lifecycle-impl-Session-H-N-attach-returns-clause-owner {𝓁} : lifecycle-impl-Session-H-N-attach-returns-clause-owner-goal {𝓁}
+lifecycle-impl-Session-H-N-attach-returns-clause-owner generics known =
   (known.fresh.result, grind, known.fresh.ensures.owner, known.fresh.ensures.empty.0, known.fresh.ensures.empty.1)
 
 pub lifecycle-extend_slots-grow-preserved {𝓁} : lifecycle-extend_slots-grow-preserved-goal {𝓁}

@@ -291,7 +291,7 @@ pub enum Interest {
     Stop,
 }
 
-impl Buffers {
+impl<const N: usize> Buffers<N> {
     // Re-entering epoll must never let a read overwrite a pending reply.
     #[total]
     pub fn interest(&self) -> Interest

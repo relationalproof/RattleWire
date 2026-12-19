@@ -17,20 +17,21 @@ use lifecycle::{LIMIT, Slot, Timer};
 type Pending = Arc<Mutex<Vec<Slot<TcpStream>>>>;
 
 // Keep the post-FIN discard budget independent of ordinary receive capacity.
-const INPUT_SIZE: usize = 8192;
+pub const DEFAULT_RECEIVE_CAPACITY: usize = 8192;
+const BATCH_RECEIVE_CAPACITY: usize = 8256;
 const DRAIN_LIMIT: usize = 8192;
 
 // Keep the active transfer metadata together before the input array.
 #[repr(C)]
-struct Buffers {
+struct Buffers<const N: usize> {
     mode: Mode,
     drain_tcp: bool,
     filled: usize,
     tx: Transfer,
-    input: [u8; INPUT_SIZE],
+    input: [u8; N],
 }
 
-impl Buffers {
+impl<const N: usize> Buffers<N> {
     // Level triggering allows one input batch per turn. Pause reads while
     // a slow peer has outstanding output, without dropping partial writes.
     fn ready<H: HttpHandler + WebSocketHandler>(
@@ -125,19 +126,19 @@ impl Buffers {
 
 // The descriptor never enters the pool. Idle sockets wait until the first
 // event before allocating buffers. Only bytes below filled can be parsed.
-struct Client<H> {
+struct Client<H, const N: usize> {
     socket: TcpStream,
-    session: Option<Box<Session<H>>>,
+    session: Option<Box<Session<H, N>>>,
 }
 
 // Only storage can survive a disconnect. Drop application state before
 // pooling so resources and data never migrate to another connection.
-struct Session<H> {
+struct Session<H, const N: usize> {
     peer: Option<protocol::Peer<H>>,
-    buffers: Buffers,
+    buffers: Buffers<N>,
 }
 
-fn acquire<H: Default>(pool: &mut Vec<Box<Session<H>>>) -> Box<Session<H>> {
+fn acquire<H: Default, const N: usize>(pool: &mut Vec<Box<Session<H, N>>>) -> Box<Session<H, N>> {
     if let Some(mut session) = pool.pop() {
         assert!(session.attach(H::default()).is_none());
         return session;
@@ -153,11 +154,11 @@ struct Acceptor {
 }
 
 impl Acceptor {
-    fn accept<H>(
+    fn accept<H, const N: usize>(
         &mut self,
         ep: u32,
         pending: &Option<Pending>,
-        slots: &mut Vec<Slot<Client<H>>>,
+        slots: &mut Vec<Slot<Client<H, N>>>,
     ) -> io::Result<()> {
         for _ in 0..64 {
             match poller::accept(&self.listener) {
@@ -221,7 +222,7 @@ impl CloseTimers {
         }
     }
 
-    fn expire<H>(&mut self, slots: &mut [Slot<Client<H>>]) -> u32 {
+    fn expire<H, const N: usize>(&mut self, slots: &mut [Slot<Client<H, N>>]) -> u32 {
         let len = self.queue.len();
         if len == 0 {
             return u32::MAX;
@@ -251,9 +252,9 @@ impl CloseTimers {
     }
 }
 
-fn serve<H: HttpHandler + WebSocketHandler + Default>(ep: u32, pending: Option<Pending>, mut acceptor: Option<Acceptor>) -> io::Result<()> {
+fn serve<H: HttpHandler + WebSocketHandler + Default, const N: usize>(ep: u32, pending: Option<Pending>, mut acceptor: Option<Acceptor>) -> io::Result<()> {
     // Reserve once, but touch only the prefix used by this worker.
-    let mut slots: Vec<Slot<Client<H>>> = Vec::with_capacity(LIMIT);
+    let mut slots: Vec<Slot<Client<H, N>>> = Vec::with_capacity(LIMIT);
     let mut pool = Vec::new();
     let mut spare = None;
     let mut scratch = [0u8; protocol::OUTPUT_SIZE];
@@ -339,6 +340,25 @@ pub fn run<H: HttpHandler + WebSocketHandler + Default + 'static>(
     count: usize,
     reuse: bool,
 ) -> io::Result<()> {
+    run_with_capacity::<H>(port, count, reuse, DEFAULT_RECEIVE_CAPACITY)
+}
+
+// Choose the array layout once, before binding or spawning any workers.
+pub fn run_with_capacity<H: HttpHandler + WebSocketHandler + Default + 'static>(
+    port: u16, count: usize, reuse: bool, bytes: usize,
+) -> io::Result<()> {
+    if bytes == DEFAULT_RECEIVE_CAPACITY {
+        start::<H, DEFAULT_RECEIVE_CAPACITY>(port, count, reuse)
+    } else if bytes == BATCH_RECEIVE_CAPACITY {
+        start::<H, BATCH_RECEIVE_CAPACITY>(port, count, reuse)
+    } else {
+        Err(io::Error::from(io::ErrorKind::InvalidInput))
+    }
+}
+
+fn start<H: HttpHandler + WebSocketHandler + Default + 'static, const N: usize>(
+    port: u16, count: usize, reuse: bool,
+) -> io::Result<()> {
     if count < 1 || count > 64 {
         return Err(io::Error::from(io::ErrorKind::InvalidInput));
     }
@@ -369,12 +389,12 @@ pub fn run<H: HttpHandler + WebSocketHandler + Default + 'static>(
                 None
             };
             let inbox = pending.clone();
-            drop(std::thread::spawn(move || serve::<H>(ep, inbox, local).unwrap()));
+            drop(std::thread::spawn(move || serve::<H, N>(ep, inbox, local).unwrap()));
         }
     }
     let ep = workers[0];
     let first = watch_listener(ep, listener, workers);
     println!("{}", port);
     io::stdout().flush()?;
-    serve::<H>(ep, pending, Some(first))
+    serve::<H, N>(ep, pending, Some(first))
 }
