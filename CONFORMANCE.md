@@ -33,7 +33,7 @@ and [proof steps](wire-core/proofs/Lib.antt) are part of the build.
 
 ## Closing a connection
 
-The [connection module](wire-core/src/connection.rt) checks three
+The [connection module](wire-core/src/connection.rt) checks the
 functions used by the [dispatcher](wire-server/src/lib.rt) and
 [native loop](wire-runtime/src/lib.rt).
 
@@ -41,6 +41,9 @@ functions used by the [dispatcher](wire-server/src/lib.rt) and
 | --- | --- |
 | `finish` | Only Open can start a WebSocket Close. The mode becomes Closing even on failure. Further calls leave the queue and mode unchanged. For a healthy queue with enough room, a valid payload of up to 125 bytes is echoed exactly. An invalid handler code yields 1011. Earlier replies stay in order. A failed append preserves bytes and length, and overflow suppresses the batch. |
 | `next` | Pending bytes require Write. With zero pending bytes, Closing requires Disconnect even if the caller requests another dispatch. Only Http can select Request and only Open can select Frame. Both require zero pending bytes and a request to resume. |
+| `initiate` | With four bytes of free space in a healthy queue, a handler Close enters AwaitClose. Repeating the call cannot queue a second Close. |
+| `receive_close` | Waiting can only continue or enter Closing. A positive read at a Close boundary consumes 6–131 bytes with a valid decoded Close payload. Bytes remaining inside a data frame reduce the unread count without triggering a Close. |
+| [`discard`](wire-core/src/fragments/streaming.rt) | A positive data header skip matches the encoded length. A payload skip consumes the smaller of the offered and remaining lengths, without crossing a frame boundary. |
 | `written` | Accept a positive count within the remaining buffer. The extended sent prefix is the old prefix followed by exactly the accepted bytes. The new suffix is the old suffix with those bytes removed. A zero or excessive count leaves the cursor unchanged. |
 
 The [core tests](tests/codecs/src/main.rt) exercise all 65,536 handler
@@ -54,9 +57,15 @@ panic if the server called its handler.
 These contracts govern the decision and the supplied buffers. Delivery
 to a remote application, scheduling, actual syscall results and the
 [C host](wire-runtime/c/stream.c) remain outside the proof. A fatal
-write error can interrupt delivery. The server half-closes the TCP write
-side after draining and releases the socket without waiting for a
-reciprocal WebSocket Close. See the [case 3.4 observations](AUTOBAHN.md#case-34-during-dispatcher-testing).
+write error can interrupt delivery. The [transport](wire-runtime/README.md#transport-contract)
+starts a fixed 500 ms wait once a handler Close has drained. A coalesced
+peer Close can complete the exchange before the timer is armed.
+The socket tests cover split acknowledgements, malformed replies, silent
+and busy peers, cancellation, descriptor reuse and 128 simultaneous
+closes. Clock behavior and deadline enforcement are tested empirically.
+
+The separate post-FIN TCP drain bypasses the parser. Tests check release
+after 8,192 bytes or the deadline. See the [case 3.4 observations](AUTOBAHN.md#case-34-during-dispatcher-testing).
 
 ## Stream conservation
 
@@ -152,8 +161,8 @@ Handlers default to a 4,096-byte message limit. The reference server
 uses [chunk delivery](wire-server/README.md#large-messages) up to 65,536
 bytes. Socket tests cover both extended length forms, high-bit rejection,
 an early echo before the last input byte and errors after a partial echo.
-WebSocket extensions, request bodies, general HTTP methods, TLS
-and a full server-initiated Close handshake remain unsupported. The
+WebSocket extensions, request bodies, general HTTP methods and TLS
+remain unsupported. The
 reference server rejects unsupported WebSocket versions with HTTP 400
 without version negotiation. The profile requires UTF-8 headers, a
 nonempty Host and CRLF separators. It does not implement full URI or

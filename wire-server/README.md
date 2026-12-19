@@ -85,18 +85,20 @@ message, including messages split over multiple masked frames. The
 4,096-byte limit is cumulative. A UTF-8 character may cross both frame
 and TCP boundaries.
 The runtime answers Ping with Pong, consumes Pong, echoes a peer Close
-and handles malformed input before application dispatch. Entering
-[Closing](../CONFORMANCE.md#closing-a-connection) stops further requests
-and callbacks. The server drains earlier replies and the Close in order,
-then shuts down the TCP write side. It does not wait for the peer to
-acknowledge a server-initiated Close.
+and handles malformed input before application dispatch. Both `Action::Close`
+and `ChunkAction::Close` stop callbacks immediately. The server drains
+earlier replies and the Close in order, then waits up to 500 ms for a
+peer Close. In-flight data and controls cannot renew the deadline or
+generate replies. A Close already in the input batch completes the
+exchange without waiting. Peer-initiated Close and protocol errors
+finish after the queued output drains. See the [state machine](../CONFORMANCE.md#closing-a-connection).
 
 | Return value | Wire behavior |
 | --- | --- |
 | `Action::Text(text)` or `Action::Binary(bytes)` | Send one final frame of up to 4,096 payload bytes. |
 | `Action::Ignore` | Continue with no reply. |
-| `Action::Close(code)` | Send a Close frame and close after pending output drains. |
-| `Action::Error`, invalid close code or oversized reply | Send Close 1011 and disconnect. |
+| `Action::Close(code)` | Send Close, substituting 1011 for an invalid code, and wait for the peer Close or timeout. |
+| `Action::Error` or oversized reply | Send Close 1011 and disconnect. |
 
 The default `forward_binary()` is false. Returning true explicitly
 bypasses `on_message` for binary messages. A fragmented binary message
@@ -149,6 +151,5 @@ can detect a skipped or repeated window across a blocked write.
 `Server::run` uses pure Rattle epoll. To run the same application with
 the experimental epoll or io_uring host, use the
 [host adapter](../wire-runtime/README.md). The handler API does not
-supply TLS, a full close handshake or asynchronous
-handlers. The [tests](../check_handlers.py) cover behavior on real sockets.
+supply TLS or asynchronous handlers. The [tests](../check_handlers.py) cover behavior on real sockets.
 The [codec proofs](../CONFORMANCE.md) do not establish handler correctness.

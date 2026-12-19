@@ -77,10 +77,14 @@ not scrub storage. Only the new message's written prefix is visible.
    `offset` for an inline reply. Inline replies consume all input. Retain
    the unsent bytes after a short write. Resume the write before any read
    or callback. A retryable error leaves the operation in place.
-4. When output drains in Closing, request `shutdown(SHUT_WR)` before
-   releasing the socket. This is best effort. The server does not wait
-   for a peer Close. In a live mode, if `more` is set, dispatch the
-   retained suffix immediately. An incomplete suffix without
+4. After output drains in AwaitClose, wait for the peer Close for up
+   to 500 ms. The monotonic deadline starts once and never moves with
+   incoming data. Pending output before this point has no write timeout.
+   Closing requests `shutdown(SHUT_WR)` immediately after the last write.
+   If an open WebSocket ends with unread input and a final reply, the
+   transport then discards up to 8 KiB of further TCP data for at most
+   500 ms. This drain ends at EOF and never invokes the parser.
+   In a live mode, if `more` is set, dispatch the retained suffix immediately. An incomplete suffix without
    `more` waits for another read. The [stream checks](c/stream.c) reject
    continuations without both input and output progress.
 5. EOF, reset, fatal errors and cancelled completions discard the session.
@@ -88,6 +92,13 @@ not scrub storage. Only the new message's written prefix is visible.
    completion, then calls `ws_disconnect` before closing the descriptor.
    The current host has no API for requesting cancellation or graceful
    shutdown. Never reuse storage while a kernel operation still owns it.
+
+Each native worker and hosted loop tracks only active waits in deadline
+order. With no waits, polling has no timeout. Both epoll implementations
+expire due descriptors before polling. On io_uring, expiry shuts down the
+socket to wake its outstanding receive. The completion retires the
+descriptor and buffer even if input raced the deadline. Scheduling can
+delay observation of expiry.
 
 The exported ABI is internal to a matched host build. The joined executable
 has **no end-to-end Rattle verdict**. The C event loops, buffer ownership

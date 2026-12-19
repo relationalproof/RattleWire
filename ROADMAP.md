@@ -48,7 +48,7 @@ The [compatibility matrix](CONFORMANCE.md) covers the bounded protocol
 subset. It links HTTP scan, frame header, encoding and mask contracts to
 the implementation and lists separate socket and interoperability tests.
 Public WebSocket decoding, encoding and binary forwarding carry
-contracts for payload and buffer handling. The regression suite checks 52 targeted
+contracts for payload and buffer handling. The regression suite checks 60 targeted
 changes against specific proof and type diagnostics.
 
 [Autobahn groups 1–7](AUTOBAHN.md) cover bounded reassembly and
@@ -61,8 +61,10 @@ ready window. The native buffer compaction proof covers the unread suffix.
 The [Close state machine](CONFORMANCE.md#closing-a-connection) checks
 terminal actions and ordered output through short writes. Remaining
 work includes the transition from delivery to application callback,
-acceptance of valid inputs, handshake verification and a bounded wait
-for a peer Close. Investigate the intermittent [case 3.4 verdict](AUTOBAHN.md#case-34-during-dispatcher-testing).
+acceptance of valid inputs and HTTP upgrade verification. All three
+event loops bound the peer Close wait and the separate TCP drain.
+Continue monitoring [case 3.4](AUTOBAHN.md#case-34-during-dispatcher-testing)
+under varied scheduling and network delays.
 Extensions and HTTP bodies remain unsupported.
 
 The [4 KiB study](benchmarks/FORWARDING.md) measures the copy cost and

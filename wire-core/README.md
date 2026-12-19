@@ -117,12 +117,20 @@ and 64-bit lengths, rejecting the reserved high bit. See the
 ## Closing a WebSocket
 
 Use [`connection::finish(&mut mode, &mut output, payload)`](src/connection.rt)
-for a decoded peer Close or the two big-endian bytes of a local status
-code. It moves Open to Closing and returns whether a Close was queued.
+for a decoded peer Close or a terminal protocol error. It moves Open to
+Closing and returns whether a Close was queued.
 An invalid code falls back to 1011. A repeated call cannot queue another
 Close. Check for output overflow before writing. Use `connection::next`
 to prioritize pending output and `connection::written` to advance a write
 cursor. Disconnect when Closing has no pending bytes.
+
+For a local request use `connection::initiate(&mut mode, &mut output, code)`.
+In AwaitClose, call `connection::receive_close` with a persistent remaining
+payload count and a mutable input slice. Start the count at zero or take
+it from `stream.remaining_payload()` when closing inside a streamed frame.
+Advance by the returned length. If still waiting on a zero count, retain
+the suffix. Keep an absolute deadline after the Close drains. The
+[server](../wire-server/README.md) uses 500 ms.
 
 ## Output ownership
 
