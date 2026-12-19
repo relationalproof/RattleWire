@@ -149,6 +149,7 @@ fn all_binary_frames() {
 }
 
 fn main() {
+    close_transitions();
     dispatch_windows();
     batch_boundaries();
     streamed();
@@ -385,5 +386,65 @@ fn batch_boundaries() {
             Some(n) => assert!(used + n == 7 && &buf[..n] == &b"abcdefg"[used..]),
             None => assert!(used == 8 && &buf == b"abcdefg"),
         }
+    }
+}
+
+fn close_transitions() {
+    use wire_core::connection::{finish, next, written, Mode, Step};
+
+    for resume in [false, true] {
+        for mode in [Mode::Http, Mode::Open, Mode::Closing] {
+            assert!(matches!(next(mode, 1, resume), Step::Write));
+            assert!(matches!(next(mode, 0, resume), Step::Disconnect) == matches!(mode, Mode::Closing));
+        }
+    }
+    assert!(matches!(next(Mode::Open, 0, true), Step::Frame));
+    assert!(matches!(next(Mode::Http, 0, true), Step::Request));
+    assert!(matches!(next(Mode::Open, 0, false), Step::Read));
+
+    // Prefix a Pong, then Close at every legal length. Repeated finish
+    // calls cannot overwrite or append to the resulting batch.
+    let mut payload = [65u8; 125];
+    payload[..2].copy_from_slice(&1000u16.to_be_bytes());
+    for size in 0usize..126 {
+        if size == 1 {
+            continue;
+        }
+        let total = size + 4;
+        for capacity in [total - 1, total] {
+            let mut bytes = [77u8; 130];
+            let mut out = Output::new(&mut bytes[..capacity]);
+            let mut mode = Mode::Open;
+            assert!(websocket::encode(&mut out, Opcode::Pong, &[]));
+            assert!(finish(&mut mode, &mut out, &payload[..size]) == (capacity == total));
+            assert!(matches!(mode, Mode::Closing));
+            assert!(!finish(&mut mode, &mut out, &[]));
+            assert!(out.overflowed() == (capacity < total));
+            assert!(out.length() == if capacity == total { total } else { 0 });
+            assert!(bytes[0] == 138 && bytes[1] == 0 && bytes[capacity] == 77);
+            if capacity == total {
+                assert!(bytes[2] == 136 && bytes[3] == size as u8);
+                assert!(&bytes[4..total] == &payload[..size]);
+            }
+        }
+        for cut in 0..total {
+            let mut sent = cut;
+            assert!(!written(&mut sent, total, 0));
+            assert!(!written(&mut sent, total, total - cut + 1) && sent == cut);
+            assert!(matches!(next(Mode::Closing, total - sent, true), Step::Write));
+            assert!(written(&mut sent, total, total - cut));
+            assert!(matches!(next(Mode::Closing, total - sent, true), Step::Disconnect));
+        }
+    }
+    for raw in 0u32..65536 {
+        let code = raw as u16;
+        let valid = matches!(code, 1000..=1003 | 1007..=1014 | 3000..=4999);
+        let expected = if valid { code } else { 1011 };
+        let mut bytes = [0u8; 4];
+        let mut out = Output::new(&mut bytes);
+        let mut mode = Mode::Open;
+        assert!(finish(&mut mode, &mut out, &code.to_be_bytes()));
+        assert!(bytes[0] == 136 && bytes[1] == 2);
+        assert!(u16::from_be_bytes([bytes[2], bytes[3]]) == expected);
     }
 }
