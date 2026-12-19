@@ -141,11 +141,14 @@ class ConfirmationTests(unittest.TestCase):
         hashes = self.single_binary_fixture()
         with redirect_stdout(StringIO()), self.assertRaisesRegex(ValueError, "configuration"):
             confirm(self.path, long_run=True)
-        for path in self.path.glob("*-*.json"):
+        stages = [self.path / f"{name}-{kind}.json" for name, _ in PHASES
+                  for kind in ("control", "comparison")]
+        start = 0
+        for path in stages:
             data = json.loads(path.read_text())
             data["seconds"] = 10
-            for i, row in enumerate(data["rows"], 1):
-                start = i * 11_000_000_000
+            for row in data["rows"]:
+                start += 11_000_000_000
                 row.update(launch_ns=start, finish_ns=start + 10_500_000_000, elapsed=10,
                            batches=5000, count=5000 * row["batch"])
             path.write_text(json.dumps(data))
@@ -162,8 +165,13 @@ class ConfirmationTests(unittest.TestCase):
             confirm(self.path, long_run=True)
             with self.assertRaisesRegex(ValueError, "configuration"):
                 confirm(self.path)
-        path = self.path / "single-control.json"
+        path = stages[1]
         original = path.read_text()
+        data = json.loads(original)
+        data["rows"][0].update(launch_ns=1, finish_ns=10_500_000_001)
+        path.write_text(json.dumps(data))
+        with redirect_stdout(StringIO()), self.assertRaisesRegex(ValueError, "client interval"):
+            confirm(self.path, long_run=True)
         for change in (lambda r: r.pop("launch_ns"), lambda r: r.update(launch_ns=1),
                        lambda r: r.update(finish_ns=r["launch_ns"] + 10_000_000_000),
                        lambda r: r.update(elapsed=2)):

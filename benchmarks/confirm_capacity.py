@@ -15,6 +15,17 @@ BATCHES = [(4096, 2), (1024, 8), (64, 64), (64, 118)]
 PHASES = [("single", SINGLE), ("batches", BATCHES)]
 
 
+def validate_intervals(rows, previous=0):
+    """Check ten-second client bounds on a shared monotonic clock."""
+    for row in rows:
+        start, end = row.get("launch_ns"), row.get("finish_ns")
+        if (type(start) is not int or type(end) is not int or start <= previous
+                or not 10 <= row["elapsed"] <= (end - start) / 1e9 - .35):
+            raise ValueError("invalid ten-second client interval")
+        previous = end
+    return previous
+
+
 def verify_workload(data, cases, hashes, control, *, long_run=False):
     """Reject mismatched or partial input before replaying the strict checks."""
     expected = [["ws_echo", 1, size, batch] for size, batch in cases]
@@ -23,14 +34,6 @@ def verify_workload(data, cases, hashes, control, *, long_run=False):
             or data["connections"] != 32 or data["seconds"] != (10 if long_run else 2) or data["rounds"] != 6
             or data["fragment_after"] or data["fragment_both"] or data["perf"]):
         raise ValueError("incorrect capacity test configuration")
-    if long_run:
-        previous = 0
-        for row in data["rows"]:
-            start, end = row.get("launch_ns"), row.get("finish_ns")
-            if (type(start) is not int or type(end) is not int or start <= previous
-                    or not 10 <= row["elapsed"] <= (end - start) / 1e9 - .35):
-                raise ValueError("invalid ten-second client interval")
-            previous = end
     if "ws_echo" in hashes:
         if (set(hashes) != {"ws_echo", "load"}
                 or data.get("receive_capacities") != dict(before=int(before), after=8256)):
@@ -68,6 +71,7 @@ def confirm(directory, worker=None, clients=None, *, same_binary=False, long_run
     if "ws_echo" not in hashes and hashes["8192"] == hashes["8256"]:
         raise ValueError("baseline and candidate binaries are identical")
     environment = None
+    last_finish = 0
     for name, cases in PHASES:
         for control in (True, False):
             dest = directory / f"{name}-{'control' if control else 'comparison'}.json"
@@ -100,6 +104,8 @@ def confirm(directory, worker=None, clients=None, *, same_binary=False, long_run
             if data["isolation"]["mode"] != "require":
                 raise ValueError("capacity confirmation requires isolated CPUs")
             verify_workload(data, cases, hashes, control, long_run=long_run)
+            if long_run:
+                last_finish = validate_intervals(data["rows"], last_finish)
             if replay:
                 report(data)
     print("All four stages passed.")
