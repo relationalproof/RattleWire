@@ -1,0 +1,7 @@
+load("@rattle//bazel:rules.bzl", "rattle_library")
+
+# Reference application policy. The low-level codecs are independently usable.
+rattle_library(
+    name = "wire_echo",
+    deps = ["//wire-core:wire_core", "@rattle//library/std"],
+)

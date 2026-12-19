@@ -2,7 +2,8 @@
 
 mod poller;
 
-use wire_core::protocol::{self, Mode};
+use wire_echo as protocol;
+use wire_echo::Mode;
 use std::io::{self, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::os::fd::AsRawFd;

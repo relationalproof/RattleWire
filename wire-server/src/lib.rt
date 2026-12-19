@@ -1,6 +1,8 @@
-use crate::http;
-use crate::websocket::{self, Opcode};
-pub use crate::Output;
+#![dialect(Rust)]
+
+use wire_core::http;
+use wire_core::websocket::{self, Opcode};
+pub use wire_core::Output;
 
 #[derive(Clone, Copy)]
 pub enum Mode {

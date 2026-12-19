@@ -3,7 +3,8 @@
 // Synchronous boundary. No reference into the host's buffers survives
 // this call. Only the host schedules asynchronous socket operations.
 
-use wire_core::protocol::{self, Mode};
+use wire_echo as protocol;
+use wire_echo::Mode;
 use std::alloc::Heap;
 
 #[global_allocator]
