@@ -81,9 +81,22 @@ or binary frame rejected with 1009 by the ordinary decoder. Preserve the
 original header for that retry. Follow the same rules for controls and
 `in_frame()` as above.
 
-Call `stream.consume(input, limit)` with the same `u64` limit throughout
-the message. Advance by exactly the returned count, retaining incomplete
-input on zero. Only check the delivery methods after a **positive** count.
+Use the same `u64` limit throughout the message. The server calls
+[`stream.dispatch(input, &mut cursor, limit)`](src/fragments/streaming/dispatch.rt)
+with the full input and the index of the first unread byte.
+
+- `Ok(Some(event))` advances the cursor. Consume the linear event with
+  `event.visit(|window, streamed| ...)`. A streamed window is a chunk.
+  A whole message has `streamed == false` and both boundary flags set.
+  Reset after visiting the last window.
+- `Ok(None)` with an advanced cursor means more data is needed for a
+  delivery. Continue at the new cursor, checking for controls between
+  frames. If the cursor is unchanged, retain the suffix and wait for input.
+- `Err(code)` leaves the cursor unchanged. Stop decoding on that connection.
+
+The lower-level API is `stream.consume(input, limit)`. Advance by exactly
+the returned count, retaining incomplete input on zero.
+Only check the delivery methods after a **positive** count.
 Read each result once. These accessors borrow the current window and do
 not dequeue it. A zero count leaves even a previously exposed window
 unchanged.

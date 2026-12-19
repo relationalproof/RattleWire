@@ -48,17 +48,20 @@ The [compatibility matrix](CONFORMANCE.md) covers the bounded protocol
 subset. It links HTTP scan, frame header, encoding and mask contracts to
 the implementation and lists separate socket and interoperability tests.
 Public WebSocket decoding, encoding and binary forwarding carry
-contracts for payload and buffer handling. Thirty-five proof mutations
-check that targeted changes break a corresponding proof.
+contracts for payload and buffer handling. The regression suite checks 44 targeted
+changes against specific proof and type diagnostics.
 
 [Autobahn groups 1–7](AUTOBAHN.md) cover bounded reassembly and
 interleaved controls. All 243 strict cases pass on each backend with the
 [streaming API](wire-server/README.md#large-messages) and a 64 KiB echo
 limit. Three cases are informational. The [stream conservation proof](CONFORMANCE.md#stream-conservation)
-covers arbitrary finite chains of successful codec reads. Remaining work
-includes proving that the dispatcher observes each delivery once, proving
-acceptance of valid inputs, verifying the handshake and specifying the
-connection Close state machine. Extensions and HTTP bodies remain unsupported.
+covers arbitrary finite chains of successful codec reads. The shared
+dispatcher commits the cursor and issues a linear delivery for each
+ready window. The native buffer compaction proof covers the unread suffix.
+Remaining work includes verifying the transition from a delivery to an
+application callback, proving acceptance of valid inputs, verifying the
+handshake and specifying the connection Close state machine. Extensions
+and HTTP bodies remain unsupported.
 
 The [4 KiB study](benchmarks/FORWARDING.md) measures the copy cost and
 scheduler wait separately. Repeat on reserved cores before attributing

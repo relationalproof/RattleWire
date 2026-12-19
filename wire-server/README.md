@@ -133,8 +133,12 @@ ordinary path, including binary forwarding. Larger messages go to
   these actions mid-message closes with 1011. `ChunkAction::Close(code)`
   can end delivery at any point. The default callback closes with 1009.
 
-The [test handler](../tests/handlers/src/app.rt) counts streamed text
-without retaining it and reports the count on a later request.
+The [dispatcher](src/lib.rt) advances the input cursor before visiting
+a [single-use delivery](../wire-core/src/fragments/streaming/dispatch.rt).
+A zero-byte read produces no delivery. Pending writes resume before
+another callback runs. The [test handler](../tests/handlers/src/app.rt)
+reports byte counts and callback sequence numbers so the socket tests
+can detect a skipped or repeated window across a blocked write.
 
 ## Backends
 

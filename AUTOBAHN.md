@@ -29,6 +29,19 @@ sends a 256 KiB message followed by Close and Ping, beyond the echo
 server's 64 KiB limit. Cases 7.13.1 and 7.13.2 send Close codes 5000 and
 65535. The suite leaves their outcome unspecified.
 
+## Case 3.4 during dispatcher testing
+
+In one run, the native client report recorded `NON-STRICT` for messages
+and `OK` for closure. The client sent the input one byte at a time and
+did not observe the first echo before disconnect. The cause remains
+unknown. Twenty isolated repeats per backend and a full rerun matched
+the archived results. The comparison still requires a strict pass.
+
+The [socket regression](check_conformance.py) also sends the valid text,
+the invalid RSV1 frame and a Ping in one write. It requires the echo
+followed by Close 1002 and EOF. This checks reply ordering separately
+from the one-byte writes in Autobahn.
+
 ## Reproduce on Linux
 
 Build the [Rattle and hosted targets](README.md#tests), then run the

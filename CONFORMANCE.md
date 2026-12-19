@@ -28,6 +28,8 @@ and [proof steps](wire-core/proofs/Lib.antt) are part of the build.
 | [Streaming header](wire-core/src/fragments/streaming.rt) | Bounds the declared total by the configured limit, checks the mask bit and key positions, and relates the 63-bit length to the eight big-endian wire bytes. |
 | [Stream consume, fill and chunk](wire-core/src/fragments/streaming.rt) | A zero count preserves state. A positive read accounts for the header, mask phase, payload and unread bytes. A completed stream exposes its final window and rejects another read until reset. |
 | [Chunk echo](wire-core/src/fragments/streaming.rt) | Success writes the exact opcode, FIN bit, canonical length and payload, retaining earlier output and unused storage. Failure leaves the stored bytes unchanged. |
+| [Stream dispatch](wire-core/src/fragments/streaming/dispatch.rt) | Success bounds the cursor. Waiting preserves decoder state and produces no delivery. A delivery implies positive progress and carries the ready chunk or completed whole message. Errors preserve the cursor. |
+| [Batch handling](wire-core/src/batch.rt) | Early flush requires a proper input prefix, an open batch and more than 12,032 queued bytes. Native compaction retains the exact unread suffix and its length. |
 
 ## Stream conservation
 
@@ -64,20 +66,35 @@ prefix and retains the incomplete scalar for the next read.
    byte count. `frame` then shows that decoding the reconstructed payload
    in one pass with its header mask gives the same bytes as streaming,
    accounting for the incoming and outgoing pending suffixes.
+5. For consecutive data reads in one input batch, `partition` proves
+   that the consumed wire prefix followed by the retained suffix equals
+   the original batch. `progress` bounds the number of positive reads by
+   the length of the consumed prefix.
 
-**Caller obligations.** Retain unconsumed input and advance by exactly
-the returned count. Observe a delivery once after a positive read.
-Keep controls between data frames, stop on Close or error, and reset
-after the final delivery. The theorem assumes these rules. The actual
-dispatcher, handler callbacks, socket scheduling and short writes are
-covered by executable tests. An interrupted message can already have
-delivered a prefix.
+**Delivery boundary.** The [server](wire-server/src/lib.rt) uses
+`Stream::dispatch` for fragmented and oversized messages. Its `Read`
+witness uses the suffix at the old cursor and the difference between
+the new and old cursors. A wait cannot replay an earlier chunk. A
+positive step cannot skip a ready window. The resulting `Delivery` has
+private fields and implements neither `Drop` nor `Copy`. A visitor consumes
+it. The type checker rejects discarding it or visiting it twice.
+
+**Caller obligations.** Pass the same batch and advanced cursor to the
+next step, handle controls only at frame boundaries, stop on Close or
+error, and reset after the final delivery. The native compaction proof
+covers the bytes carried into the next batch. The C host uses its own
+tested compaction path. The proofs do not cover the outer loop, the
+visitor's calls into application code, scheduling or socket writes.
+An interrupted message may already have delivered a prefix.
 
 [Codec tests](tests/codecs/src/main.rt) sweep all 8,210 positions for
 splitting a two-frame, 8,193-byte text message into two reads. Two
 four-byte scalars cross output boundaries. [Socket tests](check_conformance.py)
 withhold reads during an 8 MiB transfer, check another peer's progress,
-then compare all 2,048 response frames on each backend.
+then compare all 2,048 response frames on each backend. A separate
+[handler test](check_handlers.py) interleaves 2,048 ordinary and
+reassembled replies with 16 streamed messages. It checks the byte count
+and cumulative callback serial after each three-window message.
 
 The proofs constrain successful results and specific failures. Acceptance
 of all valid inputs, UTF-8 validity across every streamed delivery, HTTP
@@ -120,7 +137,7 @@ Host grammar validation.
 Run `./test.sh` with the [Linux toolchain](README.md#tests). It builds the
 library, tests the native server and both hosted loops, and runs
 [proof mutations](check_proof.py) in isolated copies. Each mutation must
-fail its expected proof diagnostic. A compiler failure alone does not pass.
+trigger its expected proof or type diagnostic. A compiler failure alone does not pass.
 
 `python3 -B check_conformance.py` runs the compatibility cases against
 already-built servers. Python's HTTP client always runs. The independent
