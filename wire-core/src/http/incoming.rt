@@ -5,6 +5,7 @@ use crate::{fields, handshake, request, scan};
 
 #[total]
 fn decide(block: &[u8]) -> Option<(bool, Option<Accept>)>
+    ensures exact { result ≢ None ↔ specs.ValidBlock block.now }
     ensures decision {
         (pair : _) → result ≡ Some pair → specs.Decision block.now pair.0 (pair.1 ≢ None)
     }
@@ -24,6 +25,7 @@ fn decide(block: &[u8]) -> Option<(bool, Option<Accept>)>
 #[total]
 fn complete(bytes: &[u8]) -> Option<Request<'_>>
     requires { specs.terminator bytes.now (length bytes.now) }
+    ensures exact { result ≢ None ↔ specs.ValidHeader bytes.now }
     ensures parsed {
         (req : _) → result ≡ Some req → (req.consumed ≡ length bytes.now) ×
         specs.Request bytes.now req.target.now req.close (req.accept ≢ None)
@@ -45,6 +47,7 @@ pub fn parse(bytes: &[u8]) -> Result<Option<Request<'_>>, ()>
         (req : _) (end : ℕ) → result ≡ Ok (Some req) → specs.terminator bytes.now end →
         req.consumed ≤ end
     }
+    ensures exact { ((req : _) × (result ≡ Ok (Some req))) ↔ specs.Accepts bytes.now }
     ensures wait {
         result ≡ Ok None ↔ (length bytes.now < 8192) ×
           ((end : ℕ) → ¬ (specs.terminator bytes.now end))

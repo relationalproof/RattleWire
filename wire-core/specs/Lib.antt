@@ -321,3 +321,26 @@ Request header target close upgrade =
   (end : ℕ) × Head (take (length header - 2) header) end ×
   (target ≡ targetBytes (take end (take (length header - 2) header))) ×
   Decision (drop (end + 1) (take (length header - 2) header)) close upgrade
+
+-- Only a version-13 upgrade candidate needs a canonical nonce.
+-- Unsupported versions and Connection: close remain ordinary GETs.
+abbrev pub Candidate : List ℕ → Type 0
+Candidate block =
+  Seen block (length block) websocket × Seen block (length block) connection ×
+  (¬ Seen block (length block) closing) × Seen block (length block) version13
+
+abbrev pub ValidBlock : List ℕ → Type 0
+ValidBlock block =
+  Clean block (length block) × Seen block (length block) hostField ×
+  (Candidate block → (k : RefValue (List ℕ)) × Seen block (length block) (keyField k.now) × nonce k.now)
+
+-- The final empty line belongs to the terminator, not the field block.
+abbrev pub ValidHeader : List ℕ → Type 0
+ValidHeader header =
+  (end : ℕ) × Head (take (length header - 2) header) end ×
+  ValidBlock (drop (end + 1) (take (length header - 2) header))
+
+abbrev pub Accepts : List ℕ → Type 0
+Accepts bytes =
+  (end : ℕ) × terminator bytes end × ((j : ℕ) → terminator bytes j → end ≤ j) ×
+  ValidHeader (take end bytes)

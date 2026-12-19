@@ -1,6 +1,11 @@
 from RattleGenerated.Prelude use ThisTarget
 mod proofs ⦃this_target : ThisTarget⦄ where
 
+from Rattle.wire_core.crate.needs use http-incoming-decide-returns-in_err-select-clause-exact-goal,
+    http-incoming-decide-returns-clause-exact-goal, http-incoming-complete-returns-clause-exact-goal
+from RattleGenerated.Prelude use true, false, Some
+
+
 from Rattle.wire_core.crate.needs use http-incoming-parse-complete-requires-goal, http-incoming-decide-returns-clause-decision-goal
 from Rattle.wire_core.crate.needs use fields-parse-returns-in_err-push-clause-exact-goal, fields-parse-lines-preserved-goal, fields-parse-returns-clause-summary-goal
 from Rattle.wire_core.specs use Admit, Clean, anyKey, Entry, Query, Seen, Line, hostField, versionField, version13, keyField, websocket, connection, closing
@@ -399,3 +404,41 @@ http-incoming-decide-returns-clause-decision known pair ok =
              (summary.4.1 ready.1) (summary.5.1 ready.2) (grind (summary.6, ready.3))
              (summary.2.1 ready.4) ((summary.3 key.0).1 key.1) key.2
       in grind_qf))
+-- If selection failed despite a Host, the ordinary GET rule excludes
+-- every non-candidate. A valid block would then supply the missing key.
+pub http-incoming-decide-returns-in_err-select-clause-exact {𝓁} : http-incoming-decide-returns-in_err-select-clause-exact-goal {𝓁}
+http-incoming-decide-returns-in_err-select-clause-exact known =
+  (grind_qf, λ valid.
+    let summary = known.parse-fields.ensures.summary known.in_ok-fields.field-0 known.in_ok-fields.is
+    in let h : known.is_some.result ≡ true = grind (summary.0.1 valid.1)
+    in let ordinary = known.select.ensures.ordinary h
+    in let fields = known.in_ok-fields.field-0
+    in let up : fields.upgrade ≡ true = grind ordinary
+    in let conn : fields.connection ≡ true = grind ordinary
+    in let keep : fields.close ≡ false = grind ordinary
+    in let ver : fields.version ≡ Some true = grind ordinary
+    in let key = valid.2 (summary.4.0 up, summary.5.0 conn, (λ c. grind (summary.6.1 c)), summary.2.0 ver)
+    in let issued = known.select.ensures.eligible key.0 h up conn keep ver ((summary.3 key.0).1 key.1) key.2
+    in grind_qf)
+
+pub http-incoming-decide-returns-clause-exact {𝓁} : http-incoming-decide-returns-clause-exact-goal {𝓁}
+http-incoming-decide-returns-clause-exact known =
+  let summary = known.parse-fields.ensures.summary known.in_ok-fields.field-0 known.in_ok-fields.is
+  in ((λ ok. (known.parse-fields.ensures.exact.0 (grind_qf), summary.0.0 (grind_qf),
+    λ cand. elim known.match-select.branch [
+      | inl way ↦
+          let required = known.select.ensures.required way.in-Some.field-0 (grind_qf)
+          in let key = required.6
+          in (key.0, (summary.3 key.0).0 key.1, key.2)
+      | inr way ↦
+          let upgraded = known.select.ensures.candidate (summary.4.1 cand.0)
+                (summary.5.1 cand.1) (grind (summary.6, cand.2)) (summary.2.1 cand.3)
+          in grind_qf
+    ])), grind_qf)
+
+pub http-incoming-complete-returns-clause-exact {𝓁} : http-incoming-complete-returns-clause-exact-goal {𝓁}
+http-incoming-complete-returns-clause-exact known =
+  let head = known.split-target.ensures.exact known.in_ok-target.field-0 known.in_ok-target.is
+  in let block = known.decide-close.ensures.exact.0 (grind_qf)
+  in let slice : known.index.result.now ≡ take (length known.args.bytes.now - 2) known.args.bytes.now = grind_qf
+  in ((λ ok. (head.0, rw slice at head.1, rw (head.3, slice) at block)), grind_qf)
