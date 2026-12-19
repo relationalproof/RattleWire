@@ -3,6 +3,7 @@ import socket
 import struct
 import subprocess
 import time
+from contextlib import ExitStack
 from pathlib import Path
 from select import select
 
@@ -76,6 +77,31 @@ def numbered(i):
     return i.to_bytes(4, "big") + b"*" * 4092
 
 
+def check_timer_batch(addr, proc):
+    # Cancel alternating queue entries and expire the others together.
+    # Keeping all clients open rules out cleanup by client disconnect.
+    fds = Path(f"/proc/{proc.pid}/fd")
+    initial = len(list(fds.iterdir()))
+    with ExitStack() as stack:
+        peers = [stack.enter_context(connect(addr)) for _ in range(128)]
+        for s in peers:
+            upgrade(s)
+        for s in peers:
+            s.sendall(frame(129, b"close"))
+        for s in peers:
+            expect(s, 136, struct.pack(">H", 1008))
+        for s in peers[::2]:
+            s.sendall(frame(136, b""))
+        for s in peers[1::4]:
+            s.sendall(frame(137, b"late"))
+        for s in peers[::2] + peers[1::2]:
+            assert s.recv(1) == b""
+        deadline = time.monotonic() + 1
+        while len(list(fds.iterdir())) > initial and time.monotonic() < deadline:
+            time.sleep(.005)
+        assert len(list(fds.iterdir())) == initial
+
+
 def check_tcp_drain(addr, proc):
     # Isolate the transport from all other connections. The read side
     # stays alive after FIN only until EOF, one buffer or the deadline.
@@ -99,7 +125,10 @@ def check_tcp_drain(addr, proc):
                 time.sleep(.005)
             assert len(list(fds.iterdir())) < live
             elapsed = time.monotonic() - start
-            assert elapsed < .4 if send_tail else .4 <= elapsed < 1.5
+            if send_tail:
+                assert elapsed < .4
+            else:
+                assert .4 <= elapsed < 1.5
 
 
 def check_close_wait(addr):
@@ -168,6 +197,7 @@ def check_probe(workers, port=None, binary=PROBE):
     with server(binary, workers=workers, mode=None if port is None else str(port)) as (addr, proc):
         if port:
             assert addr[1] == port
+        check_timer_batch(addr, proc)
         check_tcp_drain(addr, proc)
         check_close_wait(addr)
         for route in (b"/error", b"/oversize"):
