@@ -1,0 +1,171 @@
+use crate::{limits, mask, Output};
+
+#[derive(Clone, Copy)]
+pub enum Opcode {
+    Text,
+    Binary,
+    Close,
+    Ping,
+    Pong,
+}
+
+pub struct Frame<'a> {
+    pub opcode: Opcode,
+    pub payload: &'a [u8],
+    pub consumed: usize,
+}
+
+struct Header {
+    op: u8,
+    start: usize,
+    end: usize,
+    key: [u8; 4],
+}
+
+#[inline]
+fn header(buf: &[u8]) -> Result<Option<Header>, u16> {
+    if buf.len() < 2 {
+        return Ok(None);
+    }
+    let op = buf[0];
+    let tag = buf[1] & 127;
+    if buf[1] < 128
+        || !matches!(op, 129 | 130 | 136 | 137 | 138)
+        || (op >= 136 && tag > 125)
+        || (op == 136 && tag == 1)
+    {
+        return Err(1002);
+    }
+    if tag == 127 {
+        return Err(1009);
+    }
+    let size = if tag == 126 {
+        if buf.len() < 4 {
+            return Ok(None);
+        }
+        u16::from_be_bytes([buf[2], buf[3]]) as usize
+    } else {
+        tag as usize
+    };
+    let end = limits::frame_size(size, tag == 126);
+    if end == 0 {
+        return Err(if size > 4096 { 1009 } else { 1002 });
+    }
+    if buf.len() < end {
+        return Ok(None);
+    }
+    let start = end - size;
+    let k = start - 4;
+    let key = [buf[k], buf[k + 1], buf[k + 2], buf[k + 3]];
+    Ok(Some(Header { op, start, end, key }))
+}
+
+fn validate(op: u8, data: &[u8]) -> Result<(), u16> {
+    if op == 129 && std::str::from_utf8(data).is_err() {
+        return Err(1007);
+    }
+    if op == 136 && !data.is_empty() {
+        if data.len() < 2 {
+            return Err(1002);
+        }
+        let code = u16::from_be_bytes([data[0], data[1]]);
+        if code < 1000 || matches!(code, 1004 | 1005 | 1006)
+            || (code > 1014 && code < 3000) || code >= 5000
+        {
+            return Err(1002);
+        }
+        if std::str::from_utf8(&data[2..]).is_err() {
+            return Err(1007);
+        }
+    }
+    Ok(())
+}
+
+/// Decode one complete masked client frame in place. Incomplete input is
+/// untouched. A protocol error returns a close code and is terminal.
+pub fn decode(buf: &mut [u8]) -> Result<Option<Frame<'_>>, u16> {
+    let h = match header(buf)? {
+        Some(h) => h,
+        None => return Ok(None),
+    };
+    let opcode = match h.op {
+        129 => Opcode::Text,
+        130 => Opcode::Binary,
+        136 => Opcode::Close,
+        137 => Opcode::Ping,
+        _ => Opcode::Pong,
+    };
+    let payload = &mut buf[h.start..h.end];
+    mask::apply(payload, h.key);
+    validate(h.op, payload)?;
+    Ok(Some(Frame { opcode, payload, consumed: h.end }))
+}
+
+/// Append one unmasked final server frame. False means invalid content
+/// or insufficient output space. Discard the batch in either case.
+pub fn encode(out: &mut Output<'_>, opcode: Opcode, payload: &[u8]) -> bool {
+    let op = match opcode {
+        Opcode::Text => 129,
+        Opcode::Binary => 130,
+        Opcode::Close => 136,
+        Opcode::Ping => 137,
+        Opcode::Pong => 138,
+    };
+    let size = payload.len();
+    if size > 4096 || (op >= 136 && size > 125) || validate(op, payload).is_err() {
+        return false;
+    }
+    if size <= 125 {
+        out.extend_from_slice(&[op, size as u8]);
+    } else {
+        out.extend_from_slice(&[op, 126]);
+        out.extend_from_slice(&(size as u16).to_be_bytes());
+    }
+    out.extend_from_slice(payload);
+    !out.overflowed()
+}
+
+/// Optimized client-to-server binary frame conversion for the reference
+/// server. An inline reply occupies buf[4..consumed], otherwise use out.
+pub struct Forward {
+    pub consumed: usize,
+    pub inline: bool,
+}
+
+#[inline]
+pub fn forward_binary(buf: &mut [u8], out: &mut Output<'_>) -> Result<Option<Forward>, u16> {
+    let h = match header(buf)? {
+        Some(h) => h,
+        None => return Ok(None),
+    };
+    if h.op != 130 {
+        return Err(1002);
+    }
+    let tag = buf[1] & 127;
+    let inline = buf.len() == h.end && out.len == 0;
+    if inline {
+        mask::apply(&mut buf[h.start..h.end], h.key);
+        buf[4] = 130;
+        buf[5] = tag;
+        if tag == 126 {
+            buf[6] = buf[2];
+            buf[7] = buf[3];
+        }
+    } else {
+        let length = h.end - 4;
+        if length > out.bytes.len() - out.len {
+            out.overflow = true;
+            return Err(1011);
+        }
+        let dst = &mut out.bytes[out.len..out.len + length];
+        dst[0] = 130;
+        dst[1] = tag;
+        if tag == 126 {
+            dst[2] = buf[2];
+            dst[3] = buf[3];
+        }
+        mask::decode_into(&buf[h.start..h.end], &mut dst[h.start - 4..], h.key);
+        out.len += length;
+    }
+    Ok(Some(Forward { consumed: h.end, inline }))
+}

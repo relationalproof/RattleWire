@@ -5,6 +5,7 @@ pub mod http;
 pub mod limits;
 mod mask;
 pub mod protocol;
+pub mod websocket;
 
 // Each call writes into storage owned by the caller. On overflow, discard
 // the entire response and close instead of sending a partial frame.

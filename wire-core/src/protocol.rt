@@ -1,4 +1,5 @@
-use crate::{http, limits};
+use crate::http;
+use crate::websocket::{self, Opcode};
 pub use crate::Output;
 
 #[derive(Clone, Copy)]
@@ -37,106 +38,40 @@ fn http_request(mode: &mut Mode, buf: &[u8], out: &mut Output<'_>) -> usize {
 }
 
 fn close(mode: &mut Mode, out: &mut Output<'_>, code: u16) -> usize {
-    out.extend_from_slice(&[136, 2]);
-    out.extend_from_slice(&code.to_be_bytes());
+    websocket::encode(out, Opcode::Close, &code.to_be_bytes());
     *mode = Mode::Closing;
     0
 }
 
 fn frame(mode: &mut Mode, buf: &mut [u8], out: &mut Output<'_>, inline: &mut bool) -> usize {
-    if buf.len() < 2 {
-        return 0;
+    if buf[0] == 130 {
+        return match websocket::forward_binary(buf, out) {
+            Ok(Some(reply)) => {
+                *inline = reply.inline;
+                reply.consumed
+            }
+            Ok(None) => 0,
+            Err(code) => close(mode, out, code),
+        };
     }
-    let op = buf[0];
-    let tag = buf[1] & 127;
-    if buf[1] < 128
-        || !matches!(op, 129 | 130 | 136 | 137 | 138)
-        || (op >= 136 && tag > 125)
-        || (op == 136 && tag == 1)
-    {
-        return close(mode, out, 1002);
-    }
-    if tag == 127 {
-        return close(mode, out, 1009);
-    }
-    let size = if tag == 126 {
-        if buf.len() < 4 {
-            return 0;
-        }
-        u16::from_be_bytes([buf[2], buf[3]]) as usize
-    } else {
-        tag as usize
+    let frame = match websocket::decode(buf) {
+        Ok(Some(frame)) => frame,
+        Ok(None) => return 0,
+        Err(code) => return close(mode, out, code),
     };
-    let end = limits::frame_size(size, tag == 126);
-    if end == 0 {
-        return close(mode, out, if size > 4096 { 1009 } else { 1002 });
-    }
-    if buf.len() < end {
-        return 0;
-    }
-    if op == 138 {
-        return end;
-    }
-    let start = end - size;
-    let mask = start - 4;
-    let key = [buf[mask], buf[mask + 1], buf[mask + 2], buf[mask + 3]];
-    // For a final binary frame with no earlier replies, reuse the four
-    // bytes freed by the mask. The new header always starts at offset 4.
-    if op == 130 && buf.len() == end && out.len == 0 {
-        crate::mask::apply(&mut buf[start..end], key);
-        buf[4] = op;
-        buf[5] = tag;
-        if tag == 126 {
-            buf[6] = buf[2];
-            buf[7] = buf[3];
+    let reply = match frame.opcode {
+        Opcode::Ping => Opcode::Pong,
+        Opcode::Pong => return frame.consumed,
+        Opcode::Close => {
+            *mode = Mode::Closing;
+            Opcode::Close
         }
-        *inline = true;
-        return end;
-    }
-    if op == 130 {
-        let length = end - 4;
-        if length > out.bytes.len() - out.len {
-            out.overflow = true;
-            return 0;
-        }
-        let dst = &mut out.bytes[out.len..out.len + length];
-        dst[0] = op;
-        dst[1] = tag;
-        if tag == 126 {
-            dst[2] = buf[2];
-            dst[3] = buf[3];
-        }
-        crate::mask::decode_into(&buf[start..end], &mut dst[start - 4..], key);
-        out.len += length;
-        return end;
-    }
-    crate::mask::apply(&mut buf[start..end], key);
-    let data = &buf[start..end];
-    if op == 129 && std::str::from_utf8(data).is_err() {
-        return close(mode, out, 1007);
-    }
-    if op == 136 {
-        if size >= 2 {
-            let code = u16::from_be_bytes([data[0], data[1]]);
-            if code < 1000
-                || matches!(code, 1004 | 1005 | 1006)
-                || (code > 1014 && code < 3000)
-                || code >= 5000
-            {
-                return close(mode, out, 1002);
-            }
-            if std::str::from_utf8(&data[2..]).is_err() {
-                return close(mode, out, 1007);
-            }
-        }
+        op => op,
+    };
+    if !websocket::encode(out, reply, frame.payload) {
         *mode = Mode::Closing;
     }
-    out.extend_from_slice(&[if op == 137 { 138 } else { op }, tag]);
-    if tag == 126 {
-        out.extend_from_slice(&buf[2..4]);
-    }
-    out.extend_from_slice(data);
-    end
+    frame.consumed
 }
 
 // Process coalesced requests. Leave an incomplete suffix for the next read.
@@ -150,7 +85,7 @@ pub fn consume(mode: &mut Mode, buf: &mut [u8], out: &mut Output<'_>) -> (usize,
             Mode::Open => frame(mode, &mut buf[used..], out, &mut inline),
             Mode::Closing => break,
         };
-        if out.overflow {
+        if out.overflowed() {
             *mode = Mode::Closing;
             break;
         }
