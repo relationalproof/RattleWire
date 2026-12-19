@@ -1,5 +1,9 @@
 from RattleGenerated.Prelude use ThisTarget
 mod proofs ⦃this_target : ThisTarget⦄ where
+from Rattle.wire_core.crate.needs use fragments-streaming-impl-Stream-consume-returns-then-total-le4096-clause-accepts-goal
+from Rattle.wire_core.crate.needs use fragments-streaming-impl-Stream-consume-returns-then-limit-le4096-clause-accepts-goal
+from Rattle.wire_core.crate.needs use fragments-streaming-impl-Stream-consume-returns-in_default-clause-accepts-goal
+from Rattle.wire_core.crate.needs use fragments-streaming-impl-Stream-consume-returns-in-Ok-clause-accepts-goal
 
 from Rattle.wire_core.crate.needs use fragments-streaming-impl-Stream-consume-returns-clause-window-goal
 from Rattle.wire_core.crate.needs use fragments-impl-Assembly-consume-returns-clause-window-goal, fragments-streaming-impl-Stream-fill-returns-clause-window-goal
@@ -639,3 +643,30 @@ pub fragments-streaming-impl-Stream-consume-returns-clause-window {𝓁} : fragm
 fragments-streaming-impl-Stream-consume-returns-clause-window known n ok old =
   let step = known.in-Ok-fill
   in (grind, (grind, λ text. grind (utf8_empty, known.fill.ensures.window step.field-0 step.is)))
+
+pub fragments-streaming-impl-Stream-consume-returns-in-Ok-clause-accepts {𝓁} : fragments-streaming-impl-Stream-consume-returns-in-Ok-clause-accepts-goal {𝓁}
+fragments-streaming-impl-Stream-consume-returns-in-Ok-clause-accepts known size frame op live boundary fresh bound small =
+  grind (auto, byte_at, known.consume.ensures.accepts size frame, known.consume.ensures.overflow size frame)
+
+pub fragments-streaming-impl-Stream-consume-returns-in_default-clause-accepts {𝓁} : fragments-streaming-impl-Stream-consume-returns-in_default-clause-accepts-goal {𝓁}
+fragments-streaming-impl-Stream-consume-returns-in_default-clause-accepts known size frame op live boundary fresh bound small =
+  grind (auto, byte_at, known.consume.ensures.accepts size frame, known.consume.ensures.overflow size frame)
+
+pub fragments-streaming-impl-Stream-consume-returns-then-limit-le4096-clause-accepts {𝓁} : fragments-streaming-impl-Stream-consume-returns-then-limit-le4096-clause-accepts-goal {𝓁}
+fragments-streaming-impl-Stream-consume-returns-then-limit-le4096-clause-accepts known size frame op live boundary fresh bound small =
+  elim known.after-if-not-is_empty.branch [
+    | inl way ↦ absurd (grind (auto, byte_at))
+    | inr way ↦ absurd (grind (auto, way.consume.ensures.accepts size frame))
+  ]
+
+pub fragments-streaming-impl-Stream-consume-returns-then-total-le4096-clause-accepts {𝓁} : fragments-streaming-impl-Stream-consume-returns-then-total-le4096-clause-accepts-goal {𝓁}
+fragments-streaming-impl-Stream-consume-returns-then-total-le4096-clause-accepts known size frame op live boundary fresh bound small =
+  let same : known.if-total-eq0.self-parts ≡ known.args.self.old.parts = grind
+  in let fits = known.header.ensures.accepts size frame (rw same op) (grind) (grind auto)
+  in elim known.if-total-eq0.branch [
+    | inl path ↦ elim path.after-if-not-is_empty.branch [
+      | inl way ↦ absurd (grind (auto, byte_at))
+      | inr way ↦ absurd (grind (auto, way.consume.ensures.accepts size frame))
+    ]
+    | inr path ↦ absurd (grind auto)
+  ]

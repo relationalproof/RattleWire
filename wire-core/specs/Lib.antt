@@ -443,3 +443,37 @@ TextWindow kind checked bytes =
 abbrev pub StreamWindow : ℕ → ℕ → ℕ → List ℕ → Type 0
 StreamWindow total kind checked bytes =
   (kind ≡ 0 → total ≡ 0) × TextWindow kind checked bytes
+
+-- Data headers at a frame boundary. The mask must be present, but
+-- a peer may send the payload later. Read the length directly off the wire.
+abbrev pub FrameSize : List ℕ → ℕ → Type 0
+FrameSize xs size =
+  let tag = lengthTag xs
+  in (128 ≤ get_or xs 1 0) ×
+    (((tag ≤ 125) × (6 ≤ length xs) × (size ≡ tag)) ⊎
+     ((tag ≡ 126) × (8 ≤ length xs) × (126 ≤ size) × (size ≡ word16 xs 2)) ⊎
+     ((tag ≡ 127) × (14 ≤ length xs) × (65536 ≤ size) × (size < 9223372036854775808) ×
+       (size ≡ of_big_endian (get_or xs 2 0 ∷ get_or xs 3 0 ∷ get_or xs 4 0 ∷ get_or xs 5 0 ∷
+                              get_or xs 6 0 ∷ get_or xs 7 0 ∷ get_or xs 8 0 ∷ get_or xs 9 0 ∷ []))))
+
+abbrev pub FragmentOp : List ℕ → ℕ → Type 0
+FragmentOp xs kind =
+  let op = opByte xs in
+  ((kind ≡ 0) × ((op ≡ 1) ⊎ (op ≡ 2))) ⊎
+  ((kind ≢ 0) × ((op ≡ 0) ⊎ (op ≡ 128)))
+
+abbrev pub DataOp : List ℕ → ℕ → Type 0
+DataOp xs kind =
+  FragmentOp xs kind ⊎ ((kind ≡ 0) × ((opByte xs ≡ 129) ⊎ (opByte xs ≡ 130)))
+
+abbrev pub Assembled : ℕ → ℕ → ℕ → ℕ → Type 0
+Assembled kind used end checked =
+  (kind ≤ 2) × (checked ≤ used) × (used ≤ end) × (end ≤ 4096) × (kind ≡ 0 → end ≡ 0)
+
+-- State needed for forward progress. A full window in the middle
+-- of a frame must release enough bytes to make room on the next call.
+abbrev pub Live : ℕ → ℕ → Bool → ℕ → ℕ → ℕ → ℕ → Type 0
+Live total remaining ready kind used end checked =
+  ((total ≡ 0) × (remaining ≡ 0) × (ready ≡ false) × Assembled kind used end checked) ⊎
+  ((4096 < total) × (kind ≢ 0) × (kind ≤ 2) × (checked ≤ used) × (used ≤ 4096) ×
+   (used ≤ checked + 3) × (remaining ≢ 0 → used ≡ 4096 → ready ≡ true))

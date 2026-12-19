@@ -63,6 +63,17 @@ struct Piece {
 // Parse the header alone. A message can span reads even inside one frame.
 #[total]
 fn piece(buf: &[u8], kind: u8, used: usize) -> Result<Option<Piece>, u16>
+    ensures accepts {
+        (size : ℕ) → specs.FrameSize buf.now size → specs.FragmentOp buf.now kind →
+        used + size ≤ 4096 → (p : _) × (result ≡ Ok (Some p)) × (p.next.end ≡ used + size)
+    }
+    ensures promote {
+        (size : ℕ) → specs.FrameSize buf.now size → specs.FragmentOp buf.now kind →
+        4096 < used + size → result ≡ Err 1009
+    }
+    ensures fin {
+        (p : _) → result ≡ Ok (Some p) → specs.opByte buf.now ≡ 128 → p.next.last ≡ true
+    }
     ensures fits {
         (p : _) → result ≡ Ok (Some p) →
         (p.head ≤ length buf.now) × (used ≤ p.next.end) × (p.next.end ≤ 4096)
@@ -264,6 +275,24 @@ impl Assembly {
         }
         ensures carry {
             (n : ℕ) → result ≡ Ok n → 0 < n → self.new.kind ≡ 1 → self.new.used ≤ self.new.checked + 3
+        }
+        ensures accepts {
+            (size : ℕ) → specs.FrameSize buf.now size → specs.FragmentOp buf.now self.old.kind →
+            specs.Assembled self.old.kind self.old.used self.old.end self.old.checked →
+            self.old.used ≡ self.old.end → self.old.last ≡ false → self.old.used + size ≤ 4096 →
+            (result ≡ Err 1007) ⊎ ((n : ℕ) × (result ≡ Ok n) × (0 < n) ×
+                (self.new.end ≡ self.old.used + size) × (specs.opByte buf.now ≡ 128 → self.new.last ≡ true))
+        }
+        ensures overflow {
+            (size : ℕ) → specs.FrameSize buf.now size → specs.FragmentOp buf.now self.old.kind →
+            specs.Assembled self.old.kind self.old.used self.old.end self.old.checked →
+            self.old.used ≡ self.old.end → self.old.last ≡ false → 4096 < self.old.used + size →
+            result ≡ Err 1009
+        }
+        ensures advances {
+            specs.Assembled self.old.kind self.old.used self.old.end self.old.checked →
+            self.old.used < self.old.end → 0 < length buf.now →
+            (result ≡ Err 1007) ⊎ ((n : ℕ) × (result ≡ Ok n) × (0 < n))
         }
         ensures promote { result ≡ Err 1009 → self.new ≡ self.old }
         ensures boundary { result ≡ Err 1009 → self.old.used ≡ self.old.end }

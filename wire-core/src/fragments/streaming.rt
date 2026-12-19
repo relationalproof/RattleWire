@@ -6,6 +6,7 @@ use crate::{framing, Output};
 ghost { from Rattle.core.specs.Numbers.Bits use big_endian };
 ghost { from native.List use get_elem? as at_byte };
 ghost { from Rattle.core.specs.Text.Utf8 use IsUtf8 };
+ghost { from native.Bool use eqb };
 ghost { from std.Bool use cond };
 
 #[derive(Clone, Copy)]
@@ -21,6 +22,14 @@ struct Header {
 // The subtraction is guarded even when the handler supplies u64::MAX.
 #[total]
 fn header(buf: &[u8], kind: u8, total: u64, limit: u64) -> Result<Option<Header>, u16>
+    ensures accepts {
+        (size : ℕ) → specs.FrameSize buf.now size → specs.DataOp buf.now kind →
+        kind ≤ 2 → total + size ≤ limit →
+        (h : _) × (result ≡ Ok (Some h)) × (h.size ≡ size)
+    }
+    ensures fin {
+        (h : _) → result ≡ Ok (Some h) → 128 ≤ specs.opByte buf.now → h.last ≡ true
+    }
     ensures bound {
         (h : _) → result ≡ Ok (Some h) →
         (h.head ≤ length buf.now) × (total + h.size ≤ limit) × (h.size < 9223372036854775808)
@@ -136,7 +145,13 @@ pub struct Chunk<'a> {
 impl Stream {
     #[total]
     pub fn new() -> Self
-        ensures window { specs.StreamWindow result.total result.parts.kind result.parts.checked result.parts.bytes }
+        ensures window {
+            specs.StreamWindow result.total result.parts.kind result.parts.checked result.parts.bytes
+        }
+        ensures live {
+            specs.Live result.total result.remaining result.ready result.parts.kind
+                result.parts.used result.parts.end result.parts.checked
+        }
         ensures idle {
             (result.total ≡ 0) × (result.remaining ≡ 0) × (result.first ≡ true) ×
             (result.ready ≡ false) × (result.parts.used ≡ 0) × (result.parts.end ≡ 0) ×
@@ -149,7 +164,13 @@ impl Stream {
     #[total]
     pub fn reset(&mut self)
         ensures boundary { (self.new.parts.end ≡ 0) × (self.new.parts.last ≡ false) }
-        ensures window { specs.StreamWindow self.new.total self.new.parts.kind self.new.parts.checked self.new.parts.bytes }
+        ensures window {
+            specs.StreamWindow self.new.total self.new.parts.kind self.new.parts.checked self.new.parts.bytes
+        }
+        ensures live {
+            specs.Live self.new.total self.new.remaining self.new.ready self.new.parts.kind
+                self.new.parts.used self.new.parts.end self.new.parts.checked
+        }
         ensures clear {
             (self.new.total ≡ 0) × (self.new.remaining ≡ 0) × (self.new.first ≡ true) ×
             (self.new.ready ≡ false) × (self.new.parts.used ≡ 0) × (self.new.parts.kind ≡ 0)
@@ -194,6 +215,34 @@ impl Stream {
             (n : ℕ) → result ≡ Ok n → 0 < n → self.new.total ≡ 0 →
             self.new.parts.last ≡ true → self.new.parts.used ≡ self.new.parts.end →
             self.new.parts.kind ≡ 1 → IsUtf8 (take self.new.parts.used self.new.parts.bytes)
+        }
+        ensures live {
+            (n : ℕ) → result ≡ Ok n →
+            specs.Live self.old.total self.old.remaining self.old.ready self.old.parts.kind
+                self.old.parts.used self.old.parts.end self.old.parts.checked →
+            specs.Live self.new.total self.new.remaining self.new.ready self.new.parts.kind
+                self.new.parts.used self.new.parts.end self.new.parts.checked
+        }
+        ensures advances {
+            specs.Live self.old.total self.old.remaining self.old.ready self.old.parts.kind
+                self.old.parts.used self.old.parts.end self.old.parts.checked →
+            self.old.total ≤ limit → 0 < specs.unread self.old.total self.old.remaining self.old.parts.end self.old.parts.used →
+            0 < length buf.now →
+            (result ≡ Err 1007) ⊎ ((n : ℕ) × (result ≡ Ok n) × (0 < n) ×
+              (self.new.parts.last ≡ self.old.parts.last) ×
+              (specs.unread self.new.total self.new.remaining self.new.parts.end self.new.parts.used + n ≡
+               specs.unread self.old.total self.old.remaining self.old.parts.end self.old.parts.used))
+        }
+        ensures accepts {
+            (size : ℕ) → specs.FrameSize buf.now size → specs.DataOp buf.now self.old.parts.kind →
+            specs.Live self.old.total self.old.remaining self.old.ready self.old.parts.kind
+                self.old.parts.used self.old.parts.end self.old.parts.checked →
+            specs.unread self.old.total self.old.remaining self.old.parts.end self.old.parts.used ≡ 0 →
+            self.old.parts.last ≡ false →
+            let total = cond (eqb self.old.total 0) self.old.parts.used self.old.total in
+            total + size ≤ limit → (total + size ≤ 4096 → specs.FragmentOp buf.now self.old.parts.kind) →
+            (result ≡ Err 1007) ⊎ ((n : ℕ) × (result ≡ Ok n) × (0 < n) ×
+              (128 ≤ specs.opByte buf.now → self.new.parts.last ≡ true))
         }
         ensures cursors {
             (n : ℕ) → result ≡ Ok n →
@@ -322,6 +371,17 @@ impl Stream {
             IsUtf8 (take self.new.parts.checked self.new.parts.bytes)
         }
         ensures carry { (n : ℕ) → result ≡ Ok n → self.new.parts.used ≤ self.new.parts.checked + 3 }
+        ensures advances {
+            0 < self.old.remaining → 0 < length bytes.now →
+            (self.old.ready ≡ true → self.old.parts.used ≤ self.old.parts.checked + 3) →
+            (self.old.ready ≡ false → self.old.parts.used < 4096) →
+            (result ≡ Err 1007) ⊎ ((n : ℕ) × (result ≡ Ok n) × (0 < n))
+        }
+        ensures capacity {
+            (n : ℕ) → result ≡ Ok n → self.new.remaining ≢ 0 → self.new.parts.used ≡ 4096 →
+            self.new.ready ≡ true
+        }
+        ensures code { (c : ℕ) → result ≡ Err c → c ≡ 1007 }
         ensures total_bytes { self.new.total ≡ self.old.total }
         ensures progress {
             (n : ℕ) → result ≡ Ok n → n < length bytes.now → self.new.remaining ≢ 0 →
