@@ -93,6 +93,11 @@ pub fn written(sent: &mut usize, total: usize, n: usize) -> bool
         result ≡ true → (0 < n) × (sent.new ≡ sent.old + n) × (sent.new ≤ total) ×
         (total - sent.old ≡ n + (total - sent.new))
     }
+    ensures bytes {
+        result ≡ true → (queue : List ℕ) → length queue ≡ total →
+        (take sent.new queue ≡ take sent.old queue ++ take n (drop sent.old queue)) ×
+        (drop sent.new queue ≡ drop n (drop sent.old queue))
+    }
     ensures rejected {
         result ≡ false → (sent.new ≡ sent.old) × ((n ≡ 0) ⊎ (total < sent.old + n))
     }

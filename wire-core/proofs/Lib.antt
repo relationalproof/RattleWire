@@ -1,6 +1,7 @@
 from RattleGenerated.Prelude use ThisTarget
 mod proofs ⦃this_target : ThisTarget⦄ where
 
+from Rattle.wire_core.crate.needs use connection-written-returns-clause-bytes-goal
 from Rattle.wire_core.crate.needs use connection-finish-returns-clause-fallback-goal
 from Rattle.wire_core.specs use close_payload
 from RattleGenerated.Prelude use [], ◌∷◌, inl, inr, refl
@@ -177,3 +178,12 @@ connection-finish-returns-clause-fallback known =
   let valid : close_payload (3 ∷ 243 ∷ []) =
         inr (1011, omega, refl, omega, omega, omega, omega, inl omega, omega, ([], tt, refl))
   in grind (valid, lengths)
+
+-- A successful short write transfers exactly the next prefix. Repeated
+-- steps therefore preserve the order of earlier replies and the Close.
+pub connection-written-returns-clause-bytes {𝓁} : connection-written-returns-clause-bytes-goal {𝓁}
+connection-written-returns-clause-bytes known ok queue size =
+  let before = known.args.sent.old
+  in let after = known.args.sent.new
+  in (grind (take-append-drop before (take after queue), drop-take before after queue, take-take, lengths),
+      grind (drop-drop known.args.n before queue))
