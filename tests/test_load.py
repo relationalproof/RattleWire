@@ -1,0 +1,103 @@
+"""Drive the real load CLI against a scripted TCP peer, including bad replies."""
+import base64
+import hashlib
+import json
+import socket
+import subprocess
+import unittest
+from contextlib import contextmanager
+
+from check import frame, headers, receive
+
+
+@contextmanager
+def load(size, batch=1, reconnect=False):
+    with socket.socket() as listener:
+        listener.bind(("127.0.0.1", 0))
+        listener.listen()
+        listener.settimeout(5)
+        cmd = ["build/load", "-port", str(listener.getsockname()[1]), "-c", "1",
+               "-time", "100ms", "-size", str(size), "-batch", str(batch)]
+        if reconnect:
+            cmd.append("-reconnect")
+        with subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE) as proc:
+            try:
+                yield listener, proc
+            finally:
+                if proc.poll() is None:
+                    proc.kill()
+                proc.wait(timeout=5)
+
+
+def handshake(sock, bad_token=False):
+    request = headers(sock)
+    assert request.startswith(b"GET /ws HTTP/1.1\r\n")
+    key = request.split(b"Sec-WebSocket-Key: ")[1].split(b"\r\n")[0]
+    assert len(base64.b64decode(key, validate=True)) == 16
+    digest = hashlib.sha1(key + b"258EAFA5-E914-47DA-95CA-C5AB0DC85B11").digest()
+    token = b"invalid" if bad_token else base64.b64encode(digest)
+    sock.sendall(b"HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\n"
+                 b"Connection: Upgrade\r\nSec-WebSocket-Accept: " + token + b"\r\n\r\n")
+
+
+def decode(sock, size, op=130):
+    assert receive(sock, 2) == bytes([op, 128 | min(size, 126)])
+    if size >= 126:
+        assert int.from_bytes(receive(sock, 2), "big") == size
+    mask = receive(sock, 4)
+    return bytes(b ^ mask[i % 4] for i, b in enumerate(receive(sock, size)))
+
+
+class LoadTests(unittest.TestCase):
+    def test_extended_batches(self):
+        with load(126, batch=3) as (listener, proc):
+            with listener.accept()[0] as sock:
+                sock.settimeout(5)
+                handshake(sock)
+                seq = 0
+                while sock.recv(1, socket.MSG_PEEK):
+                    replies = bytearray()
+                    for _ in range(3):
+                        payload = decode(sock, 126)
+                        seq = (seq + 1) % 256
+                        self.assertEqual(payload[0], seq)
+                        replies.extend(frame(130, payload, masked=False))
+                    sock.sendall(replies)
+            stdout, stderr = proc.communicate(timeout=5)
+            self.assertEqual(proc.returncode, 0, stderr)
+            row = json.loads(stdout)
+            self.assertGreater(row["batches"], 0)
+            self.assertEqual(row["count"], 3 * row["batches"])
+            self.assertAlmostEqual(row["rps"], row["count"] / row["elapsed"])
+            self.assertLessEqual(row["p50_us"], row["p95_us"])
+            self.assertLessEqual(row["p95_us"], row["p99_us"])
+
+    def test_invalid_replies_never_produce_a_rate(self):
+        for case, message in [("http", b"wrong echo"), ("token", b"Sec-WebSocket-Accept"),
+                              ("last frame", b"wrong echo"), ("close", b"bad close")]:
+            with self.subTest(case=case), load(0 if case == "http" else 64,
+                                               batch=2 if case == "last frame" else 1,
+                                               reconnect=case == "close") as (listener, proc):
+                with listener.accept()[0] as sock:
+                    sock.settimeout(5)
+                    if case == "http":
+                        self.assertTrue(headers(sock).startswith(b"GET /health HTTP/1.1"))
+                        sock.sendall(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nNO")
+                    else:
+                        handshake(sock, bad_token=case == "token")
+                        if case == "last frame":
+                            first, last = decode(sock, 64), decode(sock, 64)
+                            self.assertNotEqual(first, last)
+                            sock.sendall(frame(130, first, False) * 2)
+                        elif case == "close":
+                            sock.sendall(frame(130, decode(sock, 64), False))
+                            decode(sock, 0, 136)
+                            sock.sendall(b"\x8a\x00")
+                stdout, stderr = proc.communicate(timeout=5)
+                self.assertNotEqual(proc.returncode, 0)
+                self.assertEqual(stdout, b"")
+                self.assertIn(message, stderr)
+
+
+if __name__ == "__main__":
+    unittest.main()
