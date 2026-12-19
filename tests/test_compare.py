@@ -153,3 +153,32 @@ class ProfileTests(unittest.TestCase):
             summarize(self.data)
         self.data["rows"][0]["fragmented"] = True
         self.assertEqual(len(summarize(self.data)), 2)
+
+    def test_fragment_trials_separate_server_and_workload_changes(self):
+        def read(name):
+            run = json.loads(Path("results", "fragment-" + name + ".json").read_text())
+            self.assertEqual(len(run["rows"]), 24)
+            self.assertEqual(len(summarize(run)), 6)
+            hashes = run["sha256"]
+            self.assertEqual(hashes["before"]["load"], hashes["after"]["load"])
+            for version in ("before", "after"):
+                snapshots = run["memory_kib"][version]
+                active = run.get("fragment_both") or (version == "after" and run.get("fragment_after"))
+                self.assertEqual("assembling" in snapshots, bool(active))
+                self.assertEqual("completed" in snapshots, bool(active))
+                self.assertEqual(snapshots["connections"], 512)
+            return hashes
+
+        control = read("control")
+        initial = read("pair")
+        reuse = read("reuse")
+        final = read("final")
+        regular = read("regular")
+        self.assertEqual(initial["before"], initial["after"])
+        self.assertEqual(final["before"], final["after"])
+        self.assertEqual(reuse["before"], initial["after"])
+        self.assertEqual(reuse["after"], final["after"])
+        self.assertEqual(regular["after"], final["after"])
+        for binary in ("ws_echo", "ws_ring"):
+            self.assertEqual(control["before"][binary], regular["before"][binary])
+            self.assertEqual(control["after"][binary], initial["after"][binary])
