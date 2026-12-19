@@ -92,6 +92,16 @@ def websocket_cases(addr):
                 expect(s, 136, (1002).to_bytes(2, "big"))
             assert s.recv(1) == b""
 
+    # Preserve earlier replies when the next frame has RSV1 set.
+    # No control frame or application data after the error may be dispatched.
+    with connect(addr) as s:
+        upgrade(s)
+        text = b"Hello, world!"
+        s.sendall(frame(129, text) + frame(193, text) + frame(137, b"ignored"))
+        expect(s, 129, text)
+        expect(s, 136, (1002).to_bytes(2, "big"))
+        assert s.recv(1) == b""
+
     # RFC 6455 section 5.7 and a mixed run across all SIMD tail widths.
     with connect(addr) as s:
         upgrade(s, bytes.fromhex("81 85 37 fa 21 3d 7f 9f 4d 51 58"))
