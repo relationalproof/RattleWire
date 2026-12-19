@@ -317,6 +317,45 @@ across the CPU. Neither count measures packets or CPU time. The
 peaks provide a lead for diagnosis without identifying the source
 of every tick.
 
+### Selecting different physical cores
+
+On the same Linux host, run the [selector](select_cores.py) before
+reserving CPUs. The following example leaves CPU 0 for the observers
+and excludes the previous worker and client on CPUs 1 and 2. It also
+excludes every online SMT sibling of those three CPUs.
+
+```sh
+python3 -B -m benchmarks.select_cores --observer 0 --exclude 1,2 --audit build/selection.json
+```
+
+The selector reads the network interfaces with a sysfs device link.
+It checks every MSI vector, falling back to the device IRQ when MSI
+vectors are unavailable. It excludes whole cores targeted by the
+effective affinity of any vector on a link whose state differs from
+`down`. Among cores entirely within the current process affinity,
+the first two remaining cores by logical CPU number supply the worker
+and client. It never changes IRQ routing or reserves CPUs.
+
+Omit `--audit` for a one-time selection. With `--audit`, leave the
+command running outside the partition. Use a fresh output path.
+Reserve the printed `reserved` set using the host's existing isolation
+mechanism. In separate shells run the [IRQ observer](#cross-checking-sibling-activity-against-network-interrupts)
+on the original network IRQ target and the [ten-second test](#ten-second-trials-and-cpu-sensors)
+on the selected worker and client. After the test, stop the observers
+and selector with Ctrl-C. The selector saves per-CPU interrupt deltas
+across all discovered network vectors, including those on down links.
+It checks that vector IDs, link state classifications and effective
+affinities match at both endpoints. These checks cannot detect a
+temporary routing change with no interrupts.
+
+Place `selection.json` and `irq.jsonl` in the repeat's result directory.
+The [cross-core report](cross_core_report.py) uses a single-vector
+interface trace for context and checks the all-vector deltas separately.
+It requires two passing long runs with matching kernel releases and
+binary hashes, disjoint physical cores and zero recorded network device
+interrupts on the repeat's reserved CPUs. These additional checks
+qualify the placement comparison only. The capacity gate is unchanged.
+
 ## Custom paired runs
 
 Use `--receive-capacities BEFORE AFTER` with `--isolation observe` on a
