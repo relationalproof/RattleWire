@@ -237,6 +237,11 @@ held at 8,420 KiB RSS as each peer advanced from 4,095 to 65,535 bytes.
 Direct binary forwarding cut user instructions per batched reply by
 about 8%. Throughput changes reversed across CPU placements.
 
+The [native backpressure comparison](benchmarks/STREAMING.md#native-backpressure)
+measured 2.8–8.7% more user instructions per reply. Both versions used
+8,432 KiB RSS during the 512-peer streaming probe. Shared-host throughput
+varied by payload size, including a 9.5% drop at 4 KiB.
+
 The [fragmentation study](benchmarks/FRAGMENTS.md) covers 120 socket
 trials. Reusing one assembly per event loop improved throughput for
 two-fragment messages in 64 B × 64 batches by 43.1% over the initial

@@ -203,3 +203,47 @@ python3 -B compare.py --baseline build/stream/d1a0d29 --candidate build/stream/5
 python3 -B compare.py --report results/callback-proof.json
 python3 -B compare.py --report results/callback-repeat.json
 ```
+
+## Native backpressure
+
+The [transfer changes](../CONFORMANCE.md#native-backpressure) moved
+readiness decisions and write ownership into checked Rattle functions.
+The [paired run](../results/native-backpressure.json) compares
+`6886a23` and `74941cc`. The baseline server and load generator match
+the SHA-256 hashes from the candidate in the preceding callback study.
+
+Each payload was split into two equal masked fragments. The client
+verified every reply on 32 persistent connections. Six pairs per size
+alternated build order, with one native epoll worker on CPU 2 and the
+client on CPUs 3–7. Each timed interval lasted 1.5 seconds. The memory
+probe ran separately with 512 connections.
+
+| Payload | Median replies/s before → after | Faster pairs | User instructions/reply | Worker CPU ns/reply | Run queue ns/reply |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 64 B | 221,097 → 225,116 (+1.8%) | 4/6 | 1,008 → 1,096 | 1,971 → 2,034 | 823 → 662 |
+| 4 KiB | 158,956 → 143,887 (−9.5%) | 2/6 | 1,986 → 2,073 | 2,719 → 2,618 | 1,357 → 1,440 |
+| 64 KiB | 14,088 → 16,935 (+20.2%) | 6/6 | 27,077 → 27,823 | 27,927 → 26,682 | 18,754 → 12,426 |
+
+The additional checks cost 8.7%, 4.4% and 2.8% more user instructions
+per reply, respectively. At 4 KiB the throughput loss coincided with a
+3.7% drop in worker CPU time per reply. At 64 KiB the worker spent 33.7%
+less time waiting to run. These shared-host results leave the size of
+any throughput change uncertain. A useful next measurement is a repeat
+on isolated cores, especially at 4 KiB.
+
+Both builds measured 8,432 KiB RSS and 8,044 KiB private dirty memory
+at the streaming snapshot. RSS after upgrade rose from 5,860 to 5,864 KiB.
+These samples exclude kernel socket memory.
+
+To reproduce the run, build `ws_echo` for each revision in the
+directories below using the earlier worktree instructions. Use the
+current comparison script and one load generator for both builds.
+
+```sh
+./tools/build-load
+python3 -B compare.py --baseline build/stream/6886a23 --candidate build/stream/74941cc \
+  --fragment-both --streaming-memory --first-cpu 2 --clients 3-7 \
+  --connections 32 --perf --rounds 6 --seconds 1.5 \
+  --case 64 1 --case 4096 1 --case 65536 1 --out build/native-backpressure.json
+python3 -B compare.py --report results/native-backpressure.json
+```

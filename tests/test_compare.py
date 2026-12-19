@@ -39,6 +39,21 @@ class ProfileTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "invalid measurement"):
             summarize(self.data)
 
+    def test_native_backpressure_uses_the_previous_server_and_same_client(self):
+        previous = json.loads(Path("results/callback-repeat.json").read_text())
+        data = json.loads(Path("results/native-backpressure.json").read_text())
+        self.assertEqual(data["sha256"]["before"], previous["sha256"]["after"])
+        self.assertEqual(data["sha256"]["after"]["load"], data["sha256"]["before"]["load"])
+        self.assertNotEqual(data["sha256"]["after"]["ws_echo"], data["sha256"]["before"]["ws_echo"])
+        self.assertTrue(data["fragment_both"] and data["streaming_memory"] and data["perf"])
+        self.assertEqual(data["cases"], [["ws_echo", 1, size, 1] for size in (64, 4096, 65536)])
+        self.assertEqual(data["rounds"], 6)
+        self.assertEqual(len(summarize(data)), 6)
+        for version in ("before", "after"):
+            samples = data["memory_kib"][version]
+            self.assertEqual(samples["connections"], 512)
+            self.assertGreater(samples["streaming"]["Rss"], 0)
+
     def test_http_parser_profiles(self):
         fields = json.loads(Path("results/http-fields.json").read_text())
         request = json.loads(Path("results/http-request.json").read_text())
