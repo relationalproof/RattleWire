@@ -228,6 +228,14 @@ MUTATIONS = [
 ]
 
 
+# Keep mutation packages distinct even where crate and directory names differ.
+TARGETS = {
+    "wire-core": ("mutation_core_", "wire_core"),
+    "wire-server": ("mutation_echo_", "wire_echo"),
+    "wire-runtime": ("mutation_runtime_", "wire_runtime"),
+}
+
+
 def source_package(module):
     if module in ("transfer", "proofs/Drain.antt"):
         return "wire-runtime"
@@ -235,8 +243,10 @@ def source_package(module):
 
 
 def label(package):
-    target = {"echo": "wire_echo", "runtime": "wire_runtime", "core": "wire_core"}[package.split("_")[1]]
-    return f"//{package}:{target}"
+    for prefix, target in TARGETS.values():
+        if package.startswith(prefix):
+            return f"//{package}:{target}"
+    raise ValueError(f"Unknown mutation package {package}")
 
 
 def mutate(module, original, changed):
@@ -250,8 +260,7 @@ def mutate(module, original, changed):
 def prepare(stack, module, original, changed, diagnostic):
     relative, source = mutate(module, original, changed)
     root = source_package(module)
-    prefix = {"wire-server": "mutation_echo_", "wire-runtime": "mutation_runtime_",
-              "wire-core": "mutation_core_"}[root]
+    prefix, _ = TARGETS[root]
     tmp = stack.enter_context(tempfile.TemporaryDirectory(dir=".", prefix=prefix))
     package = Path(tmp)
     shutil.copytree(root, package, dirs_exist_ok=True)
@@ -272,7 +281,9 @@ def failures(output):
     for block in re.split(r"^ERROR: ", output, flags=re.MULTILINE)[1:]:
         header, _, body = block.partition("\n")
         match = re.search(r"/(mutation_\w+)/BUILD\.bazel:", header)
-        if (match and f"{label(match[1])} failed:" in header
+        if not match or not any(match[1].startswith(prefix) for prefix, _ in TARGETS.values()):
+            continue
+        if (f"{label(match[1])} failed:" in header
                 and re.search(r"^error: ", body, flags=re.MULTILINE)):
             yield match[1], body
 

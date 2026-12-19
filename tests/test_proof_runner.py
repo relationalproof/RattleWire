@@ -24,7 +24,8 @@ class ProofRunnerTests(unittest.TestCase):
         self.assertEqual(check_proof.label(core), f"//{core}:wire_core")
         self.assertEqual(check_proof.label(server), f"//{server}:wire_echo")
         self.assertEqual(check_proof.label(runtime), f"//{runtime}:wire_runtime")
-        output = (failure(runtime, "unrelated") + failure(core, "clause-called") +
+        output = (failure("mutation_unrelated_a", "ignored") +
+                  failure(runtime, "unrelated") + failure(core, "clause-called") +
                   failure(runtime, "clause-resume").replace(":wire_core", ":wire_runtime") +
                   failure(server, "clause-streamed").replace(":wire_core", ":wire_echo"))
         errors = list(check_proof.failures(output))
