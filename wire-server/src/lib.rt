@@ -154,14 +154,14 @@ fn fragment<H: WebSocketHandler>(
     }
     let parts = peer.fragments.as_mut().unwrap();
     let previous = parts.echo;
-    let event = match parts.stream.dispatch(buf, used, parts.limit) {
-        Ok(Some(event)) => event,
+    let (window, outcome) = match handoff::dispatch(
+        &mut parts.stream, buf, used, parts.limit, &mut peer.handler,
+        H::forward_binary, H::on_message, H::on_chunk,
+    ) {
+        Ok(Some(step)) => step,
         Ok(None) => return,
         Err(code) => return close(mode, out, code),
     };
-    let (window, outcome) = handoff::route(
-        event, &mut peer.handler, H::forward_binary, H::on_message, H::on_chunk,
-    );
     let last = window.last;
     let echo = apply_window(mode, out, window, outcome, previous);
     if matches!(*mode, Mode::AwaitClose) {

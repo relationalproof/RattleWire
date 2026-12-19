@@ -2,7 +2,9 @@
 
 use super::{Action, Chunk, ChunkAction, Message, Opcode, Window};
 use std::marker::Unconditional;
-use wire_core::fragments::streaming::dispatch::Delivery;
+use wire_core::fragments::streaming::Stream;
+ghost { from Rattle.wire_core.specs use StreamWindow, cursors, Read, pending, unread, Live, firstDue, lastDue, FlagStep };
+ghost { from std.Bool use cond };
 ghost { from Rattle.wire_core.types use Text, Binary };
 ghost { from Rattle.core.specs.Text.Utf8 use IsUtf8 };
 
@@ -16,60 +18,158 @@ pub enum Outcome<'a> {
 
 #[inline(always)]
 #[total]
-pub fn route<'a, H, F, M, C>(
-    event: Delivery<'a>,
+pub fn dispatch<'a, H, F, M, C>(
+    stream: &'a mut Stream,
+    input: &[u8],
+    cursor: &mut usize,
+    limit: u64,
     handler: &'a mut H,
     forward: F,
     message: M,
     chunk: C,
-) -> (Window<'a>, Outcome<'a>)
+) -> Result<Option<(Window<'a>, Outcome<'a>)>, u16>
 where
     F: FnOnce(&H) -> bool + Unconditional + Drop,
     M: FnOnce(&'a mut H, Message<'a>) -> Action<'a> + Unconditional + Drop,
     C: FnOnce(&'a mut H, Chunk<'a>) -> ChunkAction + Unconditional + Drop,
-    ensures window { result.0 ≡ event.data }
+    ensures range {
+        (d : _) → result ≡ Ok d → (cursor.old ≤ cursor.new) × (cursor.new ≤ length input.now)
+    }
+    ensures skipped {
+        (result ≡ Ok None) ⊎ ((code : ℕ) × (result ≡ Err code)) →
+        (handler.new ≡ handler.old) × M-Drop.dropped message × C-Drop.dropped chunk × F-Drop.dropped forward
+    }
+    ensures error { (code : ℕ) → result ≡ Err code → cursor.new ≡ cursor.old }
+    ensures wait {
+        (d : _) → result ≡ Ok d → cursor.old ≡ cursor.new → (d ≡ None) × (stream.new ≡ stream.old)
+    }
+    ensures ready {
+        (d : _) → result ≡ Ok d →
+        ((r : _) × (d ≡ Some r)) ↔
+        (cursor.old < cursor.new) ×
+        (((stream.new.total ≡ 0) × (stream.new.parts.last ≡ true) × (stream.new.parts.used ≡ stream.new.parts.end)) ⊎
+         ((stream.new.total ≢ 0) × (stream.new.ready ≡ true)))
+    }
+    ensures chain {
+        (d : _) → result ≡ Ok d →
+        cursors stream.old.total stream.old.remaining stream.old.ready
+            stream.old.parts.kind stream.old.parts.end stream.old.parts.used →
+        cursors stream.new.total stream.new.remaining stream.new.ready
+            stream.new.parts.kind stream.new.parts.end stream.new.parts.used
+    }
+    ensures read {
+        (d : _) → result ≡ Ok d → cursor.old < cursor.new →
+        cursors stream.old.total stream.old.remaining stream.old.ready
+            stream.old.parts.kind stream.old.parts.end stream.old.parts.used →
+        Read
+            (pending stream.old.ready stream.old.parts.checked stream.old.parts.used stream.old.parts.bytes)
+            (take stream.new.parts.used stream.new.parts.bytes)
+            (drop cursor.old input.now) stream.old.parts.key stream.new.parts.key
+            (unread stream.old.total stream.old.remaining stream.old.parts.end stream.old.parts.used)
+            (unread stream.new.total stream.new.remaining stream.new.parts.end stream.new.parts.used)
+            (cursor.new - cursor.old)
+    }
+    ensures live {
+        (d : _) → result ≡ Ok d →
+        Live stream.old.total stream.old.remaining stream.old.ready stream.old.parts.kind
+            stream.old.parts.used stream.old.parts.end stream.old.parts.checked →
+        Live stream.new.total stream.new.remaining stream.new.ready stream.new.parts.kind
+            stream.new.parts.used stream.new.parts.end stream.new.parts.checked
+    }
+    ensures initial {
+        (d : _) → result ≡ Ok d →
+        (stream.old.total ≡ 0 → (stream.old.first ≡ true) × (stream.old.ready ≡ false)) →
+        stream.new.total ≡ 0 → (stream.new.first ≡ true) × (stream.new.ready ≡ false)
+    }
+    ensures finished {
+        stream.old.parts.last ≡ true →
+        unread stream.old.total stream.old.remaining stream.old.parts.end stream.old.parts.used ≡ 0 →
+        (code : ℕ) × (result ≡ Err code)
+    }
+    ensures flags {
+        (d : _) → result ≡ Ok d →
+        (stream.old.total ≡ 0 → (stream.old.first ≡ true) × (stream.old.ready ≡ false)) →
+        let before = unread stream.old.total stream.old.remaining stream.old.parts.end stream.old.parts.used in
+        let after = unread stream.new.total stream.new.remaining stream.new.parts.end stream.new.parts.used in
+        let first : ℕ = elim d [ None ↦ 0 | Some r ↦ cond r.0.first 1 0 ] in
+        let last : ℕ = elim d [ None ↦ 0 | Some r ↦ cond r.0.last 1 0 ] in
+        FlagStep (firstDue stream.old.first stream.old.ready stream.old.parts.last before)
+          (lastDue stream.old.parts.last before) first last
+          (firstDue stream.new.first stream.new.ready stream.new.parts.last after)
+          (lastDue stream.new.parts.last after)
+    }
+    ensures window {
+        (r : _) → result ≡ Ok (Some r) →
+        ((r.0.opcode ≡ Text) ⊎ (r.0.opcode ≡ Binary)) ×
+        (stream.new.parts.kind ≡ 1 → r.0.opcode ≡ Text) ×
+        (stream.new.parts.kind ≡ 2 → r.0.opcode ≡ Binary) ×
+        (stream.new.total ≡ 0 → (r.0.first ≡ true) × (r.0.last ≡ true) ×
+          (r.0.bytes.now ≡ take stream.new.parts.used stream.new.parts.bytes)) ×
+        (stream.new.total ≢ 0 → (r.0.first ≡ stream.new.first) ×
+          (r.0.last ≡ true ↔ (stream.new.parts.last ≡ true) × (stream.new.remaining ≡ 0)) ×
+          (r.0.bytes.now ≡ take stream.new.parts.checked stream.new.parts.bytes))
+    }
+    ensures valid {
+        (r : _) → result ≡ Ok (Some r) →
+        StreamWindow stream.old.total stream.old.parts.kind stream.old.parts.checked stream.old.parts.bytes →
+        (r.0.opcode ≡ Text → IsUtf8 r.0.bytes.now) × ((code : ℕ) → r.1 ≢ types.Reject code)
+    }
+    ensures preserved {
+        (d : _) → result ≡ Ok d →
+        StreamWindow stream.old.total stream.old.parts.kind stream.old.parts.checked stream.old.parts.bytes →
+        StreamWindow stream.new.total stream.new.parts.kind stream.new.parts.checked stream.new.parts.bytes
+    }
     ensures text {
-        event.data.opcode ≡ Text → IsUtf8 event.data.bytes.now → event.streamed ≡ false →
-        (a : _) × (result.1 ≡ types.Whole a) ×
-        M-FnOnce.post message (handler, types.Text event.data.bytes) a ×
+        (r : _) → result ≡ Ok (Some r) →
+        r.0.opcode ≡ Text → IsUtf8 r.0.bytes.now → stream.new.total ≡ 0 →
+        (a : _) × (r.1 ≡ types.Whole a) ×
+        M-FnOnce.post message (handler, types.Text r.0.bytes) a ×
         C-Drop.dropped chunk × F-Drop.dropped forward
     }
     ensures binary {
-        event.data.opcode ≡ Binary → event.streamed ≡ false →
-        ((result.1 ≡ types.Forward) × (handler.new ≡ handler.old) ×
+        (r : _) → result ≡ Ok (Some r) →
+        r.0.opcode ≡ Binary → stream.new.total ≡ 0 →
+        ((r.1 ≡ types.Forward) × (handler.new ≡ handler.old) ×
          F-FnOnce.post forward (record { now = handler.old }) true ×
          M-Drop.dropped message × C-Drop.dropped chunk) ⊎
-        ((a : _) × (result.1 ≡ types.Whole a) ×
+        ((a : _) × (r.1 ≡ types.Whole a) ×
          F-FnOnce.post forward (record { now = handler.old }) false ×
-         M-FnOnce.post message (handler, types.Binary event.data.bytes) a × C-Drop.dropped chunk)
+         M-FnOnce.post message (handler, types.Binary r.0.bytes) a × C-Drop.dropped chunk)
     }
     ensures streamed {
-        event.streamed ≡ true →
+        (r : _) → result ≡ Ok (Some r) →
+        stream.new.total ≢ 0 →
         (d : _) →
-        ((event.data.opcode ≡ Text) × IsUtf8 event.data.bytes.now × (d ≡ types.Text event.data.bytes)) ⊎
-        ((event.data.opcode ≡ Binary) × (d ≡ types.Binary event.data.bytes)) →
-        (a : _) × (result.1 ≡ types.Part a) ×
-        C-FnOnce.post chunk (handler, record { «data» = d; first = event.data.first; last = event.data.last }) a ×
+        ((r.0.opcode ≡ Text) × IsUtf8 r.0.bytes.now × (d ≡ types.Text r.0.bytes)) ⊎
+        ((r.0.opcode ≡ Binary) × (d ≡ types.Binary r.0.bytes)) →
+        (a : _) × (r.1 ≡ types.Part a) ×
+        C-FnOnce.post chunk (handler, record { «data» = d; first = r.0.first; last = r.0.last }) a ×
         M-Drop.dropped message × F-Drop.dropped forward
     }
     ensures invalid {
-        (code : ℕ) → result.1 ≡ types.Reject code →
+        (r : _) → result ≡ Ok (Some r) →
+        (code : ℕ) → r.1 ≡ types.Reject code →
         (handler.new ≡ handler.old) × M-Drop.dropped message × C-Drop.dropped chunk ×
         F-Drop.dropped forward ×
-        (((code ≡ 1007) × (event.data.opcode ≡ Text) × (¬ IsUtf8 event.data.bytes.now)) ⊎
-         ((code ≡ 1002) × (event.data.opcode ≢ Text) × (event.data.opcode ≢ Binary)))
+        (((code ≡ 1007) × (r.0.opcode ≡ Text) × (¬ IsUtf8 r.0.bytes.now)) ⊎
+         ((code ≡ 1002) × (r.0.opcode ≢ Text) × (r.0.opcode ≢ Binary)))
     }
 {
+    let event = match stream.dispatch(input, cursor, limit) {
+        Ok(Some(event)) => event,
+        Ok(None) => return Ok(None),
+        Err(code) => return Err(code),
+    };
     let (window, streamed) = event.visit(|window, streamed|
         ensures { result ≡ (window, streamed) }
     { (window, streamed) });
     let data = match window.opcode {
         Opcode::Text => match std::str::from_utf8(window.bytes) {
             Ok(text) => Message::Text(text),
-            Err(_) => return (window, Outcome::Reject(1007)),
+            Err(_) => return Ok(Some((window, Outcome::Reject(1007)))),
         },
         Opcode::Binary => Message::Binary(window.bytes),
-        _ => return (window, Outcome::Reject(1002)),
+        _ => return Ok(Some((window, Outcome::Reject(1002)))),
     };
     let outcome = if streamed {
         Outcome::Part(chunk(handler, Chunk { data, first: window.first, last: window.last }))
@@ -78,5 +178,5 @@ where
     } else {
         Outcome::Whole(message(handler, data))
     };
-    (window, outcome)
+    Ok(Some((window, outcome)))
 }
