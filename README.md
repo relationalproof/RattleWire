@@ -63,3 +63,47 @@ image has **no end-to-end verdict**. The Linux model excludes io_uring.
 Rattle checks the exported parser library separately. The C host,
 foreign-call boundary, kernel buffer lifetimes and joined executable
 remain outside that guarantee.
+
+## Run the test suite
+
+From this repository run `./test.sh`. It builds all targets and requires
+the compiler and liburing described above, Go 1.22+, Python 3.10+, GCC
+with gcov, Linux procfs and permission to use io_uring. An unavailable
+backend fails the suite. To check only the Rattle server, use the first
+two commands in [Build and check](#build-and-check).
+
+- `tools/test-stream` measures **stream.c only** with a test double for
+  the parser. It fails below 100% line coverage or if any branch was never
+  taken. It covers partial sends, in-place replies, incomplete suffixes,
+  invalid parser results and attempts to read before writes finish.
+- `check_proof.py` copies the sources to a temporary Bazel package, changes
+  the extended frame overhead from eight bytes to seven, and requires
+  the checker to reject the changed implementation at the long clause.
+- `check_workers.py` runs the shared wire tests on both listener strategies
+  at 1, 4 and 16 workers. It checks epoll registrations, socket flags
+  and descriptor cleanup.
+- `check_ring.py` runs the same wire tests on the C epoll loop and on
+  io_uring at limits 1, 64 and 256. Each configuration echoes every binary
+  payload length from 0 through 4096 and exercises 256 live connections.
+  The suite also checks the Go client's batch and reconnect modes.
+
+The wire tests use real TCP connections. They check HTTP errors, WebSocket
+handshakes, split reads, coalesced frames, invalid messages, backpressure
+and connection reuse. These tests give behavioral coverage. There is no
+repository-wide line or branch coverage measurement.
+
+## Reproduce the measurements
+
+After `./test.sh`, choose available CPU numbers with `--cpu` and
+`--clients` if the defaults are unsuitable. The syscall experiment
+requires strace with tracing of child processes allowed. Set `STRACE`
+to an executable path if needed.
+
+```sh
+python3 -B bench.py
+python3 -B bench.py --case 64 32 --seconds 2 --rounds 8 --out build/confirm.json
+python3 -B count_calls.py
+```
+
+Outputs go to `build/`. See [measurements and limitations](RESULTS.md)
+for the recorded trials, throughput, latency and syscall counts.
