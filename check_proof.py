@@ -6,6 +6,13 @@ from pathlib import Path
 
 # File, original source, incorrect replacement, expected proof diagnostic.
 MUTATIONS = [
+    ("fragments", "size > 4096 - used", "size >= 4096 - used", "clause-accepts"),
+    ("fragments", "op != 0 && op != 128", "op != 1 && op != 128", "clause-nested"),
+    ("fragments", "last: op == 128", "last: op == 0", "clause-only_last"),
+    ("fragments", "key[(i + 3) % 4]", "key[(i + 2) % 4]", "clause-phase"),
+    ("fragments", "if last || e.error_len()", "if false || e.error_len()", "clause-invalid"),
+    ("fragments", "1 => Opcode::Text,", "1 => Opcode::Binary,", "clause-typed"),
+    ("fragments", "self.used = 0;", "self.used = 1;", "clause-idle"),
     ("limits", "return payload + 8;", "return payload + 7;", "clause-long"),
     ("scan", "return end;", "return end - 1;", "clause-found"),
     ("framing", "if available < end", "if available <= end", "clause-complete_short"),
