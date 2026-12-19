@@ -10,6 +10,8 @@ MUTATIONS = [
     ("framing", "if available < end", "if available <= end", "complete_short"),
     ("framing", "buf[k + 3]", "buf[k + 2]", "mask"),
     ("framing", "buf[2], buf[3]", "buf[3], buf[2]", "extended"),
+    ("framing", "return Some(size + 2);", "return Some(size + 1);", "short_write"),
+    ("framing", "&[op, 126]", "&[op, 125]", "long_write"),
 ]
 
 

@@ -1,4 +1,4 @@
-use crate::{framing::header, mask, Output};
+use crate::{framing, mask, Output};
 
 #[derive(Clone, Copy)]
 pub enum Opcode {
@@ -39,7 +39,7 @@ fn validate(op: u8, data: &[u8]) -> Result<(), u16> {
 /// Decode one complete masked client frame in place. Incomplete input is
 /// untouched. A protocol error returns a close code and is terminal.
 pub fn decode(buf: &mut [u8]) -> Result<Option<Frame<'_>>, u16> {
-    let h = match header(buf)? {
+    let h = match framing::header(buf)? {
         Some(h) => h,
         None => return Ok(None),
     };
@@ -66,18 +66,20 @@ pub fn encode(out: &mut Output<'_>, opcode: Opcode, payload: &[u8]) -> bool {
         Opcode::Ping => 137,
         Opcode::Pong => 138,
     };
-    let size = payload.len();
-    if size > 4096 || (op >= 136 && size > 125) || validate(op, payload).is_err() {
+    if out.overflowed() || payload.len() > 4096 || validate(op, payload).is_err() {
         return false;
     }
-    if size <= 125 {
-        out.extend_from_slice(&[op, size as u8]);
-    } else {
-        out.extend_from_slice(&[op, 126]);
-        out.extend_from_slice(&(size as u16).to_be_bytes());
+    match framing::write_frame(&mut out.bytes[out.len..], op, payload) {
+        None => false,
+        Some(0) => {
+            out.overflow = true;
+            false
+        }
+        Some(n) => {
+            out.len += n;
+            true
+        }
     }
-    out.extend_from_slice(payload);
-    !out.overflowed()
 }
 
 /// Optimized client-to-server binary frame conversion for the reference
@@ -89,7 +91,7 @@ pub struct Forward {
 
 #[inline(always)]
 pub fn forward_binary(buf: &mut [u8], out: &mut Output<'_>) -> Result<Option<Forward>, u16> {
-    let h = match header(buf)? {
+    let h = match framing::header(buf)? {
         Some(h) => h,
         None => return Ok(None),
     };

@@ -109,3 +109,57 @@ pub fn header(buf: &[u8]) -> Result<Option<Header>, u16>
     let key = [buf[k], buf[k + 1], buf[k + 2], buf[k + 3]];
     Ok(Some(Header { op, start, end, key }))
 }
+
+// The caller validates opcode and payload content. None rejects an invalid
+// size. Some(0) means the caller must discard the batch for lack of space.
+#[total]
+#[inline(always)]
+pub fn write_frame(dst: &mut [u8], op: u8, payload: &[u8]) -> Option<usize>
+    ensures reject { 4096 < length payload.now → result ≡ None }
+    ensures control { 136 ≤ op → 125 < length payload.now → result ≡ None }
+    ensures fits { (n : ℕ) → result ≡ Some n → n ≤ length dst.old }
+    ensures bound { (n : ℕ) → result ≡ Some n → n ≤ 4100 }
+    ensures untouched { result ≡ None → dst.new ≡ dst.old }
+    ensures overflow { result ≡ Some 0 → dst.new ≡ dst.old }
+    ensures no_room_short {
+        length payload.now ≤ 125 → length dst.old < length payload.now + 2 → result ≡ Some 0
+    }
+    ensures no_room_long {
+        op < 136 → 126 ≤ length payload.now → length payload.now ≤ 4096 →
+        length dst.old < length payload.now + 4 → result ≡ Some 0
+    }
+    ensures short_write {
+        length payload.now ≤ 125 → length payload.now + 2 ≤ length dst.old →
+        (result ≡ Some (length payload.now + 2)) ×
+        (dst.new ≡ (op ∷ length payload.now ∷ []) ++ payload.now ++ drop (length payload.now + 2) dst.old)
+    }
+    ensures long_write {
+        op < 136 → 126 ≤ length payload.now → length payload.now ≤ 4096 →
+        length payload.now + 4 ≤ length dst.old →
+        (result ≡ Some (length payload.now + 4)) ×
+        (dst.new ≡ (op ∷ 126 ∷ []) ++ big_endian 2 (length payload.now) ++ payload.now ++ drop (length payload.now + 4) dst.old)
+    }
+{
+    let size = payload.len();
+    if size > 4096 || (op >= 136 && size > 125) {
+        return None;
+    }
+    if size <= 125 {
+        if dst.len() < size + 2 {
+            return Some(0);
+        }
+        let (head, rest) = dst.split_at_mut(2);
+        head.copy_from_slice(&[op, size as u8]);
+        rest[..size].copy_from_slice(payload);
+        return Some(size + 2);
+    }
+    if dst.len() < size + 4 {
+        return Some(0);
+    }
+    let (head, rest) = dst.split_at_mut(2);
+    head.copy_from_slice(&[op, 126]);
+    let (length, body) = rest.split_at_mut(2);
+    length.copy_from_slice(&(size as u16).to_be_bytes());
+    body[..size].copy_from_slice(payload);
+    Some(size + 4)
+}
