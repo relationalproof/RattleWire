@@ -123,6 +123,43 @@ def field_cases(addr):
                         assert s.recv(1) == b"", request
 
 
+def ordinary_get_cases(addr):
+    # /ws also returns 400 when the handler cannot upgrade. Use /health
+    # to observe parser acceptance independently of that routing choice.
+    good = b"dGhlIHNhbXBsZSBub25jZQ=="
+    versions = (None, b"", b"12", b"13")
+    keys = (None, b"", b"invalid", good)
+    for upgrade, connection, close, version, key in product(
+            (False, True), (False, True), (False, True), versions, keys):
+        request = HEALTH
+        if upgrade:
+            request += b"Upgrade: websocket\r\n"
+        if connection:
+            request += b"Connection: upgrade\r\n"
+        if close:
+            request += b"Connection: close\r\n"
+        if version is not None:
+            request += b"Sec-WebSocket-Version: " + version + b"\r\n"
+        if key is not None:
+            request += b"Sec-WebSocket-Key: " + key + b"\r\n"
+        candidate = upgrade and connection and not close and version == b"13"
+        with connect(addr) as s:
+            s.sendall(request + b"\r\n")
+            response = headers(s)
+            if candidate and key != good:
+                assert response.startswith(b"HTTP/1.1 400 "), (request, response)
+                assert s.recv(1) == b""
+            else:
+                assert response.startswith(b"HTTP/1.1 200 "), (request, response)
+                assert receive(s, 2) == b"ok"
+                if close:
+                    assert s.recv(1) == b""
+                else:
+                    s.sendall(HEALTH + b"\r\n")
+                    assert headers(s).startswith(b"HTTP/1.1 200 ")
+                    assert receive(s, 2) == b"ok"
+
+
 def handshake_cases(addr):
     # Sweep all subsets of the five required fields, with and without
     # Connection: close. The reference handler asks to upgrade every /ws.
@@ -453,6 +490,7 @@ if __name__ == "__main__":
             http_cases(addr)
             request_line_cases(addr)
             field_cases(addr)
+            ordinary_get_cases(addr)
             handshake_cases(addr)
             websocket_cases(addr)
             fragmented_cases(addr)

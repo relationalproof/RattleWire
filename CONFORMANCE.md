@@ -161,6 +161,13 @@ The [dispatcher](wire-server/src/lib.rt) calls `switch` on an application's
 upgrade request with a token. The reference route returns 400 when the
 token is absent. A custom application may still serve ordinary HTTP.
 
+The [socket suite](check_conformance.py) sends 128 combinations of
+Upgrade, Connection upgrade, Connection close, version and key to
+`/health` on each backend. This route serves ordinary GETs even when
+the parser supplies an upgrade token. Only the three candidates with
+a missing, empty or malformed key receive 400. The other 125 receive
+200 and either close or accept the next GET as requested.
+
 The digest and Base64 output are checked against Python's `hashlib` and
 `base64`. Their functional equivalence remains unproved. The
 [socket cases](check_conformance.py) rotate the entire alphabet through
