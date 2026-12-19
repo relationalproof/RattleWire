@@ -6,6 +6,15 @@ from pathlib import Path
 
 # File, original source, incorrect replacement, expected diagnostic.
 MUTATIONS = [
+    ("connection", "Mode::AwaitClose if resume => Step::PeerClose",
+     "Mode::AwaitClose if resume => Step::Frame", "clause-reply_only"),
+    ("connection", "*mode = Mode::AwaitClose;", "*mode = Mode::Closing;", "clause-started"),
+    ("connection", "if matches!(frame.opcode, Opcode::Close)", "if false", "clause-ack"),
+    ("connection", "return frame.consumed;", "return 1;", "clause-ack"),
+    ("connection", "*remaining != 0 || !matches!", "false || !matches!", "clause-payload"),
+    ("fragments/streaming", "*remaining -= n;", "*remaining -= 0;", "clause-payload"),
+    ("fragments/streaming", "*remaining = h.size;", "*remaining = 0;", "clause-header"),
+    ("fragments/streaming", "Some(h.head)", "Some(h.head - 1)", "clause-header"),
     ("connection", "if pending != 0", "if pending > 1", "clause-drain"),
     ("connection", "Mode::Closing => Step::Disconnect", "Mode::Closing => Step::Read", "clause-terminal"),
     ("connection", "Mode::Open if resume", "Mode::Open if !resume", "clause-frame"),
