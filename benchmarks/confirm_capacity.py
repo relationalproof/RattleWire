@@ -7,7 +7,7 @@ import tempfile
 from pathlib import Path
 
 from benchmarks.capacity import ROOT
-from benchmarks.compare import report
+from benchmarks.compare import report, validate_capacities
 from benchmarks.metrics import binary_hashes, check_binaries
 
 SINGLE = [(4096, 1)]
@@ -23,6 +23,16 @@ def verify_workload(data, cases, hashes, control):
             or data["connections"] != 32 or data["seconds"] != 2 or data["rounds"] != 6
             or data["fragment_after"] or data["fragment_both"] or data["perf"]):
         raise ValueError("incorrect capacity test configuration")
+    if "ws_echo" in hashes:
+        if (set(hashes) != {"ws_echo", "load"}
+                or data.get("receive_capacities") != dict(before=int(before), after=8256)):
+            raise ValueError("incorrect single-binary capacity stage")
+        validate_capacities(data)
+        if data["sha256"]["before"] != hashes:
+            raise ValueError("incorrect capacity binary or load generator")
+        return
+    if "receive_capacities" in data:
+        raise ValueError("unexpected capacity settings for separate builds")
     for version, size in (("before", before), ("after", "8256")):
         if data["sha256"][version] != dict(ws_echo=hashes[size], load=hashes["load"]):
             raise ValueError("incorrect capacity binary or load generator")
@@ -35,16 +45,19 @@ def verify_workload(data, cases, hashes, control):
         raise ValueError("incorrect run order")
 
 
-def confirm(directory, worker=None, clients=None):
+def confirm(directory, worker=None, clients=None, *, same_binary=False):
     replay = worker is None
-    paths = {n: ROOT / n / "ws_echo" for n in ("8192", "8256")}
+    if same_binary:
+        paths = {"ws_echo": Path("bazel-bin/ws_echo")}
+    else:
+        paths = {n: ROOT / n / "ws_echo" for n in ("8192", "8256")}
     paths["load"] = Path("build/load")
     if replay:
         hashes = json.loads((directory / "hashes.json").read_text())
     else:
         hashes = binary_hashes(paths)
         (directory / "hashes.json").write_text(json.dumps(hashes, indent=2) + "\n")
-    if hashes["8192"] == hashes["8256"]:
+    if "ws_echo" not in hashes and hashes["8192"] == hashes["8256"]:
         raise ValueError("baseline and candidate binaries are identical")
     environment = None
     for name, cases in PHASES:
@@ -54,10 +67,16 @@ def confirm(directory, worker=None, clients=None):
             if not replay:
                 check_binaries(paths, hashes)
                 cmd = [sys.executable, "-B", "compare.py", "--isolation", "require",
-                       "--baseline", str(paths["8256" if control else "8192"].parent),
-                       "--candidate", str(paths["8256"].parent), "--first-cpu", str(worker),
+                       "--first-cpu", str(worker),
                        "--clients", clients, "--connections", "32", "--rounds", "6",
                        "--seconds", "2", "--out", str(dest)]
+                before = "8256" if control else "8192"
+                if same_binary:
+                    cmd.extend(["--candidate", str(paths["ws_echo"].parent),
+                                "--receive-capacities", before, "8256"])
+                else:
+                    cmd.extend(["--baseline", str(paths[before].parent),
+                                "--candidate", str(paths["8256"].parent)])
                 for size, batch in cases:
                     cmd.extend(["--case", str(size), str(batch)])
                 result = subprocess.run(cmd)
@@ -80,20 +99,27 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--worker", type=int)
     parser.add_argument("--clients")
-    parser.add_argument("--report", type=Path)
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--report", type=Path)
+    mode.add_argument("--same-binary", action="store_true",
+                      help="run both capacities on bazel-bin/ws_echo")
     args = parser.parse_args()
     if args.report:
         confirm(args.report)
     else:
         if args.worker is None or not args.clients:
             parser.error("provide --worker and --clients or --report")
-        if not (ROOT / "8256/ws_echo").is_file() or not (ROOT / "8192/ws_echo").is_file():
+        if args.same_binary:
+            if not Path("bazel-bin/ws_echo").is_file():
+                parser.error("build //:ws_echo first")
+        elif not (ROOT / "8256/ws_echo").is_file() or not (ROOT / "8192/ws_echo").is_file():
             parser.error("build the native servers with ./tools/build-capacities first")
         if not Path("build/load").is_file():
             parser.error("run ./tools/build-load first")
+        ROOT.mkdir(parents=True, exist_ok=True)
         directory = Path(tempfile.mkdtemp(prefix="confirm-", dir=ROOT))
         print("Capacity results", directory, flush=True)
-        confirm(directory, args.worker, args.clients)
+        confirm(directory, args.worker, args.clients, same_binary=args.same_binary)
 
 
 if __name__ == "__main__":

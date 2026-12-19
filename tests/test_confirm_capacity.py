@@ -89,3 +89,62 @@ class ConfirmationTests(unittest.TestCase):
         args = run.call_args.args[0]
         self.assertIn("require", args)
         self.assertEqual(args[args.index("--baseline")+1], args[args.index("--candidate")+1])
+
+    def single_binary_fixture(self):
+        hashes = dict(ws_echo="same", load="load")
+        (self.path / "hashes.json").write_text(json.dumps(hashes))
+        for phase, _ in PHASES:
+            for kind in ("control", "comparison"):
+                path = self.path / f"{phase}-{kind}.json"
+                data = json.loads(path.read_text())
+                data["sha256"] = dict(before=hashes, after=hashes)
+                sizes = dict(before=8256 if kind == "control" else 8192, after=8256)
+                data["receive_capacities"] = sizes
+                for row in data["rows"]:
+                    row["receive_capacity"] = sizes[row["version"]]
+                path.write_text(json.dumps(data))
+        return hashes
+
+    def test_single_binary_launch_and_replay_check_both_control_settings(self):
+        hashes = self.single_binary_fixture()
+        with patch("benchmarks.confirm_capacity.binary_hashes", return_value=hashes), \
+                patch("benchmarks.confirm_capacity.check_binaries") as verify, \
+                patch("benchmarks.confirm_capacity.subprocess.run") as run, redirect_stdout(StringIO()):
+            run.return_value.returncode = 0
+            confirm(self.path, 2, "3", same_binary=True)
+            self.assertEqual(run.call_count, 4)
+            self.assertEqual(verify.call_count, 4)
+            for call, before in zip(run.call_args_list, ["8256", "8192"] * 2):
+                cmd = call.args[0]
+                self.assertNotIn("--baseline", cmd)
+                self.assertEqual(cmd[cmd.index("--candidate") + 1], "bazel-bin")
+                self.assertEqual(cmd[cmd.index("--isolation") + 1], "require")
+                i = cmd.index("--receive-capacities")
+                self.assertEqual(cmd[i+1:i+3], [before, "8256"])
+        with redirect_stdout(StringIO()) as log:
+            confirm(self.path)
+        self.assertIn("All four stages passed", log.getvalue())
+        for name in ("single-control", "batches-comparison"):
+            path = self.path / f"{name}.json"
+            original = path.read_text()
+            data = json.loads(original)
+            data["receive_capacities"]["before"] = 8192 if name.endswith("control") else 8256
+            for row in data["rows"]:
+                row["receive_capacity"] = data["receive_capacities"][row["version"]]
+            path.write_text(json.dumps(data))
+            with redirect_stdout(StringIO()), self.assertRaisesRegex(ValueError, "single-binary"):
+                confirm(self.path)
+            path.write_text(original)
+
+    def test_same_binary_control_drift_blocks_a_comparison(self):
+        self.single_binary_fixture()
+        path = self.path / "single-control.json"
+        data = json.loads(path.read_text())
+        for row in data["rows"]:
+            if row["version"] == "after":
+                row.update(rps=550, count=1100, batches=1100)
+        path.write_text(json.dumps(data))
+        (self.path / "single-comparison.json").unlink()
+        with redirect_stdout(StringIO()), self.assertRaises(SystemExit) as status:
+            confirm(self.path)
+        self.assertEqual(status.exception.code, 3)
