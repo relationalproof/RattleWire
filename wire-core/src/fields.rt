@@ -286,6 +286,7 @@ pub fn line_end(bytes: &[u8], start: usize) -> Option<usize>
 
 #[total]
 pub fn parse(bytes: &[u8]) -> Option<Headers<'_>>
+    ensures exact { result ≢ None ↔ specs.Clean bytes.now (length bytes.now) }
     ensures checked { result ≢ None → specs.Checked bytes.now (length bytes.now) }
     ensures summary {
         (h : _) → result ≡ Some h → specs.Summary bytes.now (length bytes.now)

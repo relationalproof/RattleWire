@@ -3,7 +3,7 @@ mod invariants ⦃this_target : ThisTarget⦄ where
 
 from Rattle.wire_core.crate.given use request-target-given
 from Rattle.wire_core.crate.given use fields-parse-given
-from Rattle.wire_core.specs use Checked, Summary
+from Rattle.wire_core.specs use Checked, Summary, Clean
 from Rattle.wire_core.crate.given use fields-boundary-given, fields-has_token-given
 from Rattle.wire_core.specs use Starts, Member
 from RattleGenerated.Prelude use ◌≢◌
@@ -93,7 +93,8 @@ abbrev pub fields-parse {𝓁} : fields-parse-given {𝓁, _}
 fields-parse = record {
   lines = λ now. Checked now.bytes.now now.start ×
     Summary now.bytes.now now.start (now.headers.host ≢ None) now.headers.version now.headers.key
-      now.headers.upgrade now.headers.connection now.headers.close;
+      now.headers.upgrade now.headers.connection now.headers.close ×
+    Clean now.bytes.now now.start;
   lines-measure = λ now. length now.bytes - now.start;
 }
 

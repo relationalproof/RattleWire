@@ -2,7 +2,7 @@ from RattleGenerated.Prelude use ThisTarget
 mod proofs ⦃this_target : ThisTarget⦄ where
 
 from Rattle.wire_core.crate.needs use http-incoming-parse-complete-requires-goal, http-incoming-decide-returns-clause-decision-goal
-from Rattle.wire_core.crate.needs use fields-parse-lines-preserved-goal, fields-parse-returns-clause-summary-goal
+from Rattle.wire_core.crate.needs use fields-parse-returns-in_err-push-clause-exact-goal, fields-parse-lines-preserved-goal, fields-parse-returns-clause-summary-goal
 from Rattle.wire_core.specs use Admit, Clean, anyKey, Entry, Query, Seen, Line, hostField, versionField, version13, keyField, websocket, connection, closing
 from std.Logic use ◌↔◌
 from native.List use length
@@ -318,6 +318,23 @@ advance {bytes} {s} {e} {n} {v} p line entry old step =
           in inr (grind only (here, same, w.7))
     ]))
 
+-- Re-express a line's admission conditions using the prefix observations.
+admit_map : {line : List ℕ} {h v k h' v' k' : Type 0} →
+  (h' → h) → (v' → v) → (k' → k) → Admit line h v k → Admit line h' v' k'
+admit_map host ver key a =
+  (a.0, a.1, a.2, a.3, a.4, (λ name. ((a.5 name).0, λ seen. (a.5 name).1 (host seen))),
+   (λ name seen. a.6 name (ver seen)), λ name seen. a.7 name (key seen))
+
+extend_clean : {bytes : List ℕ} {s e : ℕ} → Clean bytes s → Line bytes s e →
+  Admit (drop s (take e bytes)) (Seen bytes s hostField) (Seen bytes s versionField)
+    (Seen bytes s anyKey) → Clean bytes (e + 1)
+extend_clean {bytes} {s} {e} old line admitted i start before =
+  let pos : (i < s) ⊎ (i ≡ s) = grind (line.4 (i - 1))
+  in elim pos [
+    | inl earlier ↦ old i start earlier
+    | inr here ↦ rw here (e, line, admitted)
+  ]
+
 pub fields-parse-lines-preserved {𝓁} : fields-parse-lines-preserved-goal {𝓁}
 fields-parse-lines-preserved known =
   let old = known.lines.invariant.1
@@ -333,7 +350,21 @@ fields-parse-lines-preserved known =
      advance websocket line step.2 old.4 step.3.4,
      advance connection line step.2 old.5 step.3.5,
      advance closing line step.2 old.6 step.3.6,
-     advance anyKey line step.2 old.7 step.3.7))
+     advance anyKey line step.2 old.7 step.3.7),
+    rw known.start.is (extend_clean known.lines.invariant.2 line
+      (admit_map old.0.1 old.1.1 old.7.1 (rw slice at (known.push.ensures.admitted.0 (grind_qf))))))
+
+-- In a clean block the current line must be admissible. Its LF is
+-- the same one found by line_end, so push cannot reject this slice.
+pub fields-parse-returns-in_err-push-clause-exact {𝓁} : fields-parse-returns-in_err-push-clause-exact-goal {𝓁}
+fields-parse-returns-in_err-push-clause-exact known =
+  (grind_qf, λ clean.
+    let old = known.lines.invariant.1
+    in let here = clean known.lines.start known.lines.invariant.0.0 (grind_qf)
+    in let same : known.index-2.result.now ≡ drop known.lines.start (take here.0 known.args.bytes.now) =
+         grind (known.line_end-end.ensures.first here.0 here.1)
+    in absurd (known.push.ensures.admitted.1
+      (rw same (admit_map old.0.0 old.1.0 old.7.0 here.2)) known.in_err-push.is))
 
 pub fields-parse-returns-clause-summary {𝓁} : fields-parse-returns-clause-summary-goal {𝓁}
 fields-parse-returns-clause-summary known h ok =
