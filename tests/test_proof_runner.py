@@ -1,0 +1,62 @@
+"""The mutation runner must attribute each diagnostic to its own build."""
+import io
+import unittest
+from contextlib import redirect_stdout
+from pathlib import Path
+from subprocess import CompletedProcess
+from unittest.mock import patch
+
+import check_proof
+
+
+def failure(name, diagnostic):
+    return (f"ERROR: /tmp/{name}/BUILD.bazel:3:15: Checking the theorem of "
+            f"//{name}:wire_core failed: (Exit 1)\nerror: {diagnostic}\n")
+
+
+class ProofRunnerTests(unittest.TestCase):
+    def setUp(self):
+        self.mutations = check_proof.MUTATIONS[:2]
+        self.diagnostics = [row[-1] for row in self.mutations]
+
+    def test_out_of_order_failures(self):
+        def build(packages):
+            first, second = packages
+            self.assertNotEqual(first, second)
+            for name, (_, original, changed, _) in zip(packages, self.mutations):
+                path = Path(name, "src/request.rt")
+                self.assertNotIn(original, path.read_text())
+                self.assertIn(changed, path.read_text())
+            return CompletedProcess([], 1, failure(second, self.diagnostics[1]) +
+                                    failure(first, self.diagnostics[0]))
+
+        with patch.object(check_proof, "build", side_effect=build) as mocked:
+            with redirect_stdout(io.StringIO()):
+                check_proof.check_batch(self.mutations)
+        self.assertEqual(mocked.call_count, 1)
+        for name in mocked.call_args.args[0]:
+            self.assertFalse(Path(name).exists())
+
+    def test_another_target_cannot_cover_a_successful_mutation(self):
+        def build(packages):
+            if len(packages) == 1:
+                return CompletedProcess([], 0, "")
+            first, second = packages
+            return CompletedProcess([], 1, failure(first, " ".join(self.diagnostics)))
+
+        with patch.object(check_proof, "build", side_effect=build), redirect_stdout(io.StringIO()):
+            with self.assertRaisesRegex(AssertionError, self.diagnostics[1]):
+                check_proof.check_batch(self.mutations)
+
+    def test_unrecognized_log_rechecks_each_target(self):
+        results = [CompletedProcess([], 1, "unknown output format")]
+        results.extend(CompletedProcess([], 1, d) for d in self.diagnostics)
+        with patch.object(check_proof, "build", side_effect=results) as mocked:
+            with redirect_stdout(io.StringIO()):
+                check_proof.check_batch(self.mutations)
+        self.assertEqual([len(c.args[0]) for c in mocked.call_args_list], [2, 1, 1])
+
+    def test_failure_without_expected_diagnostic_is_not_a_pass(self):
+        with patch.object(check_proof, "build", return_value=CompletedProcess([], 1, "wrong error")):
+            with self.assertRaisesRegex(AssertionError, "wrong error"):
+                check_proof.check_batch(self.mutations[:1])

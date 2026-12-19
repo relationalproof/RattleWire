@@ -17,6 +17,6 @@ python3 -B check_handlers.py
 python3 -B check_conformance.py
 bazel-bin/wire_test
 bazel-bin/forward_bench >build/forward-smoke.csv
-python3 -B check_proof.py
+python3 -B check_proof.py --jobs "${RATTLEWIRE_PROOF_JOBS:-1}"
 python3 -B check_workers.py bazel-bin/ws_echo
 python3 -B check_ring.py

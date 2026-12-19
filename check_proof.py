@@ -1,7 +1,10 @@
 """Reject targeted implementation and model changes with specific proof or type diagnostics."""
+import argparse
+import re
 import shutil
 import subprocess
 import tempfile
+from contextlib import ExitStack
 from pathlib import Path
 
 # For manual AnTT steps the diagnostic quotes the failing proof expression.
@@ -134,21 +137,64 @@ MUTATIONS = [
 ]
 
 
-def check_rejection(module, original, changed, diagnostic):
-    with tempfile.TemporaryDirectory(dir=".", prefix="mutation_") as tmp:
-        package = Path(tmp)
-        shutil.copytree("wire-core", package, dirs_exist_ok=True)
-        path = package / (module if module.endswith(".antt") else f"src/{module}.rt")
-        source = path.read_text()
-        assert source.count(original) == 1, original
-        path.write_text(source.replace(original, changed))
-        result = subprocess.run(["./bazelw", "build", f"//{package.name}:wire_core"],
-                                stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
-        if result.returncode == 0 or diagnostic not in result.stdout:
-            raise AssertionError(result.stdout)
-        print(f"Rejected {path.relative_to(package)} mutation {changed!r} ({diagnostic})", flush=True)
+def prepare(stack, module, original, changed, diagnostic):
+    tmp = stack.enter_context(tempfile.TemporaryDirectory(dir=".", prefix="mutation_"))
+    package = Path(tmp)
+    shutil.copytree("wire-core", package, dirs_exist_ok=True)
+    relative = module if module.endswith(".antt") else f"src/{module}.rt"
+    path = package / relative
+    source = path.read_text()
+    if source.count(original) != 1:
+        raise AssertionError(f"Expected one occurrence in {relative}: {original!r}")
+    path.write_text(source.replace(original, changed))
+    return package.name, (relative, changed, diagnostic)
+
+
+def build(packages):
+    options = ["--keep_going", f"--jobs={len(packages)}"] if len(packages) > 1 else []
+    labels = [f"//{name}:wire_core" for name in packages]
+    return subprocess.run(["./bazelw", "build", *options, *labels],
+                          stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+
+
+def failures(output):
+    # Different targets can fail on the same clause. Attribute each
+    # compiler diagnostic only to the package in its Bazel error header.
+    for block in re.split(r"^ERROR: ", output, flags=re.MULTILINE)[1:]:
+        header, _, body = block.partition("\n")
+        match = re.search(r"/(mutation_\w+)/BUILD\.bazel:", header)
+        if (match and f"//{match[1]}:wire_core failed:" in header
+                and re.search(r"^error: ", body, flags=re.MULTILINE)):
+            yield match[1], body
+
+
+def check_batch(mutations):
+    with ExitStack() as stack:
+        packages = dict(prepare(stack, *mutation) for mutation in mutations)
+        result = build(packages)
+        if result.returncode == 0:
+            raise AssertionError(f"Mutations compiled successfully: {list(packages.values())}")
+        errors = dict(failures(result.stdout)) if len(packages) > 1 else {}
+        for name, (relative, changed, diagnostic) in packages.items():
+            if diagnostic not in errors.get(name, ""):
+                # A missing target failure, an unfamiliar Bazel format or
+                # an unexpected diagnostic needs an isolated verdict.
+                single = result if len(packages) == 1 else build([name])
+                if single.returncode == 0 or diagnostic not in single.stdout:
+                    raise AssertionError(f"{relative} mutation {changed!r} expected {diagnostic!r}\n"
+                                         f"{single.stdout}")
+            print(f"Rejected {relative} mutation {changed!r} ({diagnostic})", flush=True)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--jobs", type=int, default=1, help="maximum mutations per Bazel build")
+    args = parser.parse_args()
+    if args.jobs < 1:
+        parser.error("--jobs must be positive")
+    for start in range(0, len(MUTATIONS), args.jobs):
+        check_batch(MUTATIONS[start:start + args.jobs])
 
 
 if __name__ == "__main__":
-    for mutation in MUTATIONS:
-        check_rejection(*mutation)
+    main()
