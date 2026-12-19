@@ -1,6 +1,7 @@
 from RattleGenerated.Prelude use ThisTarget
 mod proofs ⦃this_target : ThisTarget⦄ where
 
+from Rattle.wire_core.crate.needs use batch-retain-returns-clause-suffix-goal
 from Rattle.wire_core.crate.needs use fragments-piece-returns-clause-declared-goal, fragments-streaming-header-returns-clause-declared-goal
 from Rattle.wire_core.crate.needs use fragments-streaming-impl-Stream-consume-returns-clause-read-goal
 from Rattle.wire_core.crate.needs use fragments-impl-Assembly-consume-returns-clause-read-goal
@@ -162,3 +163,7 @@ fragments-piece-returns-clause-declared known p ok =
 pub fragments-streaming-header-returns-clause-declared {𝓁} : fragments-streaming-header-returns-clause-declared-goal {𝓁}
 fragments-streaming-header-returns-clause-declared known h ok =
   grind (auto, get_elem?-eq-get_or known.args.buf.now 0)
+
+pub batch-retain-returns-clause-suffix {𝓁} : batch-retain-returns-clause-suffix-goal {𝓁}
+batch-retain-returns-clause-suffix known n ok =
+  (grind lengths, ext_get_or 0 _ _ (grind lengths) (λ i inside. grind (lengths, elements)))

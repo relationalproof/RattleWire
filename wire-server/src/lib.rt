@@ -229,8 +229,7 @@ fn handle_window<H: WebSocketHandler>(
 
 // Reserve enough room for one maximum response and headers. When the
 // runtime flushes a batch it must resume retained input before reading.
-pub const OUTPUT_SIZE: usize = 16384;
-const RESPONSE_ROOM: usize = 4096 + 256;
+pub use wire_core::batch::{OUTPUT_SIZE, retain};
 
 #[inline(always)]
 pub fn dispatch<H: HttpHandler + WebSocketHandler>(
@@ -242,7 +241,7 @@ pub fn dispatch<H: HttpHandler + WebSocketHandler>(
 ) -> (usize, Option<usize>, bool) {
     let mut used = 0;
     while used < buf.len() {
-        if out.length() > OUTPUT_SIZE - RESPONSE_ROOM && !matches!(*mode, Mode::Closing) {
+        if wire_core::batch::should_flush(used, buf.len(), out.length(), matches!(*mode, Mode::Closing)) {
             return (used, None, true);
         }
         let before = used;

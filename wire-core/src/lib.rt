@@ -1,6 +1,7 @@
 #![dialect(Rust)]
 
 mod accept;
+pub mod batch;
 mod codec;
 mod decoding;
 mod framing;

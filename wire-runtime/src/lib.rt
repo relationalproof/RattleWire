@@ -73,10 +73,10 @@ impl Buffers {
                     self.filled = 0;
                     (&self.input[..used], offset, true, false)
                 } else {
-                    if used > 0 && used < self.filled {
-                        self.input.copy_within(used..self.filled, 0);
-                    }
-                    self.filled -= used;
+                    self.filled = match protocol::retain(&mut self.input[..self.filled], used) {
+                        Some(n) => n,
+                        None => return false,
+                    };
                     (&scratch[..length], 0, false, more)
                 }
             };

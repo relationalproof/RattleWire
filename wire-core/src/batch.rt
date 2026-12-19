@@ -1,0 +1,39 @@
+#![dialect(Rattle)]
+
+// Leave space for a maximum response plus headers.
+pub const OUTPUT_SIZE: usize = 16384;
+const RESPONSE_ROOM: usize = 4096 + 256;
+
+#[total]
+#[inline(always)]
+pub fn should_flush(used: usize, filled: usize, queued: usize, closing: bool) -> bool
+    ensures resume {
+        result ≡ true →
+        (0 < used) × (used < filled) × (12032 < queued) × (closing ≡ false)
+    }
+    ensures room {
+        0 < used → used < filled → closing ≡ false → result ≡ false → queued + 4352 ≤ 16384
+    }
+{
+    queued > OUTPUT_SIZE - RESPONSE_ROOM && !closing && used > 0 && used < filled
+}
+
+/// Rebase the next dispatch on the exact unread suffix.
+#[total]
+#[inline(always)]
+pub fn retain(buf: &mut [u8], used: usize) -> Option<usize>
+    ensures invalid { result ≡ None → (length buf.old < used) × (buf.new ≡ buf.old) }
+    ensures suffix {
+        (n : ℕ) → result ≡ Some n →
+        (used + n ≡ length buf.old) × (take n buf.new ≡ drop used buf.old)
+    }
+{
+    let len = buf.len();
+    if used > len {
+        return None;
+    }
+    if used > 0 && used < len {
+        buf.copy_within(used..len, 0);
+    }
+    Some(len - used)
+}
