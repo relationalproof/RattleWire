@@ -149,6 +149,33 @@ def check_probe(workers, port=None, binary=PROBE):
             slow.sendall(partial[3:])
             expect(slow, 129, b"last")
 
+        # Drain earlier output before Close, then ignore even valid frames.
+        # "after-close" panics in the handler if dispatch resumes by mistake.
+        reason = struct.pack(">H", 1000) + "再見".encode()
+        trailer = frame(129, b"after-close") + frame(137, b"late") + frame(136, b"")
+        for terminal, expected in (
+            (frame(136, reason), reason),
+            (frame(129, b"close"), struct.pack(">H", 1008)),
+            (frame(129, b"bad-code"), struct.pack(">H", 1011)),
+            (frame(193, b"invalid"), struct.pack(">H", 1002)),
+            (frame(136, b"\x03\xe8\xff"), struct.pack(">H", 1007)),
+        ):
+            with connect(addr) as closing:
+                closing.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 32768)
+                upgrade(closing)
+                closing.sendall(frame(129, b"large") * 2048 + terminal + trailer)
+                time.sleep(.03)
+                for serial in range(1, 2049):
+                    expect(closing, 130, numbered(serial))
+                expect(closing, 136, expected)
+                assert closing.recv(1) == b""
+
+        # A Close can interrupt an unfinished fragmented message.
+        with connect(addr) as closing:
+            upgrade(closing, frame(1, b"incomplete") + frame(136, b"") + trailer)
+            expect(closing, 136, b"")
+            assert closing.recv(1) == b""
+
         # Abandon a connection with replies in flight. Wait for teardown so
         # the next accept can reuse the same descriptor and handler slot.
         fds = Path(f"/proc/{proc.pid}/fd")

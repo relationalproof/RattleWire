@@ -75,6 +75,8 @@ impl WebSocketHandler for Probe {
             Message::Text("oversize") => Action::Binary(&self.bytes),
             Message::Text("error") => Action::Error,
             Message::Text("bad-code") => Action::Close(1005),
+            Message::Text("close") => Action::Close(1008),
+            Message::Text("after-close") => panic!(),
             Message::Text(text) => Action::Text(text),
             Message::Binary(bytes) => Action::Binary(&bytes[bytes.len().min(1)..]),
         }
