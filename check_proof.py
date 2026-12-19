@@ -176,16 +176,20 @@ MUTATIONS = [
 ]
 
 
+def mutate(module, original, changed):
+    relative = module if module.endswith(".antt") else f"src/{module}.rt"
+    source = Path("wire-core", relative).read_text()
+    if source.count(original) != 1:
+        raise AssertionError(f"Expected one occurrence in {relative}: {original!r}")
+    return relative, source.replace(original, changed)
+
+
 def prepare(stack, module, original, changed, diagnostic):
+    relative, source = mutate(module, original, changed)
     tmp = stack.enter_context(tempfile.TemporaryDirectory(dir=".", prefix="mutation_"))
     package = Path(tmp)
     shutil.copytree("wire-core", package, dirs_exist_ok=True)
-    relative = module if module.endswith(".antt") else f"src/{module}.rt"
-    path = package / relative
-    source = path.read_text()
-    if source.count(original) != 1:
-        raise AssertionError(f"Expected one occurrence in {relative}: {original!r}")
-    path.write_text(source.replace(original, changed))
+    (package / relative).write_text(source)
     return package.name, (relative, changed, diagnostic)
 
 

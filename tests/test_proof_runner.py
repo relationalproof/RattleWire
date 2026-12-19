@@ -61,6 +61,18 @@ class ProofRunnerTests(unittest.TestCase):
             with self.assertRaisesRegex(AssertionError, "wrong error"):
                 check_proof.check_batch(self.mutations[:1])
 
+    def test_every_mutation_still_targets_distinct_source(self):
+        # Also exercise the complete fixture list on CI without Rattle.
+        seen = set()
+        for module, original, replacement, diagnostic in check_proof.MUTATIONS:
+            with self.subTest(module=module, replacement=replacement):
+                path, changed = check_proof.mutate(module, original, replacement)
+                self.assertNotEqual(changed, Path("wire-core", path).read_text())
+                self.assertIn(replacement, changed)
+                self.assertTrue(diagnostic)
+                self.assertNotIn((path, changed), seen)
+                seen.add((path, changed))
+
     def test_module_selection_batches_only_requested_mutations(self):
         with patch.object(check_proof, "check_batch") as run:
             check_proof.main(["--jobs", "3", "--modules", "decoding", "codec", "codec"])
