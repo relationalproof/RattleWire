@@ -88,6 +88,56 @@ def numbered(i):
     return i.to_bytes(4, "big") + b"*" * 4092
 
 
+def native_registrations(pid):
+    # Read the actual Linux epoll data field after successful registration.
+    result = {}
+    for entry in Path(f"/proc/{pid}/fdinfo").iterdir():
+        try:
+            lines = entry.read_text().splitlines()
+        except FileNotFoundError:
+            continue  # A retiring socket disappeared during enumeration.
+        for line in lines:
+            if line.startswith("tfd:"):
+                fields = line.split()
+                fd, key = int(fields[1]), int(fields[5], 16)
+                if key:
+                    assert key % 4096 == fd and key >= 4096
+                    result[fd] = key
+    return result
+
+
+def check_native_reuse(addr, proc):
+    # One worker, one client at a time. Observe the same descriptor and
+    # distinct registrations across ack, timeout and abandoned assembly.
+    previous = None
+    for end in ("ack", "survivor", "timeout", "abort", "live"):
+        with connect(addr) as s:
+            upgrade(s, frame(129, b"large"))
+            expect(s, 130, numbered(1))
+            [(fd, key)] = native_registrations(proc.pid).items()
+            if previous:
+                assert previous[0] == fd and previous[1] < key, (previous, fd, key)
+            previous = fd, key
+            if end == "survivor":
+                assert not select([s], [], [], .6)[0]  # Past the cancelled deadline.
+            if end in ("ack", "timeout"):
+                s.sendall(frame(129, b"close"))
+                expect(s, 136, struct.pack(">H", 1008))
+                if end == "ack":
+                    s.sendall(frame(136, b""))
+                assert s.recv(1) == b""
+            elif end == "abort":
+                s.sendall(frame(1, b"unfinished") + frame(137, b"hold"))
+                expect(s, 138, b"hold")
+            else:
+                s.sendall(frame(129, b"large"))
+                expect(s, 130, numbered(2))
+        limit = time.monotonic() + 2
+        while native_registrations(proc.pid):
+            assert time.monotonic() < limit
+            time.sleep(.005)
+
+
 def check_timer_batch(addr, proc):
     # Cancel alternating queue entries and expire the others together.
     # Keeping all clients open rules out cleanup by client disconnect.
@@ -245,6 +295,8 @@ def check_probe(workers, port=None, binary=PROBE):
     with server(binary, workers=workers, mode=None if port is None else str(port)) as (addr, proc):
         if port:
             assert addr[1] == port
+        if binary == PROBE and workers == 1:
+            check_native_reuse(addr, proc)
         check_timer_batch(addr, proc)
         check_tcp_drain(addr, proc)
         check_close_wait(addr)

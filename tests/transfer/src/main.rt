@@ -1,5 +1,6 @@
 #![dialect(Rust)]
 
+mod lifecycle;
 use wire_core::connection::{Mode, Step};
 use wire_runtime::transfer::{Attempt, Transfer};
 
@@ -134,6 +135,7 @@ fn invalid_and_reset() {
 }
 
 fn main() {
+    lifecycle::check();
     split_writes();
     pipeline();
     inline_close();

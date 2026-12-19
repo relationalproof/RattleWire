@@ -1,0 +1,44 @@
+use wire_runtime::lifecycle::{decode, event, index, issue, Slot, LIMIT};
+
+pub fn check() {
+    let mut serial = 0;
+    let mut events = [0u8; 768];
+    for fd in 0..LIMIT {
+        let key = issue(&mut serial, fd).unwrap();
+        assert!(index(key) == fd && key == (fd as u64 + 1) * 4096 + fd as u64);
+        let pos = (fd % 64) * 12;
+        let writing = fd % 2 == 1;
+        let bytes = event(key, writing);
+        assert!(&bytes[..4] == if writing { b"\x04\0\0\0" } else { b"\x01\0\0\0" });
+        events[pos..pos + 12].copy_from_slice(&bytes);
+        assert!(decode(&events, fd % 64) == Some(key));
+    }
+    assert!(decode(&events, 64).is_none() && decode(&events, usize::MAX).is_none());
+    assert!(issue(&mut serial, LIMIT).is_none() && serial == LIMIT as u64);
+    serial = u64::MAX / 4096 - 1;
+    assert!(issue(&mut serial, LIMIT - 1) == Some(u64::MAX));
+    assert!(issue(&mut serial, 0).is_none() && serial == u64::MAX / 4096);
+    events[756..].copy_from_slice(&event(u64::MAX, true));
+    assert!(decode(&events, 63) == Some(u64::MAX));
+
+    let mut inbox = Slot::new();
+    let mut clients = Slot::new();
+    serial = 0;
+    let mut old = 0;
+    for round in 0..1024 {
+        let key = issue(&mut serial, 17).unwrap();
+        assert!(inbox.insert(key, round).is_none());
+        assert!(inbox.remove(old).is_none());
+        assert!(inbox.insert(key + 4096, 99) == Some(99));
+        assert!(clients.insert(key, inbox.remove(key).unwrap()).is_none());
+        assert!(inbox.remove(key).is_none());
+        assert!(clients.access(old).is_none());
+        *clients.access(key).unwrap() += 1;
+        assert!(clients.remove(old).is_none());
+        assert!(clients.remove(key) == Some(round + 1));
+        assert!(clients.remove(key).is_none());
+        assert!(clients.insert(key, 99) == Some(99));
+        assert!(clients.insert(old, 99) == Some(99));
+        old = key;
+    }
+}
