@@ -122,7 +122,7 @@ impl Buffers {
                 pending = false;
             }
             match after {
-                Step::Request | Step::Frame => continue,
+                Step::Request | Step::Frame | Step::PeerClose => continue,
                 Step::Read => return !writable || poller::watch(ep, fd, false, false),
                 Step::Disconnect => {
                     // Half-close only after all queued replies were accepted.

@@ -9,7 +9,7 @@ static size_t calls;
 struct reply ws_consume(size_t fd, size_t mode, uint8_t *input, size_t filled,
                         uint8_t *output, size_t capacity) {
     assert(fd == 17);
-    assert(mode <= WEBSOCKET && input != output && filled > 0 && capacity >= 3);
+    assert((mode <= WEBSOCKET || mode == WAIT_CLOSE) && input != output && filled > 0 && capacity >= 3);
     memcpy(output, "abc", 3);
     calls++;
     return answer;
@@ -55,6 +55,15 @@ int main(void) {
     answer = (struct reply){1, 0, 0, HTTP, 0};
     assert(!received(&s, 1) && s.mode == WEBSOCKET);
 
+    // Only the peer response can take a waiting stream to terminal.
+    s = (struct stream){.fd = 17, .mode = WEBSOCKET};
+    answer = (struct reply){2, 0, 3, WAIT_CLOSE, 0};
+    assert(received(&s, 2) && written(&s, 3));
+    answer = (struct reply){1, 0, 0, WEBSOCKET, 0};
+    assert(!received(&s, 1) && s.mode == WAIT_CLOSE);
+    answer = (struct reply){2, 0, 0, CLOSING, 0};
+    assert(!received(&s, 1) && s.mode == CLOSING);
+
     // Resume exactly once after the final short write. The suffix can
     // be incomplete, so dispatch need not produce another reply.
     s = (struct stream){.fd = 17};
@@ -71,7 +80,7 @@ int main(void) {
     const struct reply rejected[] = {
         {1, 0, 3, HTTP, 2}, {0, 0, 3, HTTP, 1}, {4, 0, 3, HTTP, 1},
         {1, 0, 0, HTTP, 1}, {1, 0, 3, CLOSING, 1},
-        {5, 0, 0, HTTP, 0}, {0, 0, 0, 3, 0}, {3, 1, 2, WEBSOCKET, 0},
+        {5, 0, 0, HTTP, 0}, {0, 0, 0, 4, 0}, {3, 1, 2, WEBSOCKET, 0},
         {4, 5, 0, WEBSOCKET, 0}, {4, 1, 1, WEBSOCKET, 0},
         {4, 0, sizeof(s.output) + 1, HTTP, 0}, {4, 0, 0, CLOSING, 0},
     };

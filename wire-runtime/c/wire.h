@@ -4,7 +4,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
-enum wire_mode { HTTP, WEBSOCKET, CLOSING };
+enum wire_mode { HTTP, WEBSOCKET, CLOSING, WAIT_CLOSE };
 
 struct reply {
     size_t used;

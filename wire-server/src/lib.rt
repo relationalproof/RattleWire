@@ -21,16 +21,17 @@ pub struct Assembly {
 pub struct Peer<H> {
     handler: H,
     fragments: Option<Box<Assembly>>,
+    discard: u64,
 }
 
 impl<H: Default> Default for Peer<H> {
     fn default() -> Self {
-        Self { handler: H::default(), fragments: None }
+        Self { handler: H::default(), fragments: None, discard: 0 }
     }
 }
 
 pub use wire_core::connection::{Mode, Step, next, written};
-use wire_core::connection::finish;
+use wire_core::connection::{finish, initiate, receive_close};
 
 fn http_request<H: HttpHandler>(
     handler: &mut H,
@@ -128,7 +129,7 @@ fn deliver<H: WebSocketHandler>(
         Action::Text(text) => websocket::encode(out, Opcode::Text, text.as_bytes()),
         Action::Binary(bytes) => websocket::encode(out, Opcode::Binary, bytes),
         Action::Ignore => true,
-        Action::Close(code) => return close(mode, out, code),
+        Action::Close(code) => return initiate(mode, out, code),
         Action::Error => false,
     };
     if !sent {
@@ -168,6 +169,9 @@ fn fragment<H: WebSocketHandler>(
         let echo = handle_window(handler, mode, out, window, streamed, previous);
         (last, echo)
     });
+    if matches!(*mode, Mode::AwaitClose) {
+        peer.discard = parts.stream.remaining_payload();
+    }
     parts.echo = echo;
     if last {
         parts.stream.reset();
@@ -201,7 +205,7 @@ fn handle_window<H: WebSocketHandler>(
     let echo = if streamed {
         match handler.on_chunk(Chunk { data, first: window.first, last: window.last }) {
             ChunkAction::Close(code) => {
-                close(mode, out, code);
+                initiate(mode, out, code);
                 return false;
             }
             ChunkAction::Echo => true,
@@ -233,7 +237,7 @@ pub fn dispatch<H: HttpHandler + WebSocketHandler>(
 ) -> (usize, Option<usize>, bool) {
     let mut used = 0;
     while used < buf.len() {
-        if wire_core::batch::should_flush(used, buf.len(), out.length(), matches!(*mode, Mode::Closing)) {
+        if wire_core::batch::should_flush(used, buf.len(), out.length(), matches!(*mode, Mode::AwaitClose | Mode::Closing)) {
             return (used, None, true);
         }
         let before = used;
@@ -255,6 +259,9 @@ pub fn dispatch<H: HttpHandler + WebSocketHandler>(
                 }
             }
             Step::Frame => ordinary(peer, spare, mode, buf, &mut used, out),
+            Step::PeerClose => {
+                used += receive_close(mode, &mut peer.discard, &mut buf[used..]);
+            }
             Step::Disconnect | Step::Read | Step::Write => break,
         };
         if out.overflowed() {

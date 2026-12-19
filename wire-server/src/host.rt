@@ -39,6 +39,7 @@ impl<H: HttpHandler + WebSocketHandler + Default> Sessions<H> {
         let mut mode = match state {
             0 => Mode::Http,
             1 => Mode::Open,
+            3 => Mode::AwaitClose,
             _ => Mode::Closing,
         };
         if fd >= 4096 {
@@ -63,6 +64,7 @@ impl<H: HttpHandler + WebSocketHandler + Default> Sessions<H> {
         let next = match mode {
             Mode::Http => 0,
             Mode::Open => 1,
+            Mode::AwaitClose => 3,
             Mode::Closing => 2,
         };
         let (offset, length) = match inline {

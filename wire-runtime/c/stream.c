@@ -3,11 +3,11 @@
 
 static bool dispatch(struct stream *s) {
     struct reply r = ws_consume(s->fd, s->mode, s->input, s->filled, s->output, sizeof(s->output));
-    if (r.used > s->filled || r.mode > CLOSING || r.mode < s->mode)
+    if (r.used > s->filled || r.mode > WAIT_CLOSE || (r.mode < s->mode && r.mode != CLOSING))
         return false;
     // A continuation must consume a proper prefix and make progress on
     // the wire. Otherwise a write completion could replay the same input.
-    if (r.more && (r.more != 1 || !r.used || r.used == s->filled || !r.length || r.mode == CLOSING))
+    if (r.more && (r.more != 1 || !r.used || r.used == s->filled || !r.length || r.mode >= CLOSING))
         return false;
     if (r.offset) {
         // This response consumes the whole read. There is no suffix to move.
