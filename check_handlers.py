@@ -54,6 +54,11 @@ def check_example(binary=EXAMPLE, backend=None):
             s.sendall(frame(129, b"bye") + frame(129, b"ignored"))
             expect(s, 136, (1000).to_bytes(2, "big"))
             assert s.recv(1) == b""
+        # A handler without streaming keeps the original cumulative cap.
+        for wire in (b"\x82\xff", b"\x81\xfe\x10\x01", frame(2, b"a" * 4096) + b"\x80\x81"):
+            with connect(addr) as s:
+                upgrade(s, wire, path=b"/chat")
+                expect(s, 136, (1009).to_bytes(2, "big"))
         # Each socket is closed by the server and can return to the pool.
         for _ in range(16):
             with connect(addr) as s:
@@ -86,6 +91,22 @@ def check_probe(workers, port=None, binary=PROBE):
             expect(s, 130, numbered(1))
             expect(s, 130, b"bcdef")
             expect(s, 130, numbered(2))
+        with connect(addr) as s:
+            upgrade(s)
+            text = b"a" * 4095 + "👋".encode() + b"b" * 4901
+            s.sendall(frame(129, text) + frame(129, b"count") +
+                      frame(1, text[:1]) + frame(128, text[1:5000]) + frame(129, b"count"))
+            expect(s, 130, struct.pack(">II", 9000, 1))
+            expect(s, 130, struct.pack(">II", 5000, 2))
+        for wire, code in ((frame(130, b"\x01" * 4097), 1008),
+                           (frame(130, b"a" * 4097), 1011),
+                           (frame(2, b"z") + b"\x80\xfe\x23\x28", 1009)):
+            with connect(addr) as s:
+                upgrade(s, wire)
+                if code == 1011:
+                    expect(s, 2, b"a" * 4096)
+                expect(s, 136, code.to_bytes(2, "big"))
+                assert s.recv(1) == b""
         for text in (b"error", b"oversize", b"bad-code"):
             with connect(addr) as s:
                 upgrade(s)
