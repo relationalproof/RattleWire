@@ -1,4 +1,6 @@
 """Executable compatibility cases for the supported HTTP and WebSocket subset."""
+import base64
+import hashlib
 import http.client
 import random
 import shutil
@@ -69,6 +71,63 @@ def http_cases(addr):
         assert response.startswith(b"HTTP/1.1 101 ")
         assert b"Sec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=\r\n" in response
         expect(s, 138, b"ready")
+
+
+def handshake_cases(addr):
+    # Sweep all subsets of the five required fields, with and without
+    # Connection: close. The reference handler asks to upgrade every /ws.
+    start, *fields = WS.rstrip(b"\r\n").split(b"\r\n")
+    assert len(fields) == 5
+    sample = b"dGhlIHNhbXBsZSBub25jZQ=="
+    prefix = (b"HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\n"
+              b"Connection: Upgrade\r\nSec-WebSocket-Accept: ")
+    expected = prefix + b"s3pPLMBiTxaQ9kYGzzhZRbK+xOo=\r\n\r\n"
+
+    def reject(request):
+        with connect(addr) as s:
+            s.sendall(request + b"\r\n")
+            assert headers(s).startswith(b"HTTP/1.1 400 "), request
+            assert s.recv(1) == b"", request
+
+    for mask in range(64):
+        lines = [start] + [line for i, line in enumerate(fields) if mask & (1 << i)]
+        if mask & 32:
+            lines.append(b"Connection: close")
+        request = b"\r\n".join(lines) + b"\r\n"
+        if mask == 31:
+            with connect(addr) as s:
+                s.sendall(request + b"\r\n")
+                assert headers(s) == expected
+        else:
+            reject(request)
+
+    for field in (b"hOsT: localhost", b"sec-websocket-key: " + sample,
+                  b"sec-websocket-version: 13", b"Connection: ClOsE"):
+        reject(start + b"\r\n" + field + WS[len(start):])
+    for version in (b"", b"013", b"13, 8", b"13.0", b"12", b"14"):
+        reject(WS.replace(b"Version: 13", b"Version: " + version))
+    for key in (sample[1:], sample + b"=", sample[:-3] + b"R==", b"=" * 24):
+        reject(WS.replace(sample, key))
+    reject(WS.replace(b": websocket", b": xwebsocket"))
+    reject(WS.replace(b": upgrade", b": upgrades"))
+    reject(WS.replace(b": upgrade", b": upgrade, CLOSE"))
+
+    # Rotate the alphabet so each full sextet sees all 64 possibilities.
+    # Each request arrives between a persistent GET and a masked Ping.
+    alphabet = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+    request = WS.replace(b"Upgrade: websocket", b"Upgrade: other\r\nuPgrade: \tWebSocket")
+    request = request.replace(b"Connection: upgrade", b"Connection: keep-alive\r\nConnection: a, UpGrAdE")
+    request = request.replace(b"Version: 13", b"Version:\t13 \t")
+    for i in range(64):
+        key = (alphabet * 2)[i:i+21] + bytes([b"AQgw"[i % 4]]) + b"=="
+        assert base64.b64encode(base64.b64decode(key, validate=True)) == key
+        digest = hashlib.sha1(key + b"258EAFA5-E914-47DA-95CA-C5AB0DC85B11").digest()
+        with connect(addr) as s:
+            s.sendall(HEALTH + b"\r\n" + request.replace(sample, key) + b"\r\n" + frame(137, key))
+            assert headers(s).startswith(b"HTTP/1.1 200 ")
+            assert receive(s, 2) == b"ok"
+            assert headers(s) == prefix + base64.b64encode(digest) + b"\r\n\r\n", key
+            expect(s, 138, key)
 
 
 def websocket_cases(addr):
@@ -342,6 +401,7 @@ if __name__ == "__main__":
     for binary, mode in SERVERS:
         with server(binary, workers=mode) as (addr, _):
             http_cases(addr)
+            handshake_cases(addr)
             websocket_cases(addr)
             fragmented_cases(addr)
             streaming_cases(addr)
