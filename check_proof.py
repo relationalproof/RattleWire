@@ -151,6 +151,28 @@ MUTATIONS = [
     ("websocket", "out.len += consumed - 4;", "out.len += consumed - 5;", "clause-appended"),
     ("websocket", "Opcode::Ping => 137,", "Opcode::Ping => 138,", "clause-short"),
     ("masking", "lanes ^ mask", "lanes | mask", "get_or known.bitor.result i 0 ≡ bit_xor"),
+    # Distinguish an incomplete prefix, protocol errors, size errors and
+    # invalid content. An early return can preserve all success-only claims.
+    ("framing", "if buf.len() < 2", "if buf.len() < 3", "clause-wait"),
+    ("framing", "if buf.len() < 4", "if buf.len() < 5", "clause-wait"),
+    ("framing", "if tag == 127 {", "if tag >= 126 {", "clause-error"),
+    ("framing", "if tag == 127 {\n        return Err(1009);",
+     "if tag == 127 {\n        return Err(1002);", "clause-error"),
+    ("framing", "op >= 136 && tag > 125", "op >= 136 && tag >= 125", "clause-error"),
+    ("framing", "op == 136 && tag == 1", "op == 136 && tag <= 1", "clause-error"),
+    ("framing", "Ok(0) => return Ok(None)", "Ok(0) => return Err(1002)", "clause-error"),
+    ("framing", "let start = end - size;",
+     "if size == 0 { return Ok(None); } let start = end - size;", "clause-wait"),
+    ("decoding", "if op == 129 &&", "if op == 129 { return Err(1007); } if op == 129 &&", "clause-valid"),
+    ("decoding", "if code < 1000", "if code == 1004 { return Err(1007); } if code < 1000", "clause-error"),
+    ("decoding", "if std::str::from_utf8(&data[2..]).is_err() {\n            return Err(1007);",
+     "if std::str::from_utf8(&data[2..]).is_err() {\n            return Err(1002);", "clause-error"),
+    ("decoding", "let h = match codec::decode_payload(buf)",
+     "if buf.len() == 6 { return Err(1002); } let h = match codec::decode_payload(buf)", "clause-exact"),
+    ("decoding", "Ok(None) => return Ok(None)", "Ok(None) => return Err(1002)", "clause-wait"),
+    ("decoding", "Err(code) => return Err(code)", "Err(code) => return Err(1002)", "clause-error"),
+    ("decoding", "let opcode = match h.op", "if h.op == 130 { return Err(1002); } let opcode = match h.op", "clause-exact"),
+    ("decoding", "return Err(code);", "return Err(1002);", "rw slice body, grind byte_at"),
 ]
 
 
