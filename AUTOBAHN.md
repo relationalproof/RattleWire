@@ -51,6 +51,30 @@ write, all 150 attempts ended with EOF. This test checks the end of the
 reply stream. It does not establish why the one-byte test can miss the
 echo entirely.
 
+### Bounded TCP drain
+
+A handler-initiated Close now waits for the peer. Case 3.4 instead
+takes the protocol error path. On that path, immediately releasing a
+socket after FIN can race a peer that is still sending. The
+[transport change](https://github.com/relationalproof/RattleWire/commit/b4f5e9b)
+keeps the read side available after FIN when an open WebSocket ends
+with a reply and unread input. It discards at most 8 KiB of TCP data
+and stops at EOF or 500 ms without invoking the parser.
+
+The [repeat summaries](results/close-wait.json) include the image,
+kernel, verdict file hashes and every exception. Each cell counts
+strict message and Close verdicts on a separate connection.
+
+| Revision | Native epoll | Hosted epoll | io_uring 64 |
+| --- | ---: | ---: | ---: |
+| 7143996, before TCP drain | 99/100 | 100/100 | 100/100 |
+| b4f5e9b, first run | 200/200 | 200/200 | 200/200 |
+| b4f5e9b, longer run | 1,000/1,000 | 1,000/1,000 | 1,000/1,000 |
+
+These loopback runs leave open the possibility of a timing failure
+under other network conditions. The baseline and strict comparison
+remain unchanged.
+
 ## Reproduce on Linux
 
 Build the [Rattle and hosted targets](README.md#tests), then run the
@@ -66,7 +90,7 @@ uses one server process and a new connection per repetition. Each
 connection gets a separate report and both verdicts are checked.
 
 ```sh
-python3 -B check_autobahn.py --repeat-3-4 100
+python3 -B check_autobahn.py --repeat-3-4 1000
 ```
 
 The [runner](check_autobahn.py) starts fresh loopback servers and uses

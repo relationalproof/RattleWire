@@ -1,0 +1,69 @@
+{
+  "case": "3.4",
+  "image": "crossbario/autobahn-testsuite@sha256:519915fb568b04c9383f70a1c405ae3ff44ab9e35835b085239c258b6fac3074",
+  "kernel": "7.2.15-1-omarchy",
+  "runs": [
+    {
+      "revision": "7143996",
+      "repeats_per_backend": 100,
+      "verdicts_sha256": "9103fe2022f40503d4bc1375d42adc3e28ebac88d633d44470ca6b53ebcaf5e9",
+      "backends": {
+        "native": {
+          "strict": 99,
+          "exceptions": {
+            "native-47": [
+              "NON-STRICT",
+              "OK"
+            ]
+          }
+        },
+        "epoll": {
+          "strict": 100,
+          "exceptions": {}
+        },
+        "uring": {
+          "strict": 100,
+          "exceptions": {}
+        }
+      }
+    },
+    {
+      "revision": "b4f5e9b",
+      "repeats_per_backend": 200,
+      "verdicts_sha256": "617984ced864f22383e1dc5e86a83534ba6f9ea5fca685275612021b85695a56",
+      "backends": {
+        "native": {
+          "strict": 200,
+          "exceptions": {}
+        },
+        "epoll": {
+          "strict": 200,
+          "exceptions": {}
+        },
+        "uring": {
+          "strict": 200,
+          "exceptions": {}
+        }
+      }
+    },
+    {
+      "revision": "b4f5e9b",
+      "repeats_per_backend": 1000,
+      "verdicts_sha256": "3d1f33bc4c0cca98b41234c38bb424017b03f2fb303152b022cddd2eb047f3e8",
+      "backends": {
+        "native": {
+          "strict": 1000,
+          "exceptions": {}
+        },
+        "epoll": {
+          "strict": 1000,
+          "exceptions": {}
+        },
+        "uring": {
+          "strict": 1000,
+          "exceptions": {}
+        }
+      }
+    }
+  ]
+}
