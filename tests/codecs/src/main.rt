@@ -323,6 +323,35 @@ fn close_codes() {
     }
 }
 
+fn masked_binary(dst: &mut [u8], size: usize, key: [u8; 4], byte: u8) -> usize {
+    let head = if size < 126 { 2 } else { 4 };
+    dst[0] = 130;
+    dst[1] = if head == 2 { 128 + size as u8 } else { 254 };
+    if head == 4 { dst[2..4].copy_from_slice(&(size as u16).to_be_bytes()); }
+    dst[head..head + 4].copy_from_slice(&key);
+    for i in 0..size { dst[head + 4 + i] = byte ^ key[i % 4]; }
+    head + 4 + size
+}
+
+fn chained_frames() {
+    let mut buf = [0u8; 8208];
+    for a in [0usize, 1, 125, 126, 4096] {
+        for b in [0usize, 1, 125, 126, 4096] {
+            let end = masked_binary(&mut buf, a, [1, 2, 3, 4], 0xaa);
+            let len = masked_binary(&mut buf[end..], b, [127, 128, 254, 255], 0x55);
+            let wire = buf;
+            let first = websocket::decode(&mut buf[..end + len]).unwrap().unwrap();
+            assert!(first.consumed == end && first.payload.len() == a);
+            for &byte in first.payload { assert!(byte == 0xaa); }
+            let cut = first.consumed;
+            assert!(buf[cut..] == wire[cut..]);
+            let second = websocket::decode(&mut buf[cut..end + len]).unwrap().unwrap();
+            assert!(second.consumed == len && second.payload.len() == b);
+            for &byte in second.payload { assert!(byte == 0x55); }
+        }
+    }
+}
+
 fn frames() {
     let original = [130u8, 131, 1, 2, 3, 4, 5, 6, 7, 129];
     for end in 0..9 {
@@ -454,6 +483,7 @@ fn main() {
     opening_handshake();
     frames();
     frame_prefixes();
+    chained_frames();
     close_codes();
     all_binary_frames();
     fragmented();
