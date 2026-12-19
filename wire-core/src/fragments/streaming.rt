@@ -488,6 +488,9 @@ impl Stream {
         ensures text {
             (c : _) → result ≡ Some c → c.opcode ≡ types.Text → self.now.parts.kind ≡ 1
         }
+        ensures data {
+            (c : _) → result ≡ Some c → (c.opcode ≡ types.Text) ⊎ (c.opcode ≡ types.Binary)
+        }
         ensures flags {
             (c : _) → result ≡ Some c →
             (self.now.ready ≡ true) × (c.first ≡ self.now.first) ×

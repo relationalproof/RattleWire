@@ -15,7 +15,10 @@ pub struct Delivery<'a> {
 
 impl<'a> Delivery<'a> {
     #[inline(always)]
-    pub fn visit<R, F: FnOnce(Chunk<'a>, bool) -> R + Unconditional>(self, visitor: F) -> R {
+    #[total]
+    pub fn visit<R, F: FnOnce(Chunk<'a>, bool) -> R + Unconditional>(self, visitor: F) -> R
+        ensures called { F-FnOnce.post visitor (self.data, self.streamed) result }
+    {
         let Self { data, streamed } = self;
         visitor(data, streamed)
     }
@@ -103,6 +106,10 @@ impl Stream {
             (cursor.old < cursor.new) × (length d.data.bytes.now ≤ 4096) ×
             (self.new.parts.kind ≡ 1 → d.data.opcode ≡ types.Text) ×
             (self.new.parts.kind ≡ 2 → d.data.opcode ≡ types.Binary)
+        }
+        ensures data {
+            (d : _) → result ≡ Ok (Some d) →
+            (d.data.opcode ≡ types.Text) ⊎ (d.data.opcode ≡ types.Binary)
         }
         ensures streamed {
             (d : _) → result ≡ Ok (Some d) → d.streamed ≡ true →
