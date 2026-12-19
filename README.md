@@ -170,6 +170,14 @@ backend fails the full suite.
 
 ## Benchmark findings
 
+The [v0.2 handler comparison](benchmarks/HANDLERS.md) measures the reference
+server before and after adopting the public API. It includes memory snapshots,
+throughput and p99 latency. The longer 4 KiB repeat measured a 6.5%
+throughput regression. The echo policy opts into binary forwarding,
+so the measurements exclude custom message processing.
+
+### Earlier codec extraction
+
 The [core extraction benchmark](benchmarks/CORE.md) compares the single-worker
 echo server before and after the library split. The four workloads in the
 repeat without perf showed median throughput changes between −0.7% and
