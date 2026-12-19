@@ -80,7 +80,7 @@ stops dispatching subsequent requests once the connection enters Closing.
 ## WebSocket
 
 `WebSocketHandler::on_message` receives `Message::Text(&str)` or
-`Message::Binary(&[u8])`. The handler receives one callback per complete
+`Message::Binary(&[u8])`. By default the handler receives one callback per complete
 message, including messages split over multiple masked frames. The
 4,096-byte limit is cumulative. A UTF-8 character may cross both frame
 and TCP boundaries.
@@ -95,9 +95,48 @@ and handles malformed input before application dispatch.
 | `Action::Error`, invalid close code or oversized reply | Send Close 1011 and disconnect. |
 
 The default `forward_binary()` is false. Returning true explicitly
-bypasses the callback for binary messages. A fragmented binary message
+bypasses `on_message` for binary messages. A fragmented binary message
+of at most 4,096 bytes
 is reassembled and sent as one final frame.
 The reference `Echo` policy uses this optimization.
+
+## Large messages
+
+Override both methods below in your `WebSocketHandler` implementation.
+Import `Chunk` and `ChunkAction` from `wire_server`. The reference
+[Echo](src/handlers.rt) uses this policy on all backends.
+
+```rust
+fn stream_limit(&self) -> u64 {
+    65536
+}
+
+fn on_chunk(&mut self, _chunk: Chunk<'_>) -> ChunkAction {
+    ChunkAction::Echo
+}
+```
+
+The server reads the limit when acquiring the assembly. Values up to
+4,096 leave the existing cap in place. Larger values set the cumulative
+byte limit for a single message, including all continuation frames.
+Exceeding it closes with 1009. Messages within 4,096 bytes retain the
+ordinary path, including binary forwarding. Larger messages go to
+`on_chunk` even with forwarding enabled. They never call `on_message`.
+
+- `chunk.data` is a borrowed `Message` of up to 4,096 bytes. Text ends on
+  a UTF-8 scalar boundary. Chunks can span input frames and TCP reads.
+- Use `chunk.first` to start a transaction and `chunk.last` to commit it.
+  A later protocol error, peer Close or disconnect can interrupt delivery.
+  Discard unfinished work when dropping the handler.
+- Return `ChunkAction::Ignore` to consume data without replying, or
+  `ChunkAction::Echo` to send a fragment of one reply. Switching between
+  these actions mid-message closes with 1011. `ChunkAction::Close(code)`
+  can end delivery at any point. The default callback closes with 1009.
+
+The [test handler](../tests/handlers/src/app.rt) counts streamed text
+without retaining it and reports the count on a later request.
+
+## Backends
 
 `Server::run` uses pure Rattle epoll. To run the same application with
 the experimental epoll or io_uring host, use the

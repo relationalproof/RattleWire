@@ -25,6 +25,8 @@ and [proof steps](wire-core/proofs/Lib.antt) are part of the build.
 | [forward](wire-core/src/codec.rt) and [forward_binary](wire-core/src/websocket.rt) | The inner conversion writes a canonical binary header and XOR-decoded payload. Inline output requires an empty queue and consumes the entire input. Batched output preserves input, earlier replies and unused capacity, advancing by the consumed length minus four. Rejection leaves both byte buffers unchanged. |
 | [start and piece](wire-core/src/fragments.rt) | Only text and binary may open a fragmented message. Only continuations may extend one. A final continuation ends the sequence. The declared aggregate length cannot exceed 4096. Checks masking, key positions and short or extended length encoding. |
 | [rotate, append and Assembly](wire-core/src/fragments.rt) | The rotation follows the number of payload bytes consumed. Appending a chunk XORs each byte with the supplied key and preserves both neighboring ranges. A successful consume preserves the previous prefix and message type, bounds consumption and returns valid UTF-8 on completed text. Reset clears the logical state. |
+| [Streaming header](wire-core/src/fragments/streaming.rt) | Bounds the declared total by the configured limit, checks the mask bit and key positions, and relates the 63-bit length to the eight big-endian wire bytes. |
+| [Stream consume, fill and chunk](wire-core/src/fragments/streaming.rt) | A zero count preserves state. A successful fill deducts exactly its byte count from the frame remainder. Delivered windows fit 4,096 bytes and a last chunk requires a final frame with zero remaining bytes. |
 
 The proofs constrain successful results and specific failure paths.
 They do not show that every legal wire representation is accepted.
@@ -54,7 +56,11 @@ verdicts for 246 cases on each of three backends. The external check
 is optional and requires Docker.
 
 The server supports TCP splits and fragmented WebSocket messages.
-The 4,096-byte limit applies to the whole message. WebSocket extensions, 64-bit lengths, request bodies, general HTTP methods, TLS
+Handlers default to a 4,096-byte message limit. The reference server
+uses [chunk delivery](wire-server/README.md#large-messages) up to 65,536
+bytes. Socket tests cover both extended length forms, high-bit rejection,
+an early echo before the last input byte and errors after a partial echo.
+WebSocket extensions, request bodies, general HTTP methods, TLS
 and a full server-initiated Close handshake remain unsupported. The
 reference server rejects unsupported WebSocket versions with HTTP 400
 without version negotiation. The profile requires UTF-8 headers, a

@@ -30,7 +30,7 @@ target and a Host header. The target retains its query string.
 
 [websocket.rt](src/websocket.rt) handles final, masked client frames with
 at most 4,096 payload bytes. Control frames are limited to 125 bytes.
-For a fragmented message use the separate assembly API below. WebSocket
+Use the assembly or streaming APIs below for fragmented messages. WebSocket
 extensions remain unsupported.
 
 - `websocket::decode(&mut input)` returns `Ok(None)` without changing
@@ -71,6 +71,31 @@ The high-level server handles these steps automatically.
    and key. It does not erase the underlying array.
 5. A returned error is terminal. Invalid sequencing uses 1002, malformed
    text uses 1007 and cumulative size above 4,096 bytes uses 1009.
+
+## Streaming large messages
+
+Use [`wire_core::fragments::streaming::Stream`](src/fragments/streaming.rt)
+instead of `Assembly` when your message limit exceeds 4,096 bytes.
+Start it on the first non-final data frame, or retry a standalone text
+or binary frame rejected with 1009 by the ordinary decoder. Preserve the
+original header for that retry. Follow the same rules for controls and
+`in_frame()` as above.
+
+Call `stream.consume(input, limit)` with the same `u64` limit throughout
+the message. Advance by exactly the returned count, retaining incomplete
+input on zero. After each positive count, check both delivery methods.
+
+- `message()` returns a complete message up to 4,096 bytes.
+- `chunk()` returns a window of a larger message, with its original
+  opcode and first and last flags. Call `chunk.echo(&mut output)` once
+  per window for a fragmented echo. A false result stops delivery.
+- If neither is ready, continue decoding. Reset after a complete message
+  or last chunk. A protocol error terminates the stream.
+
+A single 4 KiB array holds the pending payload, including any UTF-8
+prefix carried to the next window. The decoder accepts minimal 16-bit
+and 64-bit lengths, rejecting the reserved high bit. See the
+[codec tests](../tests/codecs/src/main.rt) for partial headers and masks.
 
 ## Output ownership
 

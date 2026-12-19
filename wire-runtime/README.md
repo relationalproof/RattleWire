@@ -59,8 +59,9 @@ The [foreign adapter](../wire-server/src/host.rt) translates the same
 result to [wire.h](c/wire.h).
 
 A [peer](../wire-server/src/lib.rt) owns its handler and any unfinished
-fragmented message. The first fragment lazily acquires an assembly with
-4,096 payload bytes. Each native event loop and the hosted session table
+fragmented or streamed message. The first fragment or oversized data
+header lazily acquires an assembly with 4,096 payload bytes. Even a
+64 KiB message reuses that array and the usual input and output buffers. Each native event loop and the hosted session table
 cache at most one reset assembly after delivery. Partial messages are
 dropped on disconnect before descriptor or session reuse. A reset does
 not scrub storage. Only the new message's written prefix is visible.

@@ -61,7 +61,7 @@ Rattle target's dependencies and follow the
 | Endpoint | Behavior |
 | --- | --- |
 | `GET /health` | Returns `200 OK` with the body `ok`. Supports keep-alive. |
-| `GET /ws` | Upgrades to WebSocket. Echoes masked text and binary messages up to 4,096 bytes across all fragments and handles Ping, Pong and Close. |
+| `GET /ws` | Upgrades to WebSocket. Echoes masked text and binary messages up to 65,536 bytes using [4 KiB windows](wire-server/README.md#large-messages) and handles Ping, Pong and Close. |
 
 The **reference server** binds to `127.0.0.1`
 and lacks TLS, authentication and connection timeouts.
@@ -127,7 +127,8 @@ fallback disabled. WebSocket contracts cover public decoding, text
 and Close validation, exact encoded bytes and inline or batched binary
 forwarding. [Fragment assembly](wire-core/src/fragments.rt) checks
 sequencing, cumulative bounds, mask rotation and UTF-8 on completed
-text. HTTP verification covers the first header boundary. The
+text. [Streaming](wire-core/src/fragments/streaming.rt) checks extended
+lengths, cumulative limits and window bounds. HTTP verification covers the first header boundary. The
 [verification guide](CONFORMANCE.md) lists the precise postconditions
 and remaining gaps, including handshake calculation, handler behavior
 and socket lifetimes.
@@ -172,9 +173,9 @@ WebSocket implementation to include independent WebSocket client tests.
 | [Core API checks](tests/codecs/src/main.rt) | Checks partial HTTP input, upgrades and 8,423,180 incomplete binary frame prefixes across all supported sizes. Tests exact and short output buffers and all 4,105 splits of a maximum-size first fragment. |
 | [Transport unit tests](tests/stream_test.c) | Partial writes, in-place replies, leftover input and invalid parser results. Requires 100% line and branch coverage of **`stream.c` only**. |
 | [Parser boundary tests](tests/wire_test.c) | Calls the exported Rattle parser with exact and undersized buffers at every binary payload length. Checks sentinels, an incomplete suffix and in-place replies. |
-| [Proof regression](check_proof.py) | Twenty-four targeted mistakes in isolated copies must fail their corresponding proof checks. |
+| [Proof regression](check_proof.py) | Twenty-seven targeted mistakes in isolated copies must fail their corresponding proof checks. |
 | [Compatibility tests](check_conformance.py) | Tests HTTP field grammar, the header limit, all 256 first frame bytes, a standard masking example and independent clients across three backends. |
-| [Autobahn](AUTOBAHN.md) | Optional Docker run with 246 cases on each backend. Each had 237 strict passes, six failures above the size limit and three informational cases. |
+| [Autobahn](AUTOBAHN.md) | Optional Docker run with 246 cases on each backend. Each had 243 strict passes, three informational cases and zero failures. |
 | [Handler integration](check_handlers.py) | Runs two applications on native epoll and both host loops. Checks state across upgrade, isolation, errors, 8 MiB of ordered output to a slow reader, reset and descriptor reuse. |
 | [Worker integration](check_workers.py) | Both listener strategies with 1, 4 and 16 workers, including descriptor cleanup and epoll registrations. |
 | [Host integration](check_ring.py) | C epoll and io_uring at limits 1, 64 and 256, every binary payload length from 0 through 4,096 bytes, and 256 concurrent connections. |
