@@ -1,8 +1,12 @@
 import json
 import unittest
+from contextlib import redirect_stdout
+from io import StringIO
 from pathlib import Path
+from tempfile import TemporaryDirectory
+from unittest.mock import patch
 
-from benchmarks.compare import summarize
+from benchmarks.compare import main, summarize
 
 
 class ProfileTests(unittest.TestCase):
@@ -212,3 +216,27 @@ class ProfileTests(unittest.TestCase):
             self.assertEqual(hashes[name]["load"], previous["load"])
         self.assertEqual(hashes["direct"], hashes["repeat"])
         self.assertNotEqual(hashes["direct"]["ws_echo"], hashes["fast"]["ws_echo"])
+
+
+class ComparisonCommandTests(unittest.TestCase):
+    def test_native_only_with_streaming_memory(self):
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            for name in ("ws_echo", "load"):
+                (root / name).write_bytes(name.encode())
+            out = root / "comparison.json"
+            args = ["compare.py", "--baseline", directory, "--candidate", directory,
+                    "--load", str(root / "load"), "--out", str(out), "--rounds", "1",
+                    "--case", "64", "1", "--streaming-memory"]
+            with patch("sys.argv", args), redirect_stdout(StringIO()), \
+                    patch("benchmarks.compare.memory", return_value={}) as memory, \
+                    patch("benchmarks.compare.measure", side_effect=[{"rps": 1}, {"rps": 2}]), \
+                    patch("benchmarks.compare.report"):
+                main()
+            result = json.loads(out.read_text())
+            self.assertTrue(result["streaming_memory"])
+            self.assertEqual(len(memory.call_args_list), 2)
+            for call in memory.call_args_list:
+                self.assertEqual(call.kwargs, {"fragments": False, "streaming": True})
+            for hashes in result["sha256"].values():
+                self.assertEqual(set(hashes), {"ws_echo", "load"})

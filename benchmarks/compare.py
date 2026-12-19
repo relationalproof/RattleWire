@@ -139,6 +139,8 @@ def main():
     fragments.add_argument("--fragment-after", action="store_true",
                            help="send two equal fragments per message on the candidate only")
     parser.add_argument("--perf", action="store_true")
+    parser.add_argument("--streaming-memory", action="store_true",
+                        help="sample RSS after 65,535 bytes of an unfinished message per peer")
     parser.add_argument("--case", nargs=2, type=int, action="append", metavar=("BYTES", "BATCH"),
                         help="repeatable filter for single-worker pure Rattle workloads")
     parser.add_argument("--out", type=Path, default=Path("build/comparison.json"))
@@ -162,14 +164,14 @@ def main():
     data = dict(kernel=platform.release(), rounds=args.rounds, seconds=args.seconds,
                 first_cpu=args.first_cpu, clients=args.clients, connections=args.connections,
                 perf=args.perf, fragment_after=args.fragment_after, fragment_both=args.fragment_both,
-                sha256={}, memory_kib={}, cases=cases, rows=[])
+                streaming_memory=args.streaming_memory, sha256={}, memory_kib={}, cases=cases, rows=[])
     binaries = {}
     for version, path in versions.items():
-        binaries[version] = dict(ws_echo=path / "ws_echo", ws_ring=path / "ws_ring",
-                                 load=loads[version])
+        binaries[version] = {backend: path / backend for backend, *_ in cases}
+        binaries[version]["load"] = loads[version]
         data["sha256"][version] = binary_hashes(binaries[version])
         data["memory_kib"][version] = memory(
-            path / "ws_echo", fragments=uses_fragments(data, version))
+            path / "ws_echo", fragments=uses_fragments(data, version), streaming=args.streaming_memory)
     for trial in range(1, args.rounds + 1):
         for index, case in enumerate(cases):
             order = list(versions)
