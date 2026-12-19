@@ -31,12 +31,39 @@ and [proof steps](wire-core/proofs/Lib.antt) are part of the build.
 | [Stream dispatch](wire-core/src/fragments/streaming/dispatch.rt) | Success bounds the cursor. Waiting preserves decoder state and produces no delivery. A delivery implies positive progress and carries the ready chunk or completed whole message. Errors preserve the cursor. |
 | [Batch handling](wire-core/src/batch.rt) | Early flush requires a proper input prefix, an open batch and more than 12,032 queued bytes. Native compaction retains the exact unread suffix and its length. |
 
+## HTTP field parsing
+
+The [request parser](wire-core/src/http.rt) checks UTF-8, extracts the
+request line and removes the final empty line. The
+[field parser](wire-core/src/fields.rt) then works on the remaining
+bytes, including each field's CRLF. All the functions below run in the
+production request path.
+
+| Function | Checked property |
+| --- | --- |
+| `line_end` and `parse` | The search returns the first LF from a line boundary. A successful block ends at a line boundary. Every line in it satisfies the [field grammar](wire-core/specs/Lib.antt) and excludes Content-Length and Transfer-Encoding. |
+| `colon`, `valid` and `split` | Split succeeds exactly for a nonempty HTTP token, a colon, a permitted value and the final CR. The first colon separates the name from the value. Further colons are data. The parser rejects DEL and all bytes below 32 except HTAB. The returned slices preserve the name and trim only leading and trailing SP or HTAB from the value. |
+| `identify` | Classifies Host, Upgrade, Connection, Sec-WebSocket-Version and Sec-WebSocket-Key under ASCII case folding. Rejects either body framing field regardless of case. Other names are ignored. |
+| `boundary`, `matches_part` and `has_token` | A match exists exactly when a complete comma-delimited member equals the target after trimming and ASCII case folding. A substring or a match crossing a comma cannot qualify. |
+| `Headers::record` and `push` | Each insertion rejects an empty Host or duplicate singleton. Failure leaves the prior state unchanged. Upgrade, Connection upgrade and Connection close flags accumulate across lines. Each stored key and version survives later successful insertions. |
+
+The [loop invariants](wire-core/proofs/Invariants.antt) track the name
+and value prefixes, the next possible matching member and the checked
+lines. The [proofs](wire-core/proofs/Lib.antt) establish unique trimming
+and the ordering of disjoint list members. Whole-block success proves
+syntax and framing exclusions. The flag and singleton contracts apply
+to individual state transitions. Equivalence of the final state to an
+independent model of the entire header block is still open.
+
+The [codec tests](tests/codecs/src/main.rt) exercise all 256 byte values
+in a name and in a value. The [socket tests](check_conformance.py) compare
+400 combinations of comma lists and repeated fields per backend. They
+also inject ten invalid or forbidden lines at six positions and check
+that a following pipelined request receives no response.
+
 ## Opening a WebSocket
 
-The [HTTP parser](wire-core/src/http.rt) extracts the request line,
-splits fields and recognizes case-insensitive comma-separated tokens.
-These steps are tested. The following contracts start at the individual
-field values or the resulting flags.
+The following checks use the values and flags from the field parser.
 
 | Function | Checked property |
 | --- | --- |
@@ -161,8 +188,8 @@ reassembled replies with 16 streamed messages. It checks the byte count
 and cumulative callback serial after each three-window message.
 
 The proofs constrain successful results and specific failures. Acceptance
-of all valid inputs, UTF-8 validity across every streamed delivery, raw
-HTTP field parsing, digest equivalence and the connection lifecycle remain
+of all valid inputs, UTF-8 validity across every streamed delivery, HTTP
+request-line parsing, digest equivalence and the connection lifecycle remain
 open. The native executable has a Rattle verdict with fallback disabled.
 Joined C executables have no end-to-end verdict. See
 [transport ownership](wire-runtime/README.md).

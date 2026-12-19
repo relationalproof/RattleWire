@@ -148,7 +148,10 @@ including any earlier replies. With no overflow, send only the first
 
 The [verification guide](../CONFORMANCE.md) maps the checked contracts
 to executable compatibility tests. The [HTTP scanner](src/scan.rt)
-checks the first header endpoint. [Frame parsing and encoding](src/framing.rt)
+checks the first header endpoint. [Field parsing](../CONFORMANCE.md#http-field-parsing)
+checks line boundaries, name and value grammar, case-insensitive field
+identification, comma-separated tokens and individual state updates.
+[Frame parsing and encoding](src/framing.rt)
 and [both masking paths](src/masking.rt) have functional contracts with
 [AnTT loop invariants](proofs/Invariants.antt). The public [decoder](src/decoding.rt)
 checks the original wire bytes, opcode, UTF-8 and Close content on
@@ -159,6 +162,6 @@ The [stream theorem](proofs/Stream.antt) relates the concatenated
 deliveries to an independent XOR decoder, including frames split across
 reads. See its [caller assumptions](../CONFORMANCE.md#stream-conservation).
 The [opening handshake](../CONFORMANCE.md#opening-a-websocket) checks
-parsed field decisions, the nonce, challenge and response writer. Raw
-HTTP field parsing, functional correctness of SHA-1 and digest encoding,
+parsed field decisions, the nonce, challenge and response writer. HTTP
+request-line parsing, functional correctness of SHA-1 and digest encoding,
 and the joined C host remain outside these guarantees.

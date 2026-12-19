@@ -48,7 +48,7 @@ The [compatibility matrix](CONFORMANCE.md) covers the bounded protocol
 subset. It links HTTP scan, frame header, encoding and mask contracts to
 the implementation and lists separate socket and interoperability tests.
 Public WebSocket decoding, encoding and binary forwarding carry
-contracts for payload and buffer handling. The regression suite checks 76 targeted
+contracts for payload and buffer handling. The regression suite checks 96 targeted
 changes against specific proof and type diagnostics.
 
 [Autobahn groups 1–7](AUTOBAHN.md) cover bounded reassembly and
@@ -62,7 +62,9 @@ The [Close state machine](CONFORMANCE.md#closing-a-connection) checks
 terminal actions and ordered output through short writes. The
 [opening handshake](CONFORMANCE.md#opening-a-websocket) checks eligibility,
 challenge construction and the exact 101 append before switching modes.
-Remaining work includes raw HTTP field parsing, functional equivalence
+[Field parsing](CONFORMANCE.md#http-field-parsing) checks every line,
+token membership and per-field state changes. Remaining work includes
+request-line parsing, whole-block state equivalence, functional equivalence
 of the accept calculation, the transition from delivery to application
 callback and acceptance of valid inputs. All three
 event loops bound the peer Close wait and the separate TCP drain.

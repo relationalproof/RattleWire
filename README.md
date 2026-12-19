@@ -138,11 +138,13 @@ the reply bytes, terminal dispatch decisions and short write cursors.
 A handler-initiated Close waits up to 500 ms for the peer after the
 last queued write. The event loops enforce the deadline.
 
-The [opening handshake](CONFORMANCE.md#opening-a-websocket) checks the
-first HTTP header boundary, upgrade eligibility from parsed fields,
+HTTP contracts cover the first header boundary and
+[field parsing](CONFORMANCE.md#http-field-parsing), including comma lists,
+case-insensitive names and repeated fields. The
+[opening handshake](CONFORMANCE.md#opening-a-websocket) checks eligibility,
 canonical nonce syntax and the padded SHA-1 input. The server enters
 Open only after queuing the exact 129-byte reply for the supplied token.
-Raw field parsing and the digest-to-token calculation rely on
+Request-line parsing and the accept token calculation rely on
 interoperability tests for functional correctness.
 
 Joined executables such as `ws_ring` and `handlers_host` have **no end-to-end Rattle verdict**.
@@ -182,10 +184,10 @@ WebSocket implementation to include independent WebSocket client tests.
 
 | Test | What it checks |
 | --- | --- |
-| [Core API checks](tests/codecs/src/main.rt) | Checks partial HTTP input, 6,144 nonce substitutions, 262 upgrade capacity cases and 8,423,180 incomplete binary frame prefixes for payloads through 4,096 bytes. Tests exact and short output buffers, 4,105 splits of a first fragment and all 8,210 split positions in the streaming text fixture. |
+| [Core API checks](tests/codecs/src/main.rt) | Checks partial HTTP input, 512 field byte substitutions, 6,144 nonce substitutions, 262 upgrade capacity cases and 8,423,180 incomplete binary frame prefixes for payloads through 4,096 bytes. Tests exact and short output buffers, 4,105 splits of a first fragment and all 8,210 split positions in the streaming text fixture. |
 | [Transport unit tests](tests/stream_test.c) | Partial writes, in-place replies, leftover input and invalid parser results. Requires 100% line and branch coverage of **`stream.c` only**. |
 | [Parser boundary tests](tests/wire_test.c) | Calls the exported Rattle parser with exact and undersized buffers at every binary payload length. Checks sentinels, an incomplete suffix and in-place replies. |
-| [Proof regression](check_proof.py) | 76 targeted mistakes in isolated copies must trigger their expected proof or type diagnostics. |
+| [Proof regression](check_proof.py) | 96 targeted mistakes in isolated copies must trigger their expected proof or type diagnostics. |
 | [Compatibility tests](check_conformance.py) | Tests HTTP field grammar, the header limit, 64 upgrade field combinations, 64 independently computed accept tokens, all 256 first frame bytes, a standard masking example and independent clients across three backends. |
 | [Autobahn](AUTOBAHN.md) | Optional Docker run with 246 cases on each backend. Each had 243 strict passes, three informational cases and zero failures in the archived run. [Case 3.4](AUTOBAHN.md#case-34-during-dispatcher-testing) passed 1,000 consecutive repeats per backend after the TCP drain change. |
 | [Handler integration](check_handlers.py) | Runs two applications on native epoll and both host loops. Checks state across upgrade, isolation, errors, callback counts across 8 MiB of ordered output to a slow reader, bounded Close waits, 128 simultaneous closes, reset and descriptor reuse. |
