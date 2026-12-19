@@ -2,6 +2,8 @@ from RattleGenerated.Prelude use ThisTarget
 mod proofs ⦃this_target : ThisTarget⦄ where
 pub mod Drain
 pub mod Lifetime
+from Rattle.wire_runtime.crate.needs use lifecycle-extend_slots-grow-preserved-goal
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_front, at_end
 from Rattle.wire_runtime.crate.needs use lifecycle-impl-Session-H-attach-returns-clause-owner-goal
 from Rattle.wire_runtime.crate.needs use lifecycle-impl-Session-H-fresh-returns-clause-owner-goal
 
@@ -24,3 +26,9 @@ lifecycle-impl-Session-H-fresh-returns-clause-owner generics known =
 pub lifecycle-impl-Session-H-attach-returns-clause-owner {𝓁} : lifecycle-impl-Session-H-attach-returns-clause-owner-goal {𝓁}
 lifecycle-impl-Session-H-attach-returns-clause-owner generics known =
   (known.fresh.result, grind, known.fresh.ensures.owner, known.fresh.ensures.empty.0, known.fresh.ensures.empty.1)
+
+pub lifecycle-extend_slots-grow-preserved {𝓁} : lifecycle-extend_slots-grow-preserved-goal {𝓁}
+lifecycle-extend_slots-grow-preserved generics known =
+  (grind lengths, grind lengths, grind (lengths, take-append_of_le),
+   λ i fresh bound s found. grind (lengths, at_front, at_end known.grow.slots known.new.result,
+                                known.grow.invariant.3 i))

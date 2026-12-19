@@ -1,0 +1,17 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Rattle.wire_runtime.crate.given use lifecycle-extend_slots-given
+from RattleGenerated.Prelude use ℕ, None, Some, max, length, take, ◌≤◌, ◌<◌, ◌≡◌, ◌+◌, ◌-◌
+from native.List use get_elem?
+
+abbrev pub lifecycle-extend_slots {𝓁} : (g : _) → lifecycle-extend_slots-given {𝓁, _} g
+lifecycle-extend_slots g = record {
+  grow = λ now.
+    (length now.args.slots.old ≤ length now.slots.old) ×
+    (length now.slots.old ≤ max (length now.args.slots.old) (now.fd + 1)) ×
+    (take (length now.args.slots.old) now.slots.old ≡ now.args.slots.old) ×
+    ((i : ℕ) → length now.args.slots.old ≤ i → i < length now.slots.old →
+      (s : _) → get_elem? now.slots.old i ≡ Some s → (s.key ≡ 0) × (s.value ≡ None));
+  grow-measure = λ now. now.fd + 1 - length now.slots;
+}

@@ -1,6 +1,24 @@
-use wire_runtime::lifecycle::{decode, event, index, issue, Slot, LIMIT};
+use wire_runtime::lifecycle::{decode, event, extend_slots, index, issue, Slot, LIMIT};
+
+fn slot_growth() {
+    let mut slots = Vec::with_capacity(LIMIT);
+    assert!(!extend_slots(&mut slots, LIMIT) && slots.is_empty());
+    assert!(extend_slots(&mut slots, 7) && slots.len() == 8);
+    assert!(slots[7].insert(4103, 77).is_none());
+    assert!(slots[3].insert(8195, 33).is_none());
+    assert!(slots[3].remove(8195) == Some(33));
+    assert!(extend_slots(&mut slots, 2) && slots.len() == 8);
+    assert!(extend_slots(&mut slots, LIMIT - 1) && slots.len() == LIMIT);
+    assert!(!extend_slots(&mut slots, usize::MAX) && slots.len() == LIMIT);
+    assert!(slots[3].insert(8195, 0) == Some(0));
+    assert!(slots[7].remove(4103) == Some(77));
+    for i in 8..LIMIT {
+        assert!(slots[i].insert(12288 + i as u64, 0).is_none());
+    }
+}
 
 pub fn check() {
+    slot_growth();
     let mut serial = 0;
     let mut events = [0u8; 768];
     for fd in 0..LIMIT {

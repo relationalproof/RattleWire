@@ -153,7 +153,7 @@ impl Acceptor {
         &mut self,
         ep: u32,
         pending: &Option<Pending>,
-        slots: &mut [Slot<Client<H>>],
+        slots: &mut Vec<Slot<Client<H>>>,
     ) -> io::Result<()> {
         for _ in 0..64 {
             match poller::accept(&self.listener) {
@@ -169,12 +169,14 @@ impl Acceptor {
                         let target = self.workers[self.next];
                         self.next = (self.next + 1) % self.workers.len();
                         let mut table = inbox.lock().unwrap();
+                        lifecycle::extend_slots(&mut *table, fd);
                         if table[fd].insert(key, socket).is_none()
                             && !poller::watch(target, fd as u32, key, true, false) {
                             table[fd].remove(key);
                         }
                     } else {
                         let client = Client { socket, session: None };
+                        lifecycle::extend_slots(slots, fd);
                         if slots[fd].insert(key, client).is_none()
                             && !poller::watch(ep, fd as u32, key, true, false) {
                             slots[fd].remove(key);
@@ -246,11 +248,9 @@ impl CloseTimers {
 }
 
 fn serve<H: HttpHandler + WebSocketHandler + Default>(ep: u32, pending: Option<Pending>, mut acceptor: Option<Acceptor>) -> io::Result<()> {
-    let mut slots: Vec<Slot<Client<H>>> = Vec::new();
+    // Reserve once, but touch only the prefix used by this worker.
+    let mut slots: Vec<Slot<Client<H>>> = Vec::with_capacity(LIMIT);
     let mut pool = Vec::new();
-    for _ in 0..LIMIT {
-        slots.push(Slot::new());
-    }
     let mut spare = None;
     let mut scratch = [0u8; protocol::OUTPUT_SIZE];
     let mut events = [0u8; 768];
@@ -271,13 +271,26 @@ fn serve<H: HttpHandler + WebSocketHandler + Default>(ep: u32, pending: Option<P
                 continue;
             }
             let fd = lifecycle::index(key);
+            if fd >= slots.len() {
+                // Only an inbox handoff can be this worker's first event
+                // for a descriptor beyond its initialized prefix.
+                if pending.is_none() {
+                    continue;
+                }
+                lifecycle::extend_slots(&mut slots, fd);
+            }
             let slot = &mut slots[fd];
             let client = if let Some(client) = slot.access(key) {
                 client
             } else {
                 // A stale event cannot claim a newer pending handoff.
                 let Some(inbox) = &pending else { continue; };
-                let Some(socket) = inbox.lock().unwrap()[fd].remove(key) else { continue; };
+                let socket = {
+                    let mut table = inbox.lock().unwrap();
+                    let Some(entry) = table.get_mut(fd) else { continue; };
+                    let Some(socket) = entry.remove(key) else { continue; };
+                    socket
+                };
                 if slot.insert(key, Client { socket, session: None }).is_some() {
                     continue;
                 }
@@ -334,10 +347,7 @@ pub fn run<H: HttpHandler + WebSocketHandler + Default + 'static>(
     };
     let port = listener.local_addr()?.port();
     let pending = if !reuse && count > 1 {
-        let mut table: Vec<Slot<TcpStream>> = Vec::new();
-        for _ in 0..LIMIT {
-            table.push(Slot::new());
-        }
+        let table: Vec<Slot<TcpStream>> = Vec::with_capacity(LIMIT);
         Some(Arc::new(Mutex::new(table)))
     } else {
         None

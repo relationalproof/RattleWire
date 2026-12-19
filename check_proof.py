@@ -226,7 +226,7 @@ MUTATIONS = [
     ("transfer", "self.filled = self.tx.begin(", "let _left = self.tx.begin(", "clause-suffix"),
     ("transfer", "&& self.filled != 0 && length_out != 0", "&& length_out != 0", "clause-drain"),
     ("lifecycle", "*serial += 1;", "*serial += 0;", "clause-fresh"),
-    ("lifecycle", "fd >= LIMIT", "fd >= LIMIT - 1", "clause-accepted"),
+    ("lifecycle", "fd >= LIMIT ||", "fd >= LIMIT - 1 ||", "clause-accepted"),
     ("lifecycle", "(key % 4096) as usize", "(key % 2048) as usize", "lifecycle-index-returns-goal"),
     ("lifecycle", "key <= self.key", "key < self.key", "clause-accepts"),
     ("lifecycle", "if self.value.is_some() || key", "if key", "clause-refused"),
@@ -245,6 +245,10 @@ MUTATIONS = [
     ("lifecycle", "(0, self.remove(key))", "(0, self.remove(self.key))", "clause-stale"),
     ("proofs/Lifetime.antt", "key < start → Excludes", "key ≤ start → Excludes", "omega (chain.0, (e.step.1 key same).0)"),
     ("handoff", "fragments: None, discard: 0", "fragments: None, discard: 1", "clause-empty"),
+    ("lifecycle", "if fd >= LIMIT {", "if fd >= LIMIT - 1 {", "clause-valid"),
+    ("lifecycle", "while slots.len() <= fd", "while slots.len() < fd", "clause-size"),
+    ("lifecycle", "slots.push(Slot::new());\n    }", "slots.push(Slot::new());\n    }\n    slots[fd].key = 0;",
+     "clause-prefix"),
 ]
 
 

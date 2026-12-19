@@ -259,3 +259,27 @@ impl<T> Slot<T> {
         }
     }
 }
+
+// Only initialize through the highest descriptor seen so far. Never
+// discard a retired key when a lower descriptor is reused.
+ghost { from native.List use get_elem? as at_slot };
+
+#[total]
+pub fn extend_slots<T>(slots: &mut Vec<Slot<T>>, fd: usize) -> bool
+    ensures valid { result ≡ true ↔ fd < 4096 }
+    ensures invalid { result ≡ false → slots.new ≡ slots.old }
+    ensures size { result ≡ true → length slots.new ≡ max (length slots.old) (fd + 1) }
+    ensures prefix { take (length slots.old) slots.new ≡ slots.old }
+    ensures vacant {
+        (i : ℕ) → length slots.old ≤ i → i < length slots.new →
+        (s : _) → at_slot slots.new i ≡ Some s → (s.key ≡ 0) × (s.value ≡ None)
+    }
+{
+    if fd >= LIMIT {
+        return false;
+    }
+    'grow: while slots.len() <= fd {
+        slots.push(Slot::new());
+    }
+    true
+}
