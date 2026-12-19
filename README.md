@@ -138,16 +138,17 @@ the reply bytes, terminal dispatch decisions and short write cursors.
 A handler-initiated Close waits up to 500 ms for the peer after the
 last queued write. The event loops enforce the deadline.
 
-The [public HTTP parser](CONFORMANCE.md#http-request-parsing) checks
-when to wait for more bytes, the first complete header and the exact
-GET target. For every successful parse, the
-[field state](CONFORMANCE.md#http-field-parsing) agrees with an
-independent description of the original bytes. This includes Connection
-close and WebSocket upgrade eligibility. The [opening handshake](CONFORMANCE.md#opening-a-websocket)
+The [public HTTP parser](CONFORMANCE.md#http-request-parsing) proves
+exactly when to accept a bodyless GET, wait for more input or reject it
+under RattleWire's bounded HTTP/1.1 grammar. A successful parse preserves
+the target and consumes only the first header. The
+[field proof](CONFORMANCE.md#http-field-parsing) rules out duplicate
+Host, version and key fields anywhere in that header and relates the
+close and WebSocket upgrade decisions to the original bytes.
+The [opening handshake](CONFORMANCE.md#opening-a-websocket)
 checks the canonical nonce, padded SHA-1 input and exact 129-byte reply
 for a supplied token. The server enters Open only after queuing that reply.
-Acceptance of every valid complete request and functional equivalence
-of the accept token calculation remain open.
+Functional equivalence of the accept token calculation remains open.
 
 Joined executables such as `ws_ring` and `handlers_host` have **no end-to-end Rattle verdict**.
 The Linux model excludes io_uring. Build the exported Rattle library separately
@@ -190,10 +191,10 @@ per Bazel invocation. See [reproduction details](CONFORMANCE.md#reproduce).
 
 | Test | What it checks |
 | --- | --- |
-| [Core API checks](tests/codecs/src/main.rt) | Checks partial HTTP input, 4,352 request-line substitutions, 10,240 field combinations and rotations, 512 field byte substitutions, 6,144 nonce substitutions, 262 upgrade capacity cases and 8,423,180 incomplete binary frame prefixes for payloads through 4,096 bytes. Tests exact and short output buffers, 4,105 splits of a first fragment and all 8,210 split positions in the streaming text fixture. |
+| [Core API checks](tests/codecs/src/main.rt) | Checks partial HTTP input, 4,352 request-line substitutions, 10,240 field combinations and rotations, 36 singleton pairs, 512 field byte substitutions, 6,144 nonce substitutions, 262 upgrade capacity cases and 8,423,180 incomplete binary frame prefixes for payloads through 4,096 bytes. Tests exact and short output buffers, 4,105 splits of a first fragment and all 8,210 split positions in the streaming text fixture. |
 | [Transport unit tests](tests/stream_test.c) | Partial writes, in-place replies, leftover input and invalid parser results. Requires 100% line and branch coverage of **`stream.c` only**. |
 | [Parser boundary tests](tests/wire_test.c) | Calls the exported Rattle parser with exact and undersized buffers at every binary payload length. Checks sentinels, an incomplete suffix and in-place replies. |
-| [Proof regression](check_proof.py) | 112 targeted mistakes in isolated copies must trigger their expected proof or type diagnostics. |
+| [Proof regression](check_proof.py) | 120 targeted mistakes in isolated copies must trigger their expected proof or type diagnostics. |
 | [Compatibility tests](check_conformance.py) | Tests HTTP field grammar, the header limit, 64 upgrade field combinations, 64 independently computed accept tokens, all 256 first frame bytes, a standard masking example and independent clients across three backends. |
 | [Autobahn](AUTOBAHN.md) | Optional Docker run with 246 cases on each backend. Each had 243 strict passes, three informational cases and zero failures in the archived run. [Case 3.4](AUTOBAHN.md#case-34-during-dispatcher-testing) passed 1,000 consecutive repeats per backend after the TCP drain change. |
 | [Handler integration](check_handlers.py) | Runs two applications on native epoll and both host loops. Checks state across upgrade, isolation, errors, callback counts across 8 MiB of ordered output to a slow reader, bounded Close waits, 128 simultaneous closes, reset and descriptor reuse. |

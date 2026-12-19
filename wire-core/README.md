@@ -151,11 +151,13 @@ including any earlier replies. With no overflow, send only the first
 The [verification guide](../CONFORMANCE.md) maps the checked contracts
 to executable compatibility tests. The [HTTP scanner](src/scan.rt)
 checks the first header endpoint. The [request-line parser](src/request.rt)
-checks the exact GET syntax, UTF-8 and the original target bytes. On a
-successful parse, [field parsing](../CONFORMANCE.md#http-field-parsing)
-relates every accumulated flag, version and key to the raw block.
-`http::parse` exposes this guarantee for the target, close flag and
-presence of an upgrade token.
+checks the exact GET syntax, UTF-8 and the original target bytes.
+[Field parsing](../CONFORMANCE.md#http-field-parsing) admits exactly the
+legal field blocks, establishes singleton uniqueness and relates every
+accumulated flag, version and key to the original bytes. The public
+[`http::parse`](src/http/incoming.rt) contract characterizes all three
+outcomes under the bounded GET grammar. A successful request preserves
+the target, close flag and eligibility for a WebSocket upgrade.
 [Frame parsing and encoding](src/framing.rt)
 and [both masking paths](src/masking.rt) have functional contracts with
 [AnTT loop invariants](proofs/Invariants.antt). The public [decoder](src/decoding.rt)
@@ -167,6 +169,6 @@ The [stream theorem](proofs/Stream.antt) relates the concatenated
 deliveries to an independent XOR decoder, including frames split across
 reads. See its [caller assumptions](../CONFORMANCE.md#stream-conservation).
 The [opening handshake](../CONFORMANCE.md#opening-a-websocket) checks
-parsed field decisions, the nonce, challenge and response writer. Acceptance of
-all valid complete requests, functional correctness of SHA-1 and digest
-encoding, and the joined C host remain outside these guarantees.
+parsed field decisions, the nonce, challenge and response writer.
+Functional correctness of SHA-1 and digest encoding and the joined C
+host remain outside these guarantees.

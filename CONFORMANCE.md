@@ -50,10 +50,22 @@ checked Rattle dialect. Its contract starts at the caller's byte slice.
   the field block and returns the exact remainder after the first LF,
   excluding the final empty line.
 
-The request-line checks prove both acceptance and rejection for this
-grammar. The complete parser proves the properties above on success and
-the precise incomplete-input rule. Proving that every valid complete
-request returns success is still open.
+The [byte-level specification](wire-core/specs/Lib.antt) gives necessary
+and sufficient conditions for each public result. A terminator counts
+only if its last byte is within the 8,192-byte limit.
+
+| Result | Exact condition |
+| --- | --- |
+| `Ok(None)` | No terminator yet and fewer than 8,192 bytes available. Even a malformed prefix waits until the header ends or the budget runs out. |
+| `Ok(Some(req))` | The first terminator ends a `ValidHeader`. This requires the GET line above, a UTF-8 field block satisfying `Clean`, a nonempty Host and a canonical key whenever the request is an upgrade candidate. |
+| `Err(())` | The first header fails `ValidHeader`, or at least 8,192 bytes are available without a terminator in budget. A later valid request cannot rescue a malformed first header. |
+
+A `Candidate` has the WebSocket Upgrade token, the Connection upgrade token
+and version 13, with no Connection close token. A missing or invalid key
+rejects a candidate. An ordinary GET can omit the key or carry a value
+that would fail nonce validation. The singleton rules apply in both cases.
+These guarantees cover RattleWire's bodyless GET grammar. Routing, full
+URI and Host syntax, other methods and request bodies are outside it.
 
 The [public codec tests](tests/codecs/src/main.rt) substitute all 256
 byte values at each of 17 positions in a request line. They also retry
@@ -88,6 +100,20 @@ the request line and the empty line, including each field's CRLF.
 | `boundary`, `matches_part` and `has_token` | A match exists exactly when a complete comma-delimited member equals the target after trimming and ASCII case folding. A substring or a match crossing a comma cannot qualify. |
 | `Headers::record` and `push` | Each insertion rejects an empty Host or duplicate singleton. Failure leaves the prior state unchanged. Upgrade, Connection upgrade and Connection close flags accumulate across lines. Each stored key and version survives later successful insertions. |
 
+The [`Clean` predicate](wire-core/specs/Lib.antt) quantifies over every
+line start in the block. Each must have a terminating LF, a valid field
+ending in CR and no forbidden framing field. Host must be nonempty
+after trimming. Host, Sec-WebSocket-Version and Sec-WebSocket-Key each
+require the absence of that name in the preceding bytes. A failed line
+therefore cannot disappear from a successful parse. Conversely, a
+clean block supplies the next LF and an admissible field at every step,
+so parsing it cannot fail.
+
+The [`singleton_positions` theorem](wire-core/proofs/Lib.antt) proves
+that any two matches for the same singleton in a clean block have the
+same starting byte offset. This excludes duplicates even when their
+values agree. Repeated Connection and Upgrade fields are allowed.
+
 The [`Summary` specification](wire-core/specs/Lib.antt) describes the
 final state of every successfully parsed block. Each query asks whether
 a matching field exists in the original bytes. It does not run a second
@@ -112,7 +138,9 @@ has a nonempty Host, that `req.close` reflects the close token and that
 The [codec tests](tests/codecs/src/main.rt) check all 1,024 subsets of
 ten field lines in ten cyclic orders, including conflicting singletons,
 an invalid key and repeated lists. They also exercise all 256 byte values
-in a name and in a value. The [socket tests](check_conformance.py) compare
+in a name and in a value. Another 36 pairs vary singleton names, spacing
+and location, up to the header limit. Changing one byte of the second
+name to make it unrelated restores acceptance in every case. The [socket tests](check_conformance.py) compare
 400 combinations of comma lists and repeated fields per backend. They
 also inject ten invalid or forbidden lines at six positions and check
 that a following pipelined request receives no response.
@@ -243,9 +271,9 @@ then compare all 2,048 response frames on each backend. A separate
 reassembled replies with 16 streamed messages. It checks the byte count
 and cumulative callback serial after each three-window message.
 
-The proofs constrain successful results and specific failures. Acceptance
-of all valid inputs, UTF-8 validity across every streamed delivery,
-digest equivalence and the connection lifecycle remain
+The HTTP acceptance proof covers the bounded GET grammar above.
+Acceptance of every valid WebSocket frame, UTF-8 validity across every
+streamed delivery, digest equivalence and the connection lifecycle remain
 open. The native executable has a Rattle verdict with fallback disabled.
 Joined C executables have no end-to-end verdict. See
 [transport ownership](wire-runtime/README.md).
