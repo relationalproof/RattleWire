@@ -35,6 +35,17 @@ class AutobahnTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             compare({}, self.cases)
 
+    def test_named_capacity_runs_require_the_same_complete_case_set(self):
+        agents = ["native-8192", "native-8208", "native-8256"]
+        ok = dict(behavior="OK", behaviorClose="OK")
+        reports = {agent: {"3.4": ok} for agent in agents}
+        self.assertEqual(set(verdicts(reports, agents, 1)), set(agents))
+        reports[agents[0]] = {"3.5": ok}
+        with self.assertRaises(ValueError):
+            verdicts(reports, agents, 1)
+        with self.assertRaises(ValueError):
+            verdicts({}, [], 1)
+
     def test_repeated_case_keeps_every_verdict(self):
         agents = [name for backend in BACKENDS for name in repetitions(backend, 3)]
         self.assertEqual(len(set(agents)), 9)

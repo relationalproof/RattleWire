@@ -23,11 +23,12 @@ COUNT = 246
 
 def verdicts(index, agents=BACKENDS, count=COUNT):
     """Keep both verdicts. A correct message with an incorrect close is a failure."""
-    if set(index) != set(agents):
+    if not index or set(index) != set(agents):
         raise ValueError("missing or unexpected backend")
+    case_ids = next(iter(index.values())).keys()
     result = {}
     for agent, cases in index.items():
-        if len(cases) != count or cases.keys() != index["native"].keys():
+        if len(cases) != count or cases.keys() != case_ids:
             raise ValueError(f"{agent} has an incomplete case set")
         result[agent] = {case: [row["behavior"], row["behaviorClose"]]
                          for case, row in cases.items()}
@@ -52,10 +53,10 @@ def repetitions(agent, number):
     return [agent] + [f"{agent}-{i}" for i in range(2, number + 1)]
 
 
-def run(root, repeat_34=None):
+def run(root, repeat_34=None, backends=BACKENDS):
     with ExitStack() as stack:
         servers = []
-        for agent, (binary, mode) in BACKENDS.items():
+        for agent, (binary, mode) in backends.items():
             (ip, port), _ = stack.enter_context(server(binary, workers=mode))
             for name in repetitions(agent, repeat_34 or 1):
                 servers.append(dict(agent=name, url=f"ws://{ip}:{port}/ws"))
@@ -77,13 +78,20 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--repeat-3-4", dest="repeat_34", type=int, metavar="N",
                         help="run only case 3.4 N times per backend and check every verdict")
-    repeat = parser.parse_args().repeat_34
+    parser.add_argument("--capacities", action="store_true",
+                        help="test the native servers built by tools/build-capacities")
+    args = parser.parse_args()
+    repeat = args.repeat_34
+    backends = BACKENDS
+    if args.capacities:
+        from benchmarks.capacity import ROOT, SIZES
+        backends = {f"native-{n}": (str(ROOT / str(n) / "ws_echo"), 1) for n in SIZES}
     if repeat is not None and repeat < 1:
         parser.error("repeat count must be positive")
     Path("build").mkdir(exist_ok=True)
     root = Path(tempfile.mkdtemp(prefix="autobahn-", dir="build")).resolve()
     print("Logs and full reports in", root, flush=True)
-    results = run(root, repeat)
+    results = run(root, repeat, backends)
     (root / "verdicts.json").write_text(json.dumps(results, indent=2, sort_keys=True) + "\n")
     baseline = json.loads(BASELINE.read_text())
     if baseline["image"] != IMAGE or baseline["cases"] != GROUPS:
@@ -92,7 +100,7 @@ def main():
     if repeat:
         expected = {"3.4": expected["3.4"]}
     failures = []
-    for agent in BACKENDS:
+    for agent in backends:
         counts = Counter()
         for name in repetitions(agent, repeat or 1):
             cases = results[name]
