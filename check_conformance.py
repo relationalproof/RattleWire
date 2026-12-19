@@ -74,6 +74,22 @@ def http_cases(addr):
         expect(s, 138, b"ready")
 
 
+def request_line_cases(addr):
+    healthy = HEALTH + b"\r\n"
+    # Keep the first response and stop before the request after the error.
+    for line in (b"get /health HTTP/1.1", b"GET  /health HTTP/1.1", b"GET /health  HTTP/1.1",
+                 b"GET /health HTTP/1.0", b"GET /health HTTP/1.1 ", b"GET * HTTP/1.1",
+                 b"GET http://example.org/ HTTP/1.1", b"GET /x\t HTTP/1.1",
+                 b"GET /x\x7f HTTP/1.1", b"GET /x\x00 HTTP/1.1", b"GET /x\xc0\xaf HTTP/1.1",
+                 b"GET /x\xe2\x98 HTTP/1.1", b"GET /x\ny HTTP/1.1"):
+        with connect(addr) as s:
+            s.sendall(healthy + line + b"\r\nHost: local\r\n\r\n" + healthy)
+            assert headers(s).startswith(b"HTTP/1.1 200 ")
+            assert receive(s, 2) == b"ok"
+            assert headers(s).startswith(b"HTTP/1.1 400 "), line
+            assert s.recv(1) == b"", line
+
+
 def field_cases(addr):
     # A malformed or blocked field anywhere in the block prevents the
     # upgrade. A later, pipelined request must not get a reply.
@@ -435,6 +451,7 @@ if __name__ == "__main__":
     for binary, mode in SERVERS:
         with server(binary, workers=mode) as (addr, _):
             http_cases(addr)
+            request_line_cases(addr)
             field_cases(addr)
             handshake_cases(addr)
             websocket_cases(addr)

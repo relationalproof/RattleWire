@@ -36,6 +36,17 @@ def response(sock, status, body=b"", close=False):
 
 def check_example(binary=EXAMPLE, backend=None):
     with server(binary, workers=backend) as (addr, _):
+        # This handler distinguishes an unknown, valid target (404) from
+        # a malformed request (400). Preserve the query and the next GET.
+        limit = 8192 - len(get(b""))
+        for target in (b"/", b"/hello?x=1", "/雪?x=茶".encode(), b"/" + b"x" * (limit - 1)):
+            with connect(addr) as s:
+                s.sendall(get(target) + get(b"/hello"))
+                response(s, 404)
+                response(s, 200, b"Hello, RattleWire!")
+        with connect(addr) as s:
+            s.sendall(get(b"/" + b"x" * limit))
+            response(s, 400, close=True)
         with connect(addr) as s:
             s.sendall(get(b"/hello") + get(b"/missing") + get(b"/visit") * 2)
             response(s, 200, b"Hello, RattleWire!")
