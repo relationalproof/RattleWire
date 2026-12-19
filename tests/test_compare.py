@@ -2,7 +2,7 @@ import json
 import unittest
 from pathlib import Path
 
-from compare import summarize
+from benchmarks.compare import summarize
 
 
 class ProfileTests(unittest.TestCase):

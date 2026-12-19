@@ -26,6 +26,6 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends liburing-dev
       - name: Check the load generator
-        run: go vet load.go
+        run: go vet benchmarks/load.go
       - name: Test transport, load generator and benchmark reports
         run: ./tools/test-fast

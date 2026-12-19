@@ -3,7 +3,7 @@ import json
 import unittest
 from pathlib import Path
 
-from bench import CASES, summarize
+from benchmarks.bench import CASES, summarize
 
 
 class ComparisonTests(unittest.TestCase):
