@@ -3,12 +3,13 @@ use wire_server::{Action, Chunk, ChunkAction, HttpHandler, Message, Request, Res
 pub struct Probe {
     serial: u32,
     count: usize,
+    stats: [u8; 8],
     bytes: [u8; 4097],
 }
 
 impl Default for Probe {
     fn default() -> Self {
-        Self { serial: 0, count: 0, bytes: [42; 4097] }
+        Self { serial: 0, count: 0, stats: [0; 8], bytes: [42; 4097] }
     }
 }
 
@@ -50,7 +51,12 @@ impl WebSocketHandler for Probe {
                 ChunkAction::Ignore
             }
             Message::Binary(bytes) => {
-                if bytes[0] == 1 {
+                if bytes.first() == Some(&42) {
+                    self.serial += 1;
+                    self.count += bytes.len();
+                    return ChunkAction::Echo;
+                }
+                if bytes.first() == Some(&1) {
                     return ChunkAction::Close(1008);
                 }
                 if chunk.first { ChunkAction::Echo } else { ChunkAction::Ignore }
@@ -61,9 +67,9 @@ impl WebSocketHandler for Probe {
     fn on_message<'a>(&'a mut self, message: Message<'a>) -> Action<'a> {
         match message {
             Message::Text("count") => {
-                self.bytes[..4].copy_from_slice(&(self.count as u32).to_be_bytes());
-                self.bytes[4..8].copy_from_slice(&self.serial.to_be_bytes());
-                Action::Binary(&self.bytes[..8])
+                self.stats[..4].copy_from_slice(&(self.count as u32).to_be_bytes());
+                self.stats[4..8].copy_from_slice(&self.serial.to_be_bytes());
+                Action::Binary(&self.stats)
             }
             Message::Text("large") => Action::Binary(self.next()),
             Message::Text("oversize") => Action::Binary(&self.bytes),

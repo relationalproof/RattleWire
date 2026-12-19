@@ -127,13 +127,25 @@ def check_probe(workers, port=None, binary=PROBE):
             partial = frame(129, b"last")
             # Alternate complete and fragmented requests across flushes.
             large = frame(129, b"large") + frame(1, b"la") + frame(128, b"rge")
-            slow.sendall(large * 1024 + partial[:3])
+            # Interleave three-window streams. Read the handler's cumulative
+            # callback serial after each stream, including across blocked writes.
+            window = b"*" * 4096
+            stream = frame(130, window * 2 + b"*") + frame(129, b"count")
+            slow.sendall((large * 64 + stream) * 16 + partial[:3])
             time.sleep(.05)
             with connect(addr) as fast:
                 fast.sendall(get(b"/large", True))
                 response(fast, 200, numbered(1), close=True)
-            for i in range(1, 2049):
-                expect(slow, 130, numbered(i))
+            serial = 0
+            for _ in range(16):
+                for _ in range(128):
+                    serial += 1
+                    expect(slow, 130, numbered(serial))
+                expect(slow, 2, window)
+                expect(slow, 0, window)
+                expect(slow, 128, b"*")
+                serial += 3
+                expect(slow, 130, struct.pack(">II", 8193, serial))
             slow.sendall(partial[3:])
             expect(slow, 129, b"last")
 
