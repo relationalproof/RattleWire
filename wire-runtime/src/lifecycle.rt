@@ -124,3 +124,60 @@ pub fn decode(events: &[u8; 768], i: usize) -> Option<u64>
     bytes.copy_from_slice(&events[p..p + 8]);
     Some(u64::from_le_bytes(bytes))
 }
+
+use super::{Buffers, Session};
+use wire_core::connection::Mode;
+use wire_echo::Peer;
+use super::transfer::Transfer;
+ghost { from Rattle.wire_core.types use Http, AwaitClose };
+
+impl<H> Session<H> {
+    #[total]
+    pub fn fresh(handler: H) -> Self
+        ensures owner {
+            (peer : _) × (result.peer ≡ Some peer) × (peer.handler ≡ handler) ×
+            (peer.fragments ≡ None) × (peer.discard ≡ 0)
+        }
+        ensures clean {
+            (result.buffers.mode ≡ Http) × (result.buffers.filled ≡ 0) × (result.buffers.drain_tcp ≡ false) ×
+            specs.Idle result.buffers.tx.inline result.buffers.tx.saved result.buffers.tx.sent
+              result.buffers.tx.end result.buffers.tx.more
+        }
+    {
+        Self {
+            peer: Some(Peer::fresh(handler)),
+            buffers: Buffers {
+                mode: Mode::Http,
+                input: [0; 8192],
+                filled: 0,
+                tx: Transfer::new(),
+                drain_tcp: false,
+            },
+        }
+    }
+
+    #[total]
+    pub fn detach(&mut self) -> Option<Peer<H>>
+        ensures released { (result ≡ self.old.peer) × (self.new.peer ≡ None) }
+        ensures storage { self.new.buffers ≡ self.old.buffers }
+    {
+        self.peer.take()
+    }
+
+    #[total]
+    pub fn attach(&mut self, handler: H) -> Option<Peer<H>>
+        ensures previous { result ≡ self.old.peer }
+        ensures owner {
+            (peer : _) × (self.new.peer ≡ Some peer) × (peer.handler ≡ handler) ×
+            (peer.fragments ≡ None) × (peer.discard ≡ 0)
+        }
+        ensures clean {
+            (self.new.buffers.mode ≡ Http) × (self.new.buffers.filled ≡ 0) × (self.new.buffers.drain_tcp ≡ false) ×
+            specs.Idle self.new.buffers.tx.inline self.new.buffers.tx.saved self.new.buffers.tx.sent
+              self.new.buffers.tx.end self.new.buffers.tx.more
+        }
+    {
+        self.buffers.reset();
+        self.peer.replace(Peer::fresh(handler))
+    }
+}

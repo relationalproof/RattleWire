@@ -291,3 +291,15 @@ where
     };
     Ok(Some((bytes, action)))
 }
+
+// A new connection cannot inherit an in-progress assembly or the number
+// of payload bytes left to discard after a handler-initiated Close.
+impl<H> super::Peer<H> {
+    #[total]
+    pub fn fresh(handler: H) -> Self
+        ensures owner { result.handler ≡ handler }
+        ensures empty { (result.fragments ≡ None) × (result.discard ≡ 0) }
+    {
+        Self { handler, fragments: None, discard: 0 }
+    }
+}

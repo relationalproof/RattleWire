@@ -28,7 +28,7 @@ pub struct Peer<H> {
 
 impl<H: Default> Default for Peer<H> {
     fn default() -> Self {
-        Self { handler: H::default(), fragments: None, discard: 0 }
+        Self::fresh(H::default())
     }
 }
 
