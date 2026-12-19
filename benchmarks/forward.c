@@ -20,10 +20,16 @@ static uint64_t nanos(clockid_t clock) {
     return (uint64_t)ts.tv_sec * 1000000000 + ts.tv_nsec;
 }
 
-static void measure(enum path path, unsigned iterations, int report) {
+// Vary only the frame address in alignment mode. Keep the containing
+// allocation, payload, handler and instruction stream fixed.
+static _Alignas(4096) uint8_t region[4096 + INPUT + 1];
+
+static void measure(enum path path, unsigned iterations, int report, unsigned offset) {
     const uint8_t header[] = {130, 126, 16, 0};
     const uint8_t key[] = {37, 82, 69, 169};
-    uint8_t input[INPUT + 1] = {130, 254, 16, 0};
+    uint8_t local[INPUT + 1];
+    uint8_t *input = offset ? region + offset : local;
+    memcpy(input, (uint8_t[]){130, 254, 16, 0}, 4);
     uint8_t output[OUTPUT];
     input[INPUT] = 130; // A following partial frame forces a separate reply.
     for (size_t i = 0; i < PAYLOAD; ++i)
@@ -52,18 +58,38 @@ static void measure(enum path path, unsigned iterations, int report) {
             expected ^= key[i % 4];
         assert(result[i + 4] == expected);
     }
-    if (report)
+    if (report && offset)
+        printf("%u,%u,%u,%" PRIu64 ",%" PRIu64 "\n", offset, (offset + 8) % 32,
+               iterations, cpu_elapsed, elapsed);
+    else if (report)
         printf("%s,%u,%" PRIu64 ",%" PRIu64 "\n", names[path], iterations, cpu_elapsed, elapsed);
 }
 
-int main(void) {
+int main(int argc, char **argv) {
+    if (argc == 2 && !strcmp(argv[1], "--alignment")) {
+        // Frame starts observed in both halves of a page on native epoll.
+        const unsigned offsets[] = {584, 600, 2632, 2648};
+        puts("input_mod4096,payload_mod32,count,cpu_ns,elapsed_ns");
+        for (unsigned i = 0; i < 4; ++i) {
+            assert((uintptr_t)(region + offsets[i]) % 4096 == offsets[i]);
+            measure(INLINE, 1, 0, offsets[i]);
+            measure(INLINE, 10000, 0, offsets[i]);
+        }
+        for (unsigned round = 0; round < 12; ++round)
+            for (unsigned i = 0; i < 4; ++i)
+                measure(INLINE, 1000000, 1, offsets[(round + i) % 4]);
+        ws_disconnect(7);
+        return 0;
+    }
+    if (argc != 1)
+        return 2;
     puts("path,count,cpu_ns,elapsed_ns");
     for (int i = 0; i < 3; ++i) {
-        measure(i, 1, 0);
-        measure(i, 10000, 0);
+        measure(i, 1, 0, 0);
+        measure(i, 10000, 0, 0);
     }
     for (int round = 0; round < 9; ++round)
         for (int i = 0; i < 3; ++i)
-            measure((round + i) % 3, 1000000, 1);
+            measure((round + i) % 3, 1000000, 1, 0);
     ws_disconnect(7);
 }
