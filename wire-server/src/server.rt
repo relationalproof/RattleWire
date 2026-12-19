@@ -3,7 +3,7 @@
 pub mod host;
 use std::io;
 
-pub use wire_echo::{Action, Echo, HttpHandler, Message, Request, Response, WebSocketHandler};
+pub use wire_echo::{Action, Chunk, ChunkAction, Echo, HttpHandler, Message, Request, Response, WebSocketHandler};
 
 /// A blocking loopback server. Port zero requests an available port.
 pub struct Server {

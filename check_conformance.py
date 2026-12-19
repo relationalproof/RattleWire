@@ -141,8 +141,8 @@ def fragmented_cases(addr):
         (opening + frame(128, b"unmasked", False), 1002),
         (opening + frame(9, b"ping"), 1002),
         (opening + b"\x80\xfe\x00\x7d", 1002),
-        (opening + b"\x80\xfe\x10\x00", 1009),
-        (frame(2, b"a" * 4096) + b"\x00\x81", 1009),
+        (opening + b"\x80\xff" + (65536).to_bytes(8, "big"), 1009),
+        (frame(2, b"a" * 4096) + b"\x00\xfe\xf0\x01", 1009),
         (frame(1, b"\xf0\x9f") + frame(128, b""), 1007),
         (frame(1, b"\xe0") + frame(0, b"\x80\x80"), 1007),
         (frame(1, b"\xf4") + frame(128, b"\x90abc")[:-3], 1007),
@@ -152,6 +152,56 @@ def fragmented_cases(addr):
             upgrade(s, wire)
             expect(s, 136, code.to_bytes(2, "big"))
             assert s.recv(1) == b""
+
+
+def streaming_cases(addr):
+    with connect(addr) as s:
+        upgrade(s)
+        rng = random.Random(4096)
+        for size in (4097, 8192, 8193, 65535, 65536):
+            data = rng.randbytes(size)
+            s.sendall(frame(130, data) + frame(129, b"next"))
+            for offset in range(0, size, 4096):
+                op = 2 if offset == 0 else (128 if offset + 4096 >= size else 0)
+                expect(s, op, data[offset:offset + 4096])
+            expect(s, 129, b"next")
+
+        # Require a response before the final input, including a scalar
+        # split across TCP reads, frames and the first output window.
+        prefix = b"a" * 4095
+        wire = frame(1, prefix + b"\xf0\x9f")
+        s.sendall(wire[:-1])
+        expect(s, 1, prefix)
+        s.sendall(wire[-1:] + frame(137, b"mid") + frame(0, b"\x91") +
+                  frame(138, b"skip") + frame(128, b"\x8b"))
+        expect(s, 138, b"mid")
+        expect(s, 128, "👋".encode())
+
+        # A full initial buffer promotes on the next frame's header.
+        s.sendall(frame(2, b"x" * 4096) + frame(128, b"y" * 61440))
+        expect(s, 2, b"x" * 4096)
+        for _ in range(14):
+            expect(s, 0, b"y" * 4096)
+        expect(s, 128, b"y" * 4096)
+
+    for suffix, code in [
+        (frame(128, b"\xff"), 1007),
+        (frame(128, b"\xf0"), 1007),
+        (frame(130, b"new"), 1002),
+        (b"\x80\xfe\xf0\x00", 1009),
+        (frame(136, b"\x03\xe8"), 1000),
+    ]:
+        with connect(addr) as s:
+            upgrade(s, frame(1, b"a" * 4097))
+            expect(s, 1, b"a" * 4096)
+            s.sendall(suffix)
+            expect(s, 136, code.to_bytes(2, "big"))
+            assert s.recv(1) == b""
+
+    for length, code in ((65535, 1002), (65537, 1009), (2**63 - 1, 1009), (2**63, 1002)):
+        with connect(addr) as s:
+            upgrade(s, b"\x82\xff" + length.to_bytes(8, "big"))
+            expect(s, 136, code.to_bytes(2, "big"))
 
 
 def mixed_messages(addr):
@@ -201,6 +251,7 @@ if __name__ == "__main__":
             http_cases(addr)
             websocket_cases(addr)
             fragmented_cases(addr)
+            streaming_cases(addr)
             mixed_messages(addr)
             if node:
                 subprocess.run([node, "tests/interop.mjs", str(addr[1])], check=True, timeout=10)

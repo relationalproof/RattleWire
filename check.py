@@ -67,8 +67,10 @@ def upgrade(s, extra=b"", split=False, path=b"/ws"):
 
 def frame(op, data, masked=True):
     size = len(data)
-    header = bytes([op, min(size, 126) | (128 if masked else 0)])
-    if size >= 126:
+    header = bytes([op, (127 if size >= 65536 else min(size, 126)) | (128 if masked else 0)])
+    if size >= 65536:
+        header += struct.pack(">Q", size)
+    elif size >= 126:
         header += struct.pack(">H", size)
     if not masked:
         return header + data
@@ -142,11 +144,11 @@ def check(addr):
         assert s.recv(1) == b""
     for wire, code in [(frame(130, b"x", False), 1002), (frame(129, b"\xff"), 1007),
                        (frame(137, b"x" * 126), 1002), (frame(131, b""), 1002),
-                       (frame(136, b"\x03\xe8\xff"), 1007), (b"\x82\xff", 1009),
+                       (frame(136, b"\x03\xe8\xff"), 1007), (b"\x82\xff" + struct.pack(">Q", 65537), 1009),
                        (frame(136, struct.pack(">H", 1005)), 1002),
                        (frame(136, struct.pack(">H", 5000)), 1002),
                        (frame(128, b"x"), 1002), (b"\x82\xfe\x00\x01", 1002),
-                       (b"\x82\xfe\x10\x01", 1009), (frame(136, b"x"), 1002)]:
+                       (b"\x82\xff" + struct.pack(">Q", 65535), 1002), (frame(136, b"x"), 1002)]:
         with connect() as s:
             upgrade(s)
             s.sendall(wire)

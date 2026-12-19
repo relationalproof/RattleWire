@@ -26,7 +26,31 @@ pub enum Action<'a> {
     Error,
 }
 
+/// One borrowed portion of a message larger than 4096 bytes.
+/// An error or disconnect may prevent delivery of the final chunk.
+pub struct Chunk<'a> {
+    pub data: Message<'a>,
+    pub first: bool,
+    pub last: bool,
+}
+
+pub enum ChunkAction {
+    Echo,
+    Ignore,
+    Close(u16),
+}
+
 pub trait WebSocketHandler {
+    /// Opt in to larger messages. Values <= 4096 retain whole-message delivery.
+    fn stream_limit(&self) -> u64 {
+        4096
+    }
+
+    /// Choose Echo or Ignore consistently until the end, or close early.
+    fn on_chunk(&mut self, _chunk: Chunk<'_>) -> ChunkAction {
+        ChunkAction::Close(1009)
+    }
+
     fn on_message<'a>(&'a mut self, message: Message<'a>) -> Action<'a>;
 
     /// Opt into forwarding binary frames verbatim, bypassing on_message.
@@ -55,6 +79,14 @@ impl HttpHandler for Echo {
 }
 
 impl WebSocketHandler for Echo {
+    fn stream_limit(&self) -> u64 {
+        65536
+    }
+
+    fn on_chunk(&mut self, _chunk: Chunk<'_>) -> ChunkAction {
+        ChunkAction::Echo
+    }
+
     fn on_message<'a>(&'a mut self, message: Message<'a>) -> Action<'a> {
         match message {
             Message::Text(text) => Action::Text(text),

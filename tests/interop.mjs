@@ -11,7 +11,7 @@ socket.send(text);
 const [message] = await once(socket, "message");
 assert.equal(message.data, text);
 
-for (const size of [0, 125, 126, 4096]) {
+for (const size of [0, 125, 126, 4096, 4097, 65535, 65536]) {
   const bytes = Uint8Array.from({ length: size }, (_, i) => i % 251);
   socket.send(bytes);
   const [reply] = await once(socket, "message");

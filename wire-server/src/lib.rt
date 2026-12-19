@@ -2,10 +2,17 @@
 
 mod handlers;
 
-pub use handlers::{Action, Echo, HttpHandler, Message, Request, Response, WebSocketHandler};
+pub use handlers::{Action, Chunk, ChunkAction, Echo, HttpHandler, Message, Request, Response, WebSocketHandler};
 // Each event loop retains at most one idle allocation. A peer owns
 // its assembly exclusively until delivery or disconnect.
-pub use wire_core::fragments::Assembly;
+use wire_core::fragments::streaming::Stream;
+
+pub struct Assembly {
+    stream: Stream,
+    limit: u64,
+    echo: bool,
+}
+
 use wire_core::http;
 use wire_core::websocket::{self, Opcode};
 pub use wire_core::Output;
@@ -89,26 +96,52 @@ fn frame<H: WebSocketHandler>(
     out: &mut Output<'_>,
     inline: &mut bool,
 ) -> usize {
-    // A control opcode is meaningful only at a frame boundary.
-    if let Some(parts) = &peer.fragments {
-        if parts.in_frame() || !matches!(buf[0], 136 | 137 | 138) {
-            return fragment(peer, spare, mode, buf, out);
-        }
-    } else if matches!(buf[0], 1 | 2) {
-        return fragment(peer, spare, mode, buf, out);
-    }
-    let handler = &mut peer.handler;
-    if buf[0] == 130 && handler.forward_binary() {
+    if peer.fragments.is_none() && buf[0] == 130 && peer.handler.forward_binary() {
         return match websocket::forward_binary(buf, out) {
             Ok(Some(reply)) => {
                 *inline = reply.inline;
                 reply.consumed
             }
             Ok(None) => 0,
+            Err(1009) => large(peer, spare, mode, buf, out),
             Err(code) => close(mode, out, code),
         };
     }
+    ordinary(peer, spare, mode, buf, out)
+}
+
+#[inline(never)]
+fn large<H: WebSocketHandler>(
+    peer: &mut Peer<H>,
+    spare: &mut Option<Box<Assembly>>,
+    mode: &mut Mode,
+    buf: &[u8],
+    out: &mut Output<'_>,
+) -> usize {
+    if peer.handler.stream_limit() <= 4096 {
+        return close(mode, out, 1009);
+    }
+    fragment(peer, spare, mode, buf, out)
+}
+
+#[inline(never)]
+fn ordinary<H: WebSocketHandler>(
+    peer: &mut Peer<H>,
+    spare: &mut Option<Box<Assembly>>,
+    mode: &mut Mode,
+    buf: &mut [u8],
+    out: &mut Output<'_>,
+) -> usize {
+    // A control opcode is meaningful only at a frame boundary.
+    if let Some(parts) = &peer.fragments {
+        if parts.stream.in_frame() || !matches!(buf[0], 136 | 137 | 138) {
+            return fragment(peer, spare, mode, buf, out);
+        }
+    } else if matches!(buf[0], 1 | 2) {
+        return fragment(peer, spare, mode, buf, out);
+    }
     let frame = match websocket::decode(buf) {
+        Err(1009) => return large(peer, spare, mode, buf, out),
         Ok(Some(frame)) => frame,
         Ok(None) => return 0,
         Err(code) => return close(mode, out, code),
@@ -127,7 +160,7 @@ fn frame<H: WebSocketHandler>(
         Opcode::Text => Message::Text(std::str::from_utf8(frame.payload).unwrap()),
         Opcode::Binary => Message::Binary(frame.payload),
     };
-    deliver(handler, mode, message, out, frame.consumed)
+    deliver(&mut peer.handler, mode, message, out, frame.consumed)
 }
 
 fn deliver<H: WebSocketHandler>(
@@ -160,15 +193,43 @@ fn fragment<H: WebSocketHandler>(
     if peer.fragments.is_none() {
         peer.fragments = match spare.take() {
             Some(parts) => Some(parts),
-            None => Some(Box::new(Assembly::new())),
+            None => Some(Box::new(Assembly { stream: Stream::new(), limit: 0, echo: false })),
         };
+        peer.fragments.as_mut().unwrap().limit = peer.handler.stream_limit();
     }
     let parts = peer.fragments.as_mut().unwrap();
-    let n = match parts.consume(buf) {
+    let n = match parts.stream.consume(buf, parts.limit) {
         Ok(n) => n,
         Err(code) => return close(mode, out, code),
     };
-    let (op, bytes) = match parts.message() {
+    if let Some(chunk) = parts.stream.chunk() {
+        let data = match chunk.opcode {
+            Opcode::Text => match std::str::from_utf8(chunk.bytes) {
+                Ok(text) => Message::Text(text),
+                Err(_) => return close(mode, out, 1007),
+            },
+            _ => Message::Binary(chunk.bytes),
+        };
+        let echo = match peer.handler.on_chunk(Chunk { data, first: chunk.first, last: chunk.last }) {
+            ChunkAction::Close(code) => return close(mode, out, code),
+            ChunkAction::Echo => true,
+            ChunkAction::Ignore => false,
+        };
+        if !chunk.first && parts.echo != echo {
+            return close(mode, out, 1011);
+        }
+        if echo && !chunk.echo(out) {
+            return close(mode, out, 1011);
+        }
+        let last = chunk.last;
+        parts.echo = echo;
+        if last {
+            parts.stream.reset();
+            *spare = peer.fragments.take();
+        }
+        return n;
+    }
+    let (op, bytes) = match parts.stream.message() {
         Some(message) => message,
         None => return n,
     };
@@ -184,7 +245,7 @@ fn fragment<H: WebSocketHandler>(
         Opcode::Binary => deliver(&mut peer.handler, mode, Message::Binary(bytes), out, n),
         _ => return close(mode, out, 1002),
     };
-    parts.reset();
+    parts.stream.reset();
     *spare = peer.fragments.take();
     used
 }
