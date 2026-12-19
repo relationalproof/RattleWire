@@ -35,7 +35,7 @@ from Rattle.wire_core.crate.needs use fragments-streaming-impl-Stream-consume-re
 from Rattle.wire_core.crate.needs use fragments-impl-Assembly-consume-returns-clause-read-goal
 from Rattle.wire_core.crate.needs use fragments-streaming-impl-Stream-fill-returns-clause-payload-goal
 from native.List use drop-take, set
-from RattleGenerated.Prelude use ◌-◌, bit_xor, drop, take, ◌%◌, ◌*◌, ◌/◌, ◌≡◌
+from RattleGenerated.Prelude use ◌++◌, ◌-◌, bit_xor, drop, take, ◌%◌, ◌*◌, ◌/◌, ◌≡◌
 from Rattle.core.specs.Lemmas.Auto use auto
 from Rattle.core.specs.Lemmas.Numbers.Simd use get_or-zip_with
 from Rattle.wire_core.crate.needs use
@@ -513,7 +513,7 @@ codec-decode_payload-returns-clause-body known h ok =
 
 -- The length tag fixes both endpoints. Pointwise XOR then fixes every
 -- payload byte, even for two separately supplied specification witnesses.
-body_unique : {xs a b : List ℕ} {e f : ℕ} →
+pub body_unique : {xs a b : List ℕ} {e f : ℕ} →
   Body xs e a → Body xs f b → (e ≡ f) × (a ≡ b)
 body_unique {xs} {a} {b} {e} {f} x y =
   let start : x.0 ≡ y.0 = grind only (x.1, y.1)
@@ -549,3 +549,20 @@ decoding-decode-returns-clause-error known c =
       | inl bad ↦ grind (known.decode_payload.ensures.error c)
       | inr bad ↦ grind (byte_at, body_unique body bad.2)
     ])
+
+-- Replace everything beyond the first complete frame. A different
+-- suffix cannot change its opcode, boundaries, key or decoded bytes.
+pub replace_suffix : {xs payload : List ℕ} {end : ℕ} → Body xs end payload →
+  (suffix : List ℕ) → Body (take end xs ++ suffix) end payload ×
+    (opByte (take end xs ++ suffix) ≡ opByte xs)
+replace_suffix {xs} {payload} {end} body suffix =
+  let input = take end xs ++ suffix
+  in let here : (i : ℕ) → i < end → get_or input i 0 ≡ get_or xs i 0 =
+        λ i lt. grind (lengths, elements)
+  in let header = body.1
+  in let op = here 0 (grind_qf)
+  in let tag = here 1 (grind_qf)
+  in let hi = here 2 (grind_qf)
+  in let lo = here 3 (grind_qf)
+  in ((body.0, grind lengths, grind lengths, body.3,
+      λ j inside. grind (body.4 j inside, here (body.0 + j), here (body.0 - 4 + j % 4))), op)
