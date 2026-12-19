@@ -8,7 +8,6 @@ from Rattle.wire_core.crate.needs use
     masking-decode_into-vectors-preserved-goal, masking-decode_into-words-preserved-goal,
     masking-decode_into-tail-preserved-goal, masking-decode_into-half-preserved-goal,
     masking-decode_into-quarter-preserved-goal,
-    masking-wide_pattern-returns-clause-repeated-goal, masking-apply-wide-preserved-goal,
     masking-apply-vectors-preserved-goal, masking-apply-tail-preserved-goal,
     masking-pattern-returns-clause-repeated-goal, masking-xor-returns-clause-lane-goal
 from Rattle.wire_core.crate.needs use decoding-decode-returns-clause-bytes-goal
@@ -30,27 +29,14 @@ masking-pattern-returns-clause-repeated known i inside =
         grind (known.to_le_bytes.ensures.value (i / 4) (omega), get_or-replicate)
   in grind (group, get_or-take, get_or-drop)
 
-pub masking-wide_pattern-returns-clause-repeated {𝓁} : masking-wide_pattern-returns-clause-repeated-goal {𝓁}
-masking-wide_pattern-returns-clause-repeated known i inside =
-  let group : take 4 (drop (4 * (i / 4)) known.to_le_bytes.result) ≡ known.args.key =
-        grind (known.to_le_bytes.ensures.value (i / 4) (omega), get_or-replicate)
-  in grind (group, get_or-take, get_or-drop)
-
 pub masking-xor-returns-clause-lane {𝓁} : masking-xor-returns-clause-lane-goal {𝓁}
 masking-xor-returns-clause-lane _ known i inside =
   grind_qf (get_or-zip_with bit_xor known.args.lanes known.args.mask i 0 0 0 (omega) (omega))
 
-pub masking-apply-wide-preserved {𝓁} : masking-apply-wide-preserved-goal {𝓁}
-masking-apply-wide-preserved known =
-  (grind_qf, (grind_qf,
-    (λ j below. grind (lengths, elements, known.xor.ensures.lane (j - known.wide.i),
-      known.wide_pattern-wide_mask.ensures.repeated (j - known.wide.i))),
-    λ j later inside. grind (lengths, elements)))
-
 pub masking-apply-vectors-preserved {𝓁} : masking-apply-vectors-preserved-goal {𝓁}
 masking-apply-vectors-preserved known =
   (grind_qf, (grind_qf,
-    (λ j below. grind (lengths, elements, known.xor-2.ensures.lane (j - known.vectors.i),
+    (λ j below. grind (lengths, elements, known.xor.ensures.lane (j - known.vectors.i),
       known.pattern-pattern.ensures.repeated (j - known.vectors.i))),
     λ j later inside. grind (lengths, elements)))
 

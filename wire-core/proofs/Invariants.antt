@@ -17,8 +17,6 @@ prefix original current key i =
 
 abbrev pub masking-apply {𝓁} : masking-apply-given {𝓁, _}
 masking-apply = record {
-  wide = λ now. (now.i % 4 ≡ 0) × prefix now.args.data.old now.data.old now.key now.i;
-  wide-measure = λ now. length now.data - now.i;
   vectors = λ now. (now.i % 4 ≡ 0) × prefix now.args.data.old now.data.old now.key now.i;
   vectors-measure = λ now. length now.data - now.i;
   tail = λ now. prefix now.args.data.old now.data.old now.key now.i;
