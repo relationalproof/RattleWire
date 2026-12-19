@@ -89,7 +89,7 @@ fn ordinary<H: WebSocketHandler>(
 ) {
     // A control opcode is meaningful only at a frame boundary.
     if let Some(parts) = &peer.fragments {
-        if parts.stream.in_frame() || !matches!(buf[*used], 136 | 137 | 138) {
+        if !parts.stream.is_control(buf[*used]) {
             return fragment(peer, spare, mode, buf, used, out);
         }
     } else if matches!(buf[*used], 1 | 2) {

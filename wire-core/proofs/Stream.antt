@@ -180,3 +180,70 @@ pub progress : (es : List Event) → length es ≤ length (wire es)
 unfolding wire
 progress [] = grind lengths
 progress (e ∷ es) = grind (lengths, e.positive, e.read.3, progress es)
+
+-- Group consecutive reads into complete data frames. Ping and Pong
+-- are permitted only between frames. Close terminates the exchange.
+pub data Part : Type 0 where
+  ping pong : Part
+  fragment : Event → List Event → List ℕ → Part
+
+-- Each frame can use a different key. Only the pending bytes survive
+-- at a boundary. A complete message has no pending suffix at the end.
+pub Flow : List Part → List ℕ → Type 0
+Flow [] prior = prior ≡ []
+Flow (ping ∷ rest) prior = Flow rest prior
+Flow (pong ∷ rest) prior = Flow rest prior
+Flow (fragment e es tail ∷ rest) prior =
+  Chain (e ∷ es) prior e.old_key 0 tail 0 × Inside es × Flow rest tail
+
+abbrev pub unmask : Event → List Event → List ℕ
+unmask e es =
+  decode (drop e.read.0 (wire (e ∷ es))) (take 4 (drop (e.read.0 - 4) e.input)) 0
+
+pub message : List Part → List ℕ
+message [] = []
+message (ping ∷ rest) = message rest
+message (pong ∷ rest) = message rest
+message (fragment e es tail ∷ rest) = unmask e es ++ message rest
+
+pub output : List Part → List ℕ
+output [] = []
+output (ping ∷ rest) = output rest
+output (pong ∷ rest) = output rest
+output (fragment e es tail ∷ rest) = delivered (e ∷ es) ++ output rest
+
+-- Sum the payload lengths declared by the frame headers in Read.
+pub announced : List Part → ℕ
+announced [] = 0
+announced (ping ∷ rest) = announced rest
+announced (pong ∷ rest) = announced rest
+announced (fragment e es tail ∷ rest) = e.left + (e.consumed - e.read.0) + announced rest
+
+pub assemble : (parts : List Part) (prior : List ℕ) →
+  Flow parts prior → prior ++ message parts ≡ output parts
+unfolding Flow message output
+assemble [] prior flow = append-nil prior ∙ flow
+assemble (ping ∷ rest) prior flow = assemble rest prior flow
+assemble (pong ∷ rest) prior flow = assemble rest prior flow
+assemble (fragment e es tail ∷ rest) prior flow =
+  sym (append_assoc prior (unmask e es) (message rest))
+    ∙ ap (λ xs. xs ++ message rest) (frame e es prior e.old_key tail flow.0 flow.1)
+    ∙ append_assoc (delivered (e ∷ es)) tail (message rest)
+    ∙ ap (λ xs. delivered (e ∷ es) ++ xs) (assemble rest tail flow.2)
+
+pub amount : (parts : List Part) (prior : List ℕ) →
+  Flow parts prior → length (message parts) ≡ announced parts
+unfolding Flow message announced Chain wire
+amount [] prior flow = refl
+amount (ping ∷ rest) prior flow = amount rest prior flow
+amount (pong ∷ rest) prior flow = amount rest prior flow
+amount (fragment e es tail ∷ rest) prior flow =
+  let more = resume es (drop e.cut e.window) e.next e.left tail flow.0.3 flow.1
+  in let size = decode-length (drop e.read.0 (wire (e ∷ es))) (take 4 (drop (e.read.0 - 4) e.input)) 0
+  in grind (lengths, e.read.2, e.read.3, more.0, amount rest tail flow.2)
+
+pub reassemble : (parts : List Part) → Flow parts [] →
+  (output parts ≡ message parts) × (length (output parts) ≡ announced parts)
+reassemble parts flow =
+  let exact = sym (assemble parts [] flow)
+  in (exact, ap length exact ∙ amount parts [] flow)

@@ -683,6 +683,9 @@ fn dispatch_windows() {
             assert!(used == 1 && calls == 0);
         } else if end == 4105 {
             assert!(used == end && calls == 1);
+            for first in [136u8, 137, 138] {
+                assert!(!s.is_control(first));
+            }
         }
     }
     assert!(used == 4106 && calls == 2);
@@ -690,6 +693,9 @@ fn dispatch_windows() {
     let small = [1u8, 129, 0, 0, 0, 0, 97, 128, 129, 0, 0, 0, 0, 98];
     used = 0;
     for i in 0..2 {
+        for first in 0u8..=255 {
+            assert!(s.is_control(first) == matches!(first, 136 | 137 | 138));
+        }
         match s.dispatch(&small, &mut used, 4096) {
             Ok(Some(event)) => event.visit(|chunk, streamed| {
                 assert!(i == 1 && !streamed && chunk.first && chunk.last);

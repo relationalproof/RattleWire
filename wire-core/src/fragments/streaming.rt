@@ -197,6 +197,20 @@ impl Stream {
         if self.total == 0 { self.parts.in_frame() } else { self.remaining != 0 }
     }
 
+    /// The ordinary decoder may handle Close, Ping and Pong only
+    /// between frames. Looking at the opcode borrows no mutable state.
+    #[inline(always)]
+    #[total]
+    pub fn is_control(&self, first: u8) -> bool
+        ensures exact {
+            result ≡ true ↔
+            (specs.unread self.now.total self.now.remaining self.now.parts.end self.now.parts.used ≡ 0) ×
+            ((first ≡ 136) ⊎ (first ≡ 137) ⊎ (first ≡ 138))
+        }
+    {
+        !self.in_frame() && matches!(first, 136 | 137 | 138)
+    }
+
     /// Feed fragmented data or a single frame above 4096. Smaller limits
     /// leave the original 4096-byte whole-message API in place.
     #[total]
