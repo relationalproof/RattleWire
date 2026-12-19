@@ -216,6 +216,22 @@ impl Stream {
             (n ≤ length bytes.now) × (self.new.remaining + n ≡ self.old.remaining) ×
             (self.new.parts.used ≤ 4096) × (self.new.parts.checked ≤ self.new.parts.used)
         }
+        ensures payload {
+            (n : ℕ) → result ≡ Ok n →
+            specs.Payload
+              (specs.pending self.old.ready self.old.parts.checked self.old.parts.used self.old.parts.bytes)
+              (take self.new.parts.used self.new.parts.bytes) bytes.now self.old.parts.key self.new.parts.key n
+        }
+        ensures metadata {
+            (n : ℕ) → result ≡ Ok n →
+            (self.new.parts.last ≡ self.old.parts.last) × (self.new.parts.kind ≡ self.old.parts.kind) ×
+            (self.old.ready ≡ true → self.new.first ≡ false) ×
+            (self.old.ready ≡ false → self.new.first ≡ self.old.first)
+        }
+        ensures complete {
+            (n : ℕ) → result ≡ Ok n → self.new.parts.last ≡ true → self.new.remaining ≡ 0 →
+            (self.new.ready ≡ true) × (self.new.parts.checked ≡ self.new.parts.used)
+        }
         ensures total_bytes { self.new.total ≡ self.old.total }
         ensures progress {
             (n : ℕ) → result ≡ Ok n → n < length bytes.now → self.new.remaining ≢ 0 →

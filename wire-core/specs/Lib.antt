@@ -1,3 +1,6 @@
+from std.Bool use Bool, cond
+from native.List use get_or
+from RattleGenerated.Prelude use bit_xor, ◌%◌, ◌+◌
 from RattleGenerated.Prelude use List, Some, drop, take, ◌<◌, ◌≢◌, length, ℕ, ◌++◌, ◌-◌, ◌≡◌, ◌≤◌, [], ◌∷◌, ◌⊎◌
 from Rattle.core.specs.Numbers.Bits use big_endian
 from Rattle.core.specs.Text.Utf8 use IsUtf8
@@ -22,3 +25,18 @@ close_payload bytes =
   ((code : ℕ) × (2 ≤ length bytes) × (take 2 bytes ≡ big_endian 2 code) ×
     (1000 ≤ code) × (code ≢ 1004) × (code ≢ 1005) × (code ≢ 1006) ×
     ((code ≤ 1014) ⊎ (3000 ≤ code)) × (code < 5000) × IsUtf8 (drop 2 bytes))
+
+
+-- The checked prefix leaves the window only after a chunk becomes ready.
+abbrev pub pending : Bool → ℕ → ℕ → List ℕ → List ℕ
+pending ready checked used bytes = drop (cond ready checked 0) (take used bytes)
+
+-- The entire new window, including any incomplete scalar carried forward.
+-- n counts only the payload bytes XORed on this call.
+abbrev pub Payload : List ℕ → List ℕ → List ℕ → List ℕ → List ℕ → ℕ → Type 0
+Payload prior window input key next n =
+  (length window ≡ length prior + n) ×
+  (take (length prior) window ≡ prior) ×
+  ((j : ℕ) → j < n →
+    get_or window (length prior + j) 0 ≡ bit_xor (get_or input j 0) (get_or key (j % 4) 0)) ×
+  ((i : ℕ) → i < 4 → get_or next i 0 ≡ get_or key ((n + i) % 4) 0)

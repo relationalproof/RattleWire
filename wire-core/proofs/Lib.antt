@@ -1,6 +1,8 @@
 from RattleGenerated.Prelude use ThisTarget
 mod proofs ⦃this_target : ThisTarget⦄ where
 
+from Rattle.wire_core.crate.needs use fragments-streaming-impl-Stream-fill-returns-clause-payload-goal
+from native.List use drop-take
 from RattleGenerated.Prelude use ◌-◌, bit_xor, drop, take, ◌%◌, ◌*◌, ◌/◌, ◌≡◌
 from Rattle.core.specs.Lemmas.Auto use auto
 from Rattle.core.specs.Lemmas.Numbers.Simd use get_or-zip_with
@@ -125,3 +127,10 @@ fragments-append-returns-clause-suffix known =
 pub fragments-append-returns-clause-decoded {𝓁} : fragments-append-returns-clause-decoded-goal {𝓁}
 fragments-append-returns-clause-decoded known j inside =
   grind (lengths, elements, known.decode_into.ensures.unmasked (grind lengths) j)
+
+pub fragments-streaming-impl-Stream-fill-returns-clause-payload {𝓁} : fragments-streaming-impl-Stream-fill-returns-clause-payload-goal {𝓁}
+fragments-streaming-impl-Stream-fill-returns-clause-payload known n ok =
+  (grind (lengths),
+    grind (lengths, drop-take, take-take, take-append_of_le),
+    (λ j inside. grind (lengths, elements, known.append.ensures.decoded j)),
+    λ i lane. grind (known.rotate-key.ensures.phase i))
