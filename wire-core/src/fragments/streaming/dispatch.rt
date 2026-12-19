@@ -101,6 +101,28 @@ impl Stream {
                 (specs.unread self.new.total self.new.remaining self.new.parts.end self.new.parts.used)
                 (cursor.new - cursor.old)
         }
+        ensures initial {
+            (d : _) → result ≡ Ok d →
+            (self.old.total ≡ 0 → (self.old.first ≡ true) × (self.old.ready ≡ false)) →
+            self.new.total ≡ 0 → (self.new.first ≡ true) × (self.new.ready ≡ false)
+        }
+        ensures pending_first {
+            result ≡ Ok None →
+            (self.old.total ≡ 0 → self.old.ready ≡ false) →
+            ((self.old.first ≡ true) × (self.old.ready ≡ false) ↔
+             (self.new.first ≡ true) × (self.new.ready ≡ false))
+        }
+        ensures first {
+            (d : _) → result ≡ Ok (Some d) →
+            (self.old.total ≡ 0 → (self.old.first ≡ true) × (self.old.ready ≡ false)) →
+            (d.data.first ≡ true ↔ (self.old.first ≡ true) × (self.old.ready ≡ false)) ×
+            (d.data.last ≡ false → self.new.ready ≡ true)
+        }
+        ensures finished {
+            self.old.parts.last ≡ true →
+            specs.unread self.old.total self.old.remaining self.old.parts.end self.old.parts.used ≡ 0 →
+            (code : ℕ) × (result ≡ Err code)
+        }
         ensures event {
             (d : _) → result ≡ Ok (Some d) →
             (cursor.old < cursor.new) × (length d.data.bytes.now ≤ 4096) ×
@@ -126,6 +148,10 @@ impl Stream {
             (self.new.parts.used ≡ self.new.parts.end) ×
             (d.data.first ≡ true) × (d.data.last ≡ true) ×
             (d.data.bytes.now ≡ take self.new.parts.used self.new.parts.bytes)
+        }
+        ensures unfinished {
+            result ≡ Ok None → self.new.parts.last ≡ true →
+            0 < specs.unread self.new.total self.new.remaining self.new.parts.end self.new.parts.used
         }
         ensures no_skip {
             result ≡ Ok None → cursor.old < cursor.new →

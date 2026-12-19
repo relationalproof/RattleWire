@@ -482,3 +482,15 @@ Live total remaining ready kind used end checked =
 abbrev pub InvalidText : List ℕ → Bool → ℕ → Type 0
 InvalidText xs last left =
   (tail : List ℕ) → (last ≡ true → left ≡ 0 → tail ≡ []) → ¬ IsUtf8 (xs ++ tail)
+
+-- Each message starts with one first and one last flag still to emit.
+-- A delivered window stays ready until the next positive read.
+abbrev pub lastDue : Bool → ℕ → ℕ
+lastDue last left = cond last (cond (eqb left 0) 0 1) 1
+
+abbrev pub firstDue : Bool → Bool → Bool → ℕ → ℕ
+firstDue first ready last left = cond first (cond ready 0 (lastDue last left)) 0
+
+abbrev pub FlagStep : ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → Type 0
+FlagStep start finish first last next end =
+  (start ≡ first + next) × (finish ≡ last + end)

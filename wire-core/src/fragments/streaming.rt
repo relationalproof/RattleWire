@@ -302,6 +302,10 @@ impl Stream {
                 (specs.unread self.old.total self.old.remaining self.old.parts.end self.old.parts.used)
                 (specs.unread self.new.total self.new.remaining self.new.parts.end self.new.parts.used) n
         }
+        ensures promoted {
+            (n : ℕ) → result ≡ Ok n → self.new.total ≡ 0 →
+            (self.old.total ≡ 0) × (self.new.ready ≡ self.old.ready)
+        }
         ensures first {
             (n : ℕ) → result ≡ Ok n → 0 < n →
             (self.old.ready ≡ false → self.new.first ≡ self.old.first) ×
@@ -316,6 +320,9 @@ impl Stream {
             self.old.parts.last ≡ true →
             specs.unread self.old.total self.old.remaining self.old.parts.end self.old.parts.used ≡ 0 →
             result ≡ Err 1002
+        }
+        ensures bounded_end {
+            (n : ℕ) → result ≡ Ok n → 0 < n → self.new.total ≡ 0 → self.new.parts.used ≤ self.new.parts.end
         }
         ensures final_window {
             (n : ℕ) → result ≡ Ok n → 0 < n → self.new.total ≢ 0 →

@@ -2,7 +2,7 @@
 -- offset zero is the key supplied by Read, including the rotation on
 -- a resumed frame. This model has no mutable window or TCP buffer.
 from RattleGenerated.Prelude use List, ℕ, bit_xor, drop, length, take, [], ◌∷◌, ◌++◌, ◌%◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌, ◌≡◌
-from Rattle.wire_core.specs use Read, Payload
+from Rattle.wire_core.specs use Read, Payload, FlagStep
 from Prim.Native.Nat use suc, zero
 from native.List use drop-append_of_le, drop-take, elements, ext_get_or, get_or, lengths, take-append-drop
 from std.List use append-nil, append_assoc
@@ -247,3 +247,32 @@ pub reassemble : (parts : List Part) → Flow parts [] →
 reassemble parts flow =
   let exact = sym (assemble parts [] flow)
   in (exact, ap length exact ∙ amount parts [] flow)
+
+-- Successful handler steps, including reads with no window. The
+-- dispatch contract supplies FlagStep from the actual stream cursors.
+pub record Markers : Type 0 where
+  pub first : ℕ
+  pub last : ℕ
+  pub next : ℕ
+  pub finish : ℕ
+
+pub Schedule : List Markers → ℕ → ℕ → Type 0
+Schedule [] start end = (start ≡ 0) × (end ≡ 0)
+Schedule (m ∷ ms) start end =
+  FlagStep start end m.first m.last m.next m.finish × Schedule ms m.next m.finish
+
+pub count : (Markers → ℕ) → List Markers → ℕ
+count field [] = 0
+count field (m ∷ ms) = field m + count field ms
+
+pub issued : (ms : List Markers) (start end : ℕ) → Schedule ms start end →
+  (count (λ m. m.first) ms ≡ start) × (count (λ m. m.last) ms ≡ end)
+unfolding count Schedule
+issued [] start end schedule = (sym schedule.0, sym schedule.1)
+issued (m ∷ ms) start end schedule =
+  let rest = issued ms m.next m.finish schedule.1
+  in (grind (schedule.0.0, rest.0), grind (schedule.0.1, rest.1))
+
+pub once : (ms : List Markers) → Schedule ms 1 1 →
+  (count (λ m. m.first) ms ≡ 1) × (count (λ m. m.last) ms ≡ 1)
+once ms schedule = issued ms 1 1 schedule
