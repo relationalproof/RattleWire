@@ -1,6 +1,5 @@
 mod response;
 pub use response::{upgrade, switch};
-use crate::fields::Kind;
 use crate::{fields, handshake, scan, Output};
 
 /// An upgrade token produced only by the handshake parser.
@@ -37,32 +36,14 @@ fn request(bytes: &[u8]) -> Option<Request<'_>> {
     if !target.starts_with('/') || target.as_bytes().iter().any(|b| *b <= 32 || *b == 127) {
         return None;
     }
-    let mut upgrade = false;
-    let mut connection = false;
-    let mut close = false;
-    let mut version = None;
-    let mut host = None;
-    let mut key = None;
+    let mut fields = fields::Headers::new();
     for line in lines {
-        let (name, value) = fields::split(line.as_bytes())?;
-        match fields::identify(name)? {
-            Kind::Host => {
-                if value.is_empty() {
-                    return None;
-                }
-                handshake::unique(&mut host, ())?;
-            }
-            Kind::Upgrade => upgrade = upgrade || fields::has_token(value, b"websocket"),
-            Kind::Connection => {
-                connection = connection || fields::has_token(value, b"upgrade");
-                close = close || fields::has_token(value, b"close");
-            }
-            Kind::Version => handshake::unique(&mut version, handshake::version13(value))?,
-            Kind::Key => handshake::unique(&mut key, value)?,
-            Kind::Other => {}
-        }
+        fields.push(line.as_bytes())?;
     }
-    let accept = match handshake::select(host.is_some(), upgrade, connection, close, version, key)? {
+    let close = fields.close;
+    let accept = match handshake::select(
+        fields.host.is_some(), fields.upgrade, fields.connection, close, fields.version, fields.key,
+    )? {
         Some(token) => Some(Accept { token }),
         None => None,
     };

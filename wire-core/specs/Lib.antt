@@ -178,3 +178,6 @@ Matches raw token = (word : List ℕ) × Trim raw word × SameButCase word token
 abbrev pub Member : List ℕ → List ℕ → ℕ → ℕ → Type 0
 Member bytes token start end =
   Part bytes start end × Matches (drop start (take end bytes)) token
+
+abbrev pub Contains : List ℕ → List ℕ → Type 0
+Contains bytes token = (i : ℕ) × (j : ℕ) × Member bytes token i j

@@ -236,5 +236,6 @@ fields-has_token-parts-preserved known =
     grind (part_order known.boundary-end.ensures.part hit.0 (known.parts.invariant.1 i j hit)))
 
 pub fields-has_token-returns-then-end-len-clause-complete {𝓁} : fields-has_token-returns-then-end-len-clause-complete-goal {𝓁}
-fields-has_token-returns-then-end-len-clause-complete known i j hit =
+fields-has_token-returns-then-end-len-clause-complete known entry =
+  let i = entry.0 in let j = entry.1 in let hit = entry.2 in
   grind (part_order known.boundary-end.ensures.part hit.0 (known.parts.invariant.1 i j hit))

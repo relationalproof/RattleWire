@@ -1,5 +1,7 @@
 #![dialect(Rattle)]
 
+use crate::handshake;
+ghost { from native.List use get_elem? as at_byte };
 #[total]
 #[inline(always)]
 fn tchar(b: u8) -> bool
@@ -51,7 +53,7 @@ fn valid(raw: &[u8]) -> bool
 // byte at the boundary cannot disappear as whitespace.
 #[total]
 #[inline]
-pub fn split(line: &[u8]) -> Option<(&[u8], &[u8])>
+fn split(line: &[u8]) -> Option<(&[u8], &[u8])>
     ensures parsed {
         (pair : _) → result ≡ Some pair →
         (n : ℕ) × specs.Field line.now n × (pair.0.now ≡ take n line.now) ×
@@ -75,7 +77,7 @@ pub fn split(line: &[u8]) -> Option<(&[u8], &[u8])>
 }
 
 #[derive(Clone, Copy)]
-pub enum Kind {
+enum Kind {
     Host,
     Upgrade,
     Connection,
@@ -86,7 +88,7 @@ pub enum Kind {
 
 #[total]
 #[inline]
-pub fn identify(name: &[u8]) -> Option<Kind>
+fn identify(name: &[u8]) -> Option<Kind>
     ensures host { result ≡ Some types.Host ↔ specs.isHost name.now }
     ensures upgrade { result ≡ Some types.Upgrade ↔ specs.isUpgrade name.now }
     ensures connection { result ≡ Some types.Connection ↔ specs.isConnection name.now }
@@ -139,12 +141,12 @@ fn boundary(bytes: &[u8], start: usize) -> usize
 
 #[total]
 #[inline]
-pub fn has_token(bytes: &[u8], token: &[u8]) -> bool
+fn has_token(bytes: &[u8], token: &[u8]) -> bool
     ensures hit {
         result ≡ true → (i : ℕ) × (j : ℕ) × specs.Member bytes.now token.now i j
     }
     ensures complete {
-        (i j : ℕ) → specs.Member bytes.now token.now i j → result ≡ true
+        specs.Contains bytes.now token.now → result ≡ true
     }
 {
     let mut start = 0;
@@ -157,5 +159,108 @@ pub fn has_token(bytes: &[u8], token: &[u8]) -> bool
             return false;
         }
         start = end + 1;
+    }
+}
+
+#[derive(Drop)]
+pub struct Headers<'a> {
+    pub host: Option<()>,
+    pub version: Option<bool>,
+    pub key: Option<&'a [u8]>,
+    pub upgrade: bool,
+    pub connection: bool,
+    pub close: bool,
+}
+
+impl<'a> Headers<'a> {
+    #[total]
+    pub fn new() -> Self
+        ensures empty {
+            (result.host ≡ None) × (result.version ≡ None) × (result.key ≡ None) ×
+            (result.upgrade ≡ false) × (result.connection ≡ false) × (result.close ≡ false)
+        }
+    {
+        Self { host: None, version: None, key: None, upgrade: false, connection: false, close: false }
+    }
+
+    #[total]
+    #[inline]
+    fn record(&mut self, kind: Kind, value: &'a [u8]) -> Option<()>
+        ensures rejected {
+            result ≡ None ↔
+            ((kind ≡ types.Host) × ((self.old.host ≢ None) ⊎ (length value.now ≡ 0))) ⊎
+            ((kind ≡ types.Version) × (self.old.version ≢ None)) ⊎
+            ((kind ≡ types.Key) × (self.old.key ≢ None))
+        }
+        ensures unchanged { result ≡ None → self.new ≡ self.old }
+        ensures host {
+            result ≢ None → kind ≡ types.Host → self.new.host ≢ None
+        }
+        ensures key {
+            result ≢ None → kind ≡ types.Key → self.new.key ≡ Some value
+        }
+        ensures version {
+            result ≢ None → kind ≡ types.Version → (self.new.version ≢ None) ×
+            (self.new.version ≡ Some true ↔ (length value.now ≡ 2) ×
+              (at_byte value.now 0 ≡ Some 49) × (at_byte value.now 1 ≡ Some 51))
+        }
+        ensures retained {
+            (kind ≢ types.Host → self.new.host ≡ self.old.host) ×
+            (kind ≢ types.Key → self.new.key ≡ self.old.key) ×
+            (kind ≢ types.Version → self.new.version ≡ self.old.version)
+        }
+        ensures websocket {
+            self.new.upgrade ≡ true ↔ (self.old.upgrade ≡ true) ⊎
+            ((kind ≡ types.Upgrade) × specs.Contains value.now [ 119, 101, 98, 115, 111, 99, 107, 101, 116 ])
+        }
+        ensures upgrade {
+            self.new.connection ≡ true ↔ (self.old.connection ≡ true) ⊎
+            ((kind ≡ types.Connection) × specs.Contains value.now [ 117, 112, 103, 114, 97, 100, 101 ])
+        }
+        ensures close {
+            self.new.close ≡ true ↔ (self.old.close ≡ true) ⊎
+            ((kind ≡ types.Connection) × specs.Contains value.now [ 99, 108, 111, 115, 101 ])
+        }
+    {
+        match kind {
+            Kind::Host => {
+                if value.is_empty() {
+                    return None;
+                }
+                handshake::unique(&mut self.host, ())?;
+            }
+            Kind::Upgrade => self.upgrade = self.upgrade || has_token(value, b"websocket"),
+            Kind::Connection => {
+                self.connection = self.connection || has_token(value, b"upgrade");
+                self.close = self.close || has_token(value, b"close");
+            }
+            Kind::Version => handshake::unique(&mut self.version, handshake::version13(value))?,
+            Kind::Key => handshake::unique(&mut self.key, value)?,
+            Kind::Other => {}
+        }
+        Some(())
+    }
+
+    #[total]
+    #[inline]
+    pub fn push(&mut self, line: &'a [u8]) -> Option<()>
+        ensures allowed {
+            result ≢ None → (n : ℕ) × specs.Field line.now n ×
+              (¬ (specs.isTransfer (take n line.now))) × (¬ (specs.isLength (take n line.now)))
+        }
+        ensures unchanged { result ≡ None → self.new ≡ self.old }
+        ensures monotone {
+            (self.old.close ≡ true → self.new.close ≡ true) ×
+            (self.old.upgrade ≡ true → self.new.upgrade ≡ true) ×
+            (self.old.connection ≡ true → self.new.connection ≡ true)
+        }
+        ensures unique {
+            (self.old.host ≢ None → self.new.host ≡ self.old.host) ×
+            (self.old.key ≢ None → self.new.key ≡ self.old.key) ×
+            (self.old.version ≢ None → self.new.version ≡ self.old.version)
+        }
+    {
+        let (name, value) = split(line)?;
+        self.record(identify(name)?, value)
     }
 }
