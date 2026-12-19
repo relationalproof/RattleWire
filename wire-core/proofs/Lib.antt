@@ -8,7 +8,7 @@ from RattleGenerated.Prelude use true, false, Some
 
 from Rattle.wire_core.crate.needs use http-incoming-parse-complete-requires-goal, http-incoming-decide-returns-clause-decision-goal
 from Rattle.wire_core.crate.needs use fields-parse-returns-in_err-push-clause-exact-goal, fields-parse-lines-preserved-goal, fields-parse-returns-clause-summary-goal
-from Rattle.wire_core.specs use Admit, Clean, anyKey, Entry, Query, Seen, Line, hostField, versionField, version13, keyField, websocket, connection, closing
+from Rattle.wire_core.specs use isHost, isKey, isVersion, Admit, Clean, anyKey, Entry, Query, Seen, Line, hostField, versionField, version13, keyField, websocket, connection, closing
 from std.Logic use ◌↔◌
 from native.List use length
 from Rattle.wire_core.crate.needs use fields-impl-Headers-a-push-returns-clause-effect-goal, fields-impl-Headers-a-push-returns-clause-admitted-goal
@@ -442,3 +442,34 @@ http-incoming-complete-returns-clause-exact known =
   in let block = known.decide-close.ensures.exact.0 (grind_qf)
   in let slice : known.index.result.now ≡ take (length known.args.bytes.now - 2) known.args.bytes.now = grind_qf
   in ((λ ok. (head.0, rw slice at head.1, rw (head.3, slice) at block)), grind_qf)
+
+-- A matching singleton at any position rules out all earlier matches.
+-- Use the line grammar to align the LF and colon with Clean's witnesses.
+fresh_at : {bytes : List ℕ} {end : ℕ} {p : Query} → Clean bytes end →
+  (w : Seen bytes end p) →
+  (isHost (take w.2 (drop w.0 (take w.1 bytes))) → ¬ Seen bytes w.0 hostField) ×
+  (isVersion (take w.2 (drop w.0 (take w.1 bytes))) → ¬ Seen bytes w.0 versionField) ×
+  (isKey (take w.2 (drop w.0 (take w.1 bytes))) → ¬ Seen bytes w.0 anyKey)
+fresh_at clean w =
+  let here = clean w.0 w.4.0 w.5
+  in let lf : w.1 ≡ here.0 = grind (w.4.4 here.0, here.1.4 w.1)
+  in let entry = entry_unique (rw lf at w.6) here.2.2
+  in rw (lf, entry.0) ((λ h. (here.2.5 h).1), here.2.6, here.2.7)
+
+one_position : {bytes : List ℕ} {end : ℕ} {p : Query} →
+  ((w : Seen bytes end p) → ¬ Seen bytes w.0 p) →
+  (a b : Seen bytes end p) → a.0 ≡ b.0
+one_position fresh a b =
+  let ab : ¬ (a.0 < b.0) = λ lt. fresh b (a.0, a.1, a.2, a.3, a.4, lt, a.6, a.7)
+  in let ba : ¬ (b.0 < a.0) = λ lt. fresh a (b.0, b.1, b.2, b.3, b.4, lt, b.6, b.7)
+  in omega
+
+-- Even identical values at different byte offsets count as duplicates.
+pub singleton_positions : {bytes : List ℕ} {end : ℕ} → Clean bytes end →
+  ((a b : Seen bytes end hostField) → a.0 ≡ b.0) ×
+  ((a b : Seen bytes end versionField) → a.0 ≡ b.0) ×
+  ((a b : Seen bytes end anyKey) → a.0 ≡ b.0)
+singleton_positions clean =
+  (one_position {p = hostField} (λ w. (fresh_at {p = hostField} clean w).0 w.7.0),
+   one_position {p = versionField} (λ w. (fresh_at {p = versionField} clean w).1 w.7),
+   one_position {p = anyKey} (λ w. (fresh_at {p = anyKey} clean w).2 w.7))
