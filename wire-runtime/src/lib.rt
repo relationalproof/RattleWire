@@ -1,6 +1,8 @@
 #![dialect(Rust)]
 
 mod poller;
+pub mod transfer;
+use transfer::{Attempt, Transfer};
 
 use wire_echo as protocol;
 use wire_echo::{HttpHandler, Mode, Step, WebSocketHandler};
@@ -17,16 +19,13 @@ struct Buffers {
     mode: Mode,
     input: [u8; 8192],
     filled: usize,
-    output: Vec<u8>,
-    sent: usize,
-    inline_end: usize,
-    more: bool,
+    tx: Transfer,
     drain_tcp: bool,
 }
 
 impl Buffers {
     fn waiting(&self) -> bool {
-        (self.drain_tcp || matches!(self.mode, Mode::AwaitClose)) && self.inline_end == 0 && self.output.is_empty()
+        (self.drain_tcp || matches!(self.mode, Mode::AwaitClose)) && !self.tx.pending()
     }
 
     // Level triggering allows one input batch per turn. Pause reads while
@@ -40,7 +39,7 @@ impl Buffers {
         fd: u32,
         scratch: &mut [u8],
     ) -> bool {
-        let writable = self.inline_end != 0 || !self.output.is_empty();
+        let writable = self.tx.pending();
         if !writable {
             // FIN is already sent. Discard at most one input buffer of
             // in-flight TCP data, without re-entering the protocol.
@@ -70,17 +69,9 @@ impl Buffers {
 
         // A short write resumes before any handler is called. A large
         // pipeline can fill scratch repeatedly without another read event.
-        let mut pending = writable;
+        let mut dispatch = !writable;
         loop {
-            let (bytes, mut sent, inline, more) = if pending {
-                let inline = self.inline_end != 0;
-                let bytes = if inline {
-                    &self.input[..self.inline_end]
-                } else {
-                    self.output.as_slice()
-                };
-                (bytes, self.sent, inline, self.more)
-            } else {
+            if dispatch {
                 let mut out = protocol::Output::new(scratch);
                 let open = matches!(self.mode, Mode::Open);
                 let (used, start, more) = protocol::dispatch(
@@ -93,58 +84,33 @@ impl Buffers {
                 let length = out.length();
                 self.drain_tcp = open && matches!(self.mode, Mode::Closing)
                     && used < self.filled && length != 0;
-                if let Some(offset) = start {
-                    // Inline forwarding consumes the entire read.
-                    self.filled = 0;
-                    (&self.input[..used], offset, true, false)
-                } else {
-                    self.filled = match protocol::retain(&mut self.input[..self.filled], used) {
-                        Some(n) => n,
-                        None => return false,
-                    };
-                    (&scratch[..length], 0, false, more)
-                }
-            };
-            let after = loop {
-                let step = protocol::next(self.mode, bytes.len() - sent, more);
-                if !matches!(step, Step::Write) {
-                    break step;
-                }
-                match socket.write(&bytes[sent..]) {
-                    Ok(n) => {
-                        if !protocol::written(&mut sent, bytes.len(), n) {
-                            return false;
-                        }
-                    }
-                    Err(e) => {
-                        if e.kind() == io::ErrorKind::Interrupted {
-                            continue;
-                        }
-                        if e.kind() != io::ErrorKind::WouldBlock {
-                            return false;
-                        }
-                        // Persist the cursor only when the socket blocks.
-                        self.more = more;
-                        if inline {
-                            self.inline_end = bytes.len();
-                            self.sent = sent;
-                        } else if pending {
-                            self.sent = sent;
-                        } else {
-                            self.output.extend_from_slice(&scratch[sent..bytes.len()]);
-                            self.sent = 0;
-                        }
-                        return writable || poller::watch(ep, fd, false, true);
-                    }
-                }
-            };
-            if pending {
-                self.output.clear();
-                self.inline_end = 0;
-                pending = false;
+                self.filled = match self.tx.begin(
+                    self.mode, &mut self.input[..self.filled], used, start, length, more,
+                ) {
+                    Some(n) => n,
+                    None => return false,
+                };
             }
-            match after {
-                Step::Request | Step::Frame | Step::PeerClose => continue,
+            match self.tx.next(self.mode) {
+                Step::Write => {
+                    dispatch = false;
+                    let attempt = self.tx.write(&self.input, scratch, |bytes| {
+                        match socket.write(bytes) {
+                            Ok(n) => Attempt::Wrote(n),
+                            Err(e) => match e.kind() {
+                                io::ErrorKind::Interrupted => Attempt::Retry,
+                                io::ErrorKind::WouldBlock => Attempt::Blocked,
+                                _ => Attempt::Failed,
+                            },
+                        }
+                    });
+                    match attempt {
+                        Some(Attempt::Wrote(_)) | Some(Attempt::Retry) => {}
+                        Some(Attempt::Blocked) => return writable || poller::watch(ep, fd, false, true),
+                        Some(Attempt::Failed) | None => return false,
+                    }
+                }
+                Step::Request | Step::Frame | Step::PeerClose => dispatch = true,
                 Step::Read => return !writable || poller::watch(ep, fd, false, false),
                 Step::Disconnect => {
                     // Half-close only after all queued replies were accepted.
@@ -153,7 +119,6 @@ impl Buffers {
                     return sent_fin && self.drain_tcp
                         && (!writable || poller::watch(ep, fd, false, false));
                 }
-                Step::Write => return false,
             }
         }
     }
@@ -179,10 +144,7 @@ fn acquire<H: Default>(pool: &mut Vec<Box<Session<H>>>) -> Box<Session<H>> {
         let b = &mut session.buffers;
         b.mode = Mode::Http;
         b.filled = 0;
-        b.output.clear();
-        b.sent = 0;
-        b.inline_end = 0;
-        b.more = false;
+        b.tx.reset();
         b.drain_tcp = false;
         return session;
     }
@@ -192,10 +154,7 @@ fn acquire<H: Default>(pool: &mut Vec<Box<Session<H>>>) -> Box<Session<H>> {
             mode: Mode::Http,
             input: [0; 8192],
             filled: 0,
-            output: Vec::new(),
-            sent: 0,
-            inline_end: 0,
-            more: false,
+            tx: Transfer::new(),
             drain_tcp: false,
         },
     })
@@ -345,7 +304,7 @@ fn serve<H: HttpHandler + WebSocketHandler + Default>(ep: u32, pending: Option<P
                 if waiting {
                     timers.cancel(fd as usize);
                 }
-                if pool.len() < 32 && session.buffers.output.capacity() <= protocol::OUTPUT_SIZE {
+                if pool.len() < 32 && session.buffers.tx.capacity() <= protocol::OUTPUT_SIZE {
                     session.peer = None;
                     pool.push(client.session.take().unwrap());
                 }

@@ -4,7 +4,7 @@ load("@rattle//bazel:rules.bzl", "rattle_library")
 rattle_library(
     name = "wire_runtime",
     visibility = ["//wire-server:__pkg__"],
-    deps = ["//wire-server:wire_echo", "@rattle//library/std"],
+    deps = ["//wire-core:wire_core", "//wire-server:wire_echo", "@rattle//library/std"],
 )
 
 exports_files(

@@ -1,0 +1,245 @@
+#![dialect(Rattle)]
+
+use wire_core::connection::{self, Mode, Step};
+use wire_core::batch::{retain, OUTPUT_SIZE};
+ghost { from Rattle.wire_core.types use Write, Disconnect, Read, Request, Frame, PeerClose, Open, Http, Closing, AwaitClose };
+
+// A blocked inline write still owns the input. Other blocked writes
+// own a copy of just the unsent bytes, allocated on the first block.
+#[derive(Drop)]
+pub struct Transfer {
+    saved: Vec<u8>,
+    sent: usize,
+    end: usize,
+    inline: bool,
+    more: bool,
+}
+
+impl Transfer {
+    #[total]
+    pub fn new() -> Self
+        ensures idle { specs.Idle result.inline result.saved result.sent result.end result.more }
+    {
+        Self { saved: Vec::new(), sent: 0, end: 0, inline: false, more: false }
+    }
+
+    #[total]
+    pub fn reset(&mut self)
+        ensures idle { specs.Idle self.new.inline self.new.saved self.new.sent self.new.end self.new.more }
+    {
+        self.saved.clear();
+        self.sent = 0;
+        self.end = 0;
+        self.inline = false;
+        self.more = false;
+    }
+
+    #[total]
+    pub fn capacity(&self) -> usize
+        ensures { length self.now.saved ≤ result }
+    {
+        self.saved.capacity()
+    }
+
+    #[total]
+    #[inline(always)]
+    pub fn pending(&self) -> bool
+        ensures { result ≡ true ↔ self.now.sent < self.now.end }
+    {
+        self.sent < self.end
+    }
+
+    // Validate a dispatch result before moving input or scheduling output.
+    #[total]
+    pub fn begin(
+        &mut self, mode: Mode, input: &mut [u8], used: usize,
+        offset: Option<usize>, length_out: usize, more: bool,
+    ) -> Option<usize>
+        ensures accepts {
+            specs.Idle self.old.inline self.old.saved self.old.sent self.old.end self.old.more →
+            used ≤ length input.old → length_out ≤ 16384 →
+            (more ≡ true → (0 < used) × (used < length input.old) × (0 < length_out) ×
+              ((mode ≡ Http) ⊎ (mode ≡ Open))) →
+            ((start : ℕ) → offset ≡ Some start →
+              (0 < start) × (start < used) × (used ≡ length input.old) × (length_out ≡ 0)) →
+            (n : ℕ) × (result ≡ Some n)
+        }
+        ensures rejected { result ≡ None → (self.new ≡ self.old) × (input.new ≡ input.old) }
+        ensures busy { self.old.end ≢ 0 → result ≡ None }
+        ensures retained {
+            (n : ℕ) → result ≡ Some n →
+            (n + used ≡ length input.old) × (take n input.new ≡ drop used input.old) ×
+            (self.new.more ≡ more) × (self.new.saved ≡ [])
+        }
+        ensures continuation {
+            (n : ℕ) → result ≡ Some n → more ≡ true →
+            (0 < used) × (0 < n) × (0 < length_out) × (offset ≡ None) ×
+            ((mode ≡ Http) ⊎ (mode ≡ Open))
+        }
+        ensures queued {
+            (n : ℕ) → result ≡ Some n → offset ≡ None →
+            (self.new.inline ≡ false) × (self.new.sent ≡ 0) ×
+            (self.new.end ≡ length_out) × (length_out ≤ 16384)
+        }
+        ensures fits {
+            (n : ℕ) → result ≡ Some n → self.new.sent < self.new.end →
+            (scratch : List ℕ) → length_out ≤ length scratch →
+            specs.Fits self.new.inline self.new.saved input.new scratch self.new.sent self.new.end
+        }
+        ensures direct {
+            (n start : ℕ) → result ≡ Some n → offset ≡ Some start →
+            (n ≡ 0) × (self.new.inline ≡ true) × (self.new.sent ≡ start) ×
+            (self.new.end ≡ used) × (start < used) × (input.new ≡ input.old) ×
+            (more ≡ false) × (length_out ≡ 0)
+        }
+    {
+        if self.end != 0 || !self.saved.is_empty() || length_out > OUTPUT_SIZE {
+            return None;
+        }
+        if more && (used == 0 || used >= input.len() || length_out == 0
+            || matches!(mode, Mode::Closing | Mode::AwaitClose)) {
+            return None;
+        }
+        if let Some(start) = offset {
+            if start == 0 || start >= used || used != input.len() || length_out != 0 {
+                return None;
+            }
+            self.sent = start;
+            self.end = used;
+            self.inline = true;
+            self.more = false;
+            return Some(0);
+        }
+        let left = retain(input, used)?;
+        self.sent = 0;
+        self.end = length_out;
+        self.inline = false;
+        self.more = more;
+        Some(left)
+    }
+
+    // Only a drained queue releases the one-shot resume flag.
+    #[total]
+    #[inline(always)]
+    pub fn next(&mut self, mode: Mode) -> Step
+        ensures priority {
+            self.old.sent < self.old.end →
+            (result ≡ Write) × (self.new ≡ self.old)
+        }
+        ensures drained {
+            self.old.sent ≡ self.old.end →
+            specs.Idle self.new.inline self.new.saved self.new.sent self.new.end self.new.more
+        }
+        ensures resume {
+            self.old.sent ≡ self.old.end → self.old.more ≡ true →
+            (mode ≡ Http → result ≡ Request) × (mode ≡ Open → result ≡ Frame) ×
+            (mode ≡ AwaitClose → result ≡ PeerClose)
+        }
+        ensures read {
+            self.old.sent ≡ self.old.end → self.old.more ≡ false → mode ≢ Closing → result ≡ Read
+        }
+        ensures close { mode ≡ Closing → self.old.sent ≡ self.old.end → result ≡ Disconnect }
+    {
+        if self.sent > self.end {
+            return Step::Disconnect;
+        }
+        let step = connection::next(mode, self.end - self.sent, self.more);
+        if self.sent == self.end {
+            self.reset();
+        }
+        step
+    }
+}
+
+use std::marker::Unconditional;
+
+#[derive(Clone, Copy)]
+pub enum Attempt {
+    Wrote(usize),
+    Retry,
+    Blocked,
+    Failed,
+}
+
+impl Transfer {
+    // A retry uses exactly the same suffix. Only scratch needs to be
+    // copied to survive the return to epoll.
+    #[inline(always)]
+    #[total]
+    pub fn write<F: FnOnce(&[u8]) -> Attempt + Unconditional + Drop>(
+        &mut self, input: &[u8], scratch: &[u8], send: F,
+    ) -> Option<Attempt>
+        ensures offered {
+            (a : _) → result ≡ Some a →
+            let bytes = specs.remaining self.old.inline self.old.saved input.now scratch.now self.old.sent self.old.end in
+            (0 < length bytes) × F-FnOnce.post send (record { now = bytes }) a
+        }
+        ensures progress {
+            (n : ℕ) → result ≡ Some (types.Wrote n) →
+            (0 < n) × (self.new.sent ≡ self.old.sent + n) × (self.new.sent ≤ self.old.end) ×
+            (self.new.end ≡ self.old.end) × (self.new.more ≡ self.old.more) ×
+            (self.new.saved ≡ self.old.saved) × (self.new.inline ≡ self.old.inline)
+        }
+        ensures bytes {
+            (n : ℕ) → result ≡ Some (types.Wrote n) →
+            specs.remaining self.new.inline self.new.saved input.now scratch.now self.new.sent self.new.end ≡
+            drop n (specs.remaining self.old.inline self.old.saved input.now scratch.now self.old.sent self.old.end)
+        }
+        ensures blocked {
+            result ≡ Some types.Blocked →
+            (self.new.sent < self.new.end) × (self.new.more ≡ self.old.more) ×
+            (self.new.inline ≡ self.old.inline) ×
+            ((other : List ℕ) →
+              specs.remaining self.new.inline self.new.saved input.now other self.new.sent self.new.end ≡
+              specs.remaining self.old.inline self.old.saved input.now scratch.now self.old.sent self.old.end)
+        }
+        ensures parked {
+            result ≡ Some types.Blocked →
+            (other : List ℕ) →
+            specs.Fits self.new.inline self.new.saved input.now other self.new.sent self.new.end
+        }
+        ensures fits {
+            (a : _) → result ≡ Some a → self.new.sent < self.new.end →
+            specs.Fits self.new.inline self.new.saved input.now scratch.now self.new.sent self.new.end
+        }
+        ensures stable {
+            (result ≡ None) ⊎ (result ≡ Some types.Retry) ⊎ (result ≡ Some types.Failed) →
+            self.new ≡ self.old
+        }
+        ensures rejected {
+            result ≡ None →
+            specs.Fits self.old.inline self.old.saved input.now scratch.now self.old.sent self.old.end →
+            let bytes = specs.remaining self.old.inline self.old.saved input.now scratch.now self.old.sent self.old.end in
+            (n : ℕ) × F-FnOnce.post send (record { now = bytes }) (types.Wrote n) ×
+              ((n ≡ 0) ⊎ (length bytes < n))
+        }
+    {
+        let bytes = if self.inline {
+            input
+        } else if self.saved.is_empty() {
+            scratch
+        } else {
+            self.saved.as_slice()
+        };
+        if self.sent >= self.end || self.end > bytes.len() {
+            return None;
+        }
+        let attempt = send(&bytes[self.sent..self.end]);
+        match attempt {
+            Attempt::Wrote(n) => {
+                if !connection::written(&mut self.sent, self.end, n) {
+                    return None;
+                }
+            }
+            Attempt::Blocked => {
+                if !self.inline && self.saved.is_empty() {
+                    self.saved.extend_from_slice(&scratch[self.sent..self.end]);
+                    self.end -= self.sent;
+                    self.sent = 0;
+                }
+            }
+            Attempt::Retry | Attempt::Failed => {}
+        }
+        Some(attempt)
+    }
+}

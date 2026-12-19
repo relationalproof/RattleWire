@@ -1,0 +1,20 @@
+from RattleGenerated.Prelude use Bool, List, ℕ, drop, take, length, true, false, ◌≡◌, ◌≤◌, ◌<◌, ◌+◌, ◌++◌, [], ◌⊎◌
+from std.Bool use cond
+from native.Bool use eqb
+
+-- At most one backing store owns the unsent suffix. Worker scratch
+-- only lives until the current readiness callback returns.
+abbrev pub remaining : Bool → List ℕ → List ℕ → List ℕ → ℕ → ℕ → List ℕ
+remaining inline saved input scratch sent end =
+  drop sent (take end (cond inline input (cond (eqb (length saved) 0) scratch saved)))
+
+abbrev pub Idle : Bool → List ℕ → ℕ → ℕ → Bool → Type 0
+Idle inline saved sent end more =
+  (inline ≡ false) × (saved ≡ []) × (sent ≡ 0) × (end ≡ 0) × (more ≡ false)
+
+abbrev pub Fits : Bool → List ℕ → List ℕ → List ℕ → ℕ → ℕ → Type 0
+Fits inline saved input scratch sent end =
+  (sent < end) ×
+  (inline ≡ true → end ≤ length input) ×
+  (inline ≡ false → saved ≡ [] → end ≤ length scratch) ×
+  (inline ≡ false → 0 < length saved → end ≤ length saved)
