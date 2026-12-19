@@ -1,0 +1,35 @@
+-- A chain describes one slot. Its payload may be a pending socket
+-- or a worker client. Each link uses the contract of insert, access,
+-- remove or expire, including unsuccessful calls.
+from RattleGenerated.Prelude use ⊤, Bool, List, Option, Some, true, ℕ, [], ◌∷◌, ◌≡◌, ◌≢◌, ◌<◌, ◌≤◌
+from Rattle.wire_runtime.specs use Transition
+
+pub record Event : Type 0 where
+  pub before : ℕ
+  pub after : ℕ
+  pub grant : Option ℕ
+  pub retiring : Bool
+  pub step : Transition before after grant retiring
+
+pub Chain : List Event → ℕ → ℕ → Type 0
+Chain [] start end = start ≡ end
+Chain (e ∷ es) start end = (start ≡ e.before) × Chain es e.after end
+
+pub Excludes : ℕ → List Event → Type 0
+Excludes _ [] = ⊤
+Excludes key (e ∷ es) = (e.grant ≢ Some key) × Excludes key es
+
+pub stale : (es : List Event) (key start end : ℕ) →
+  Chain es start end → key < start → Excludes key es
+unfolding Chain Excludes
+stale [] key start end chain old = tt
+stale (e ∷ es) key start end chain old =
+  ((λ same. absurd (omega (chain.0, (e.step.1 key same).0))),
+   stale es key e.after end chain.1 (omega (chain.0, e.step.0)))
+
+-- Once a removal or timeout claims a key, no later call in this slot
+-- can access or retire that key again, even after arbitrary reuse.
+pub retired : (e : Event) (es : List Event) (key end : ℕ) →
+  e.retiring ≡ true → e.grant ≡ Some key → Chain es e.after end → Excludes key es
+retired e es key end retiring same chain =
+  stale es key e.after end chain ((e.step.1 key same).1 retiring)

@@ -1,6 +1,7 @@
 from RattleGenerated.Prelude use ThisTarget
 mod proofs ⦃this_target : ThisTarget⦄ where
 pub mod Drain
+pub mod Lifetime
 from Rattle.wire_runtime.crate.needs use lifecycle-impl-Session-H-attach-returns-clause-owner-goal
 from Rattle.wire_runtime.crate.needs use lifecycle-impl-Session-H-fresh-returns-clause-owner-goal
 

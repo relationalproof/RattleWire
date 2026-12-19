@@ -1,4 +1,4 @@
-from RattleGenerated.Prelude use Bool, List, ℕ, drop, take, length, true, false, ◌≡◌, ◌≤◌, ◌<◌, ◌+◌, ◌++◌, [], ◌⊎◌
+from RattleGenerated.Prelude use Bool, List, Option, Some, None, ℕ, drop, take, length, true, false, ◌≡◌, ◌≤◌, ◌<◌, ◌+◌, ◌++◌, [], ◌⊎◌
 from std.Bool use cond
 from native.Bool use eqb
 
@@ -22,3 +22,16 @@ Fits inline saved input scratch sent end =
 -- One accepted prefix, shared by input compaction and write completion.
 abbrev pub Progress : List ℕ → List ℕ → ℕ → Type 0
 Progress before after n = (n ≤ length before) × (after ≡ drop n before)
+
+-- The smallest key still eligible for access. Emptying a slot rules
+-- out even its last registered key, independently of the payload type.
+abbrev pub floorKey {ℓ} : {A : Type ℓ} → ℕ → Option A → ℕ
+floorKey key value = elim value [ Some _ ↦ key | None ↦ key + 1 ]
+
+abbrev pub granted {ℓ} : {A : Type ℓ} → ℕ → Option A → Option ℕ
+granted key value = elim value [ Some _ ↦ Some key | None ↦ None ]
+
+abbrev pub Transition : ℕ → ℕ → Option ℕ → Bool → Type 0
+Transition before after grant retiring =
+  (before ≤ after) ×
+  ((key : ℕ) → grant ≡ Some key → (before ≡ key) × (retiring ≡ true → key < after))

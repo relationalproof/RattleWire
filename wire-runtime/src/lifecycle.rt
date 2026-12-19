@@ -48,6 +48,10 @@ impl<T> Slot<T> {
 
     #[total]
     pub fn insert(&mut self, key: u64, value: T) -> Option<T>
+        ensures transition {
+            specs.Transition (specs.floorKey self.old.key self.old.value)
+              (specs.floorKey self.new.key self.new.value) None false
+        }
         ensures accepts { result ≡ None ↔ (self.old.value ≡ None) × (self.old.key < key) }
         ensures installed { result ≡ None → (self.new.key ≡ key) × (self.new.value ≡ Some value) }
         ensures refused { result ≢ None → (result ≡ Some value) × (self.new ≡ self.old) }
@@ -62,6 +66,10 @@ impl<T> Slot<T> {
     #[total]
     #[inline(always)]
     pub fn access(&mut self, key: u64) -> Option<&mut T>
+        ensures transition {
+            specs.Transition (specs.floorKey self.old.key self.old.value)
+              (specs.floorKey self.new.key self.new.value) (specs.granted key result) false
+        }
         ensures identity { self.new.key ≡ self.old.key }
         ensures stale { key ≢ self.old.key → (result ≡ None) × (self.new ≡ self.old) }
         ensures current {
@@ -78,6 +86,10 @@ impl<T> Slot<T> {
 
     #[total]
     pub fn remove(&mut self, key: u64) -> Option<T>
+        ensures transition {
+            specs.Transition (specs.floorKey self.old.key self.old.value)
+              (specs.floorKey self.new.key self.new.value) (specs.granted key result) true
+        }
         ensures identity { self.new.key ≡ self.old.key }
         ensures stale { key ≢ self.old.key → (result ≡ None) × (self.new ≡ self.old) }
         ensures current { key ≡ self.old.key → (result ≡ self.old.value) × (self.new.value ≡ None) }
@@ -226,6 +238,10 @@ impl<T> Slot<T> {
     // A due entry can claim only its own client, never a successor.
     #[total]
     pub fn expire(&mut self, key: u64, elapsed: u128) -> (u32, Option<T>)
+        ensures transition {
+            specs.Transition (specs.floorKey self.old.key self.old.value)
+              (specs.floorKey self.new.key self.new.value) (specs.granted key result.1) true
+        }
         ensures delay {
             elapsed < 500 → (result.0 + elapsed ≡ 500) × (result.1 ≡ None) × (self.new ≡ self.old)
         }
