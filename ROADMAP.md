@@ -51,14 +51,17 @@ The [single-frame decoder](CONFORMANCE.md#final-websocket-frame-decoding)
 has two-way contracts for success, incomplete input and each error code.
 A separate proof allows any suffix after the first complete frame.
 Encoding and binary forwarding carry contracts for payload and buffer
-handling. The regression suite checks 136 targeted changes against
+handling. The regression suite checks 144 targeted changes against
 specific proof and type diagnostics.
 
 [Autobahn groups 1–7](AUTOBAHN.md) cover bounded reassembly and
 interleaved controls. All 243 strict cases pass on each backend with the
 [streaming API](wire-server/README.md#large-messages) and a 64 KiB echo
 limit. Three cases are informational. The [stream conservation proof](CONFORMANCE.md#stream-conservation)
-covers arbitrary finite chains of successful codec reads. The shared
+covers arbitrary finite chains of successful codec reads, including
+frame-by-frame length conservation with Ping and Pong interleaving.
+Each text delivery is valid UTF-8. Header acceptance and payload
+progress are checked separately from the outer socket loop. The shared
 dispatcher commits the cursor and issues a linear delivery for each
 ready window. The native buffer compaction proof covers the unread suffix.
 The [Close state machine](CONFORMANCE.md#closing-a-connection) checks

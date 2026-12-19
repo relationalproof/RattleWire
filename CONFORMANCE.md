@@ -290,10 +290,47 @@ prefix and retains the incomplete scalar for the next read.
    byte count. `frame` then shows that decoding the reconstructed payload
    in one pass with its header mask gives the same bytes as streaming,
    accounting for the incoming and outgoing pending suffixes.
-5. For consecutive data reads in one input batch, `partition` proves
+5. `reassemble` groups reads by frame. Each frame starts with a fresh
+   mask and passes its pending suffix to the next frame. Ping and Pong
+   between frames preserve this suffix. For a completed `Flow`, the
+   concatenation of delivered bytes is exactly the concatenation of
+   independently unmasked frames. Its length equals the sum of declared
+   payload lengths, including for a total of 65,536 bytes.
+6. For consecutive data reads in one input batch, `partition` proves
    that the consumed wire prefix followed by the retained suffix equals
    the original batch. `progress` bounds the number of positive reads by
    the length of the consumed prefix.
+
+**Progress.** `Stream::new` and `reset` establish `Live`. Successful
+`consume` calls preserve it. At a frame boundary before FIN, `accepts`
+covers a complete masked data header with a legal opcode, canonical
+length and aggregate within the limit. Small standalone frames go
+through the ordinary decoder. With payload outstanding, `advances`
+requires nonempty input and a limit covering the current total. Both
+contracts give a positive read or a text error. A resumed read reduces
+the outstanding length by exactly the number of bytes consumed.
+The corresponding `dispatch` contracts show strict cursor advancement
+on success under the same input and state conditions.
+
+**Text boundaries.** The [UTF-8 lemmas](wire-core/proofs/Utf8.antt)
+show that non-final validation succeeds exactly when some suffix can
+complete the bytes. The suffix can be empty. A successful check leaves
+at most three unchecked bytes. The `StreamWindow` invariant tracks the
+valid prefix through append, promotion and compaction. Starting at
+`new` or `reset`, every text delivery from `dispatch` is valid UTF-8,
+including when a scalar spans both a continuation and a window boundary.
+
+**Text errors.** From a state satisfying `StreamWindow`, a 1007 result
+requires a text message. Before its final byte, no suffix can turn the
+retained window into UTF-8. At the end, the window itself is invalid.
+With the cursor and progress invariants, `consume` also supplies a
+`failed_read` witness relating this window to a positive prefix of the
+masked input. The error is terminal. `dispatch` leaves the caller's
+cursor unchanged on error.
+
+The socket suite exercises every internal split of two-, three- and
+four-byte scalars at promotion, interspersing Ping, Pong and empty
+continuations in 65,536-byte messages.
 
 **Delivery boundary.** The [server](wire-server/src/lib.rt) uses
 `Stream::dispatch` for fragmented and oversized messages. Its `Read`
@@ -304,9 +341,11 @@ private fields and implements neither `Drop` nor `Copy`. A visitor consumes
 it. The type checker rejects discarding it or visiting it twice.
 
 **Caller obligations.** Pass the same batch and advanced cursor to the
-next step, handle controls only at frame boundaries, stop on Close or
-error, and reset after the final delivery. The native compaction proof
-covers the bytes carried into the next batch. The C host uses its own
+next step, stop on Close or error, and reset after the final delivery.
+The server calls `Stream::is_control` on active streams. This read-only
+predicate recognizes exactly Close, Ping and Pong at a frame boundary.
+It is false for every byte while payload remains. The native compaction
+proof covers the bytes carried into the next batch. The C host uses its own
 tested compaction path. The proofs do not cover the outer loop, the
 visitor's calls into application code, scheduling or socket writes.
 An interrupted message may already have delivered a prefix.
@@ -322,9 +361,10 @@ and cumulative callback serial after each three-window message.
 
 The HTTP acceptance proof covers the bounded GET grammar above.
 The final-frame decoder has the exact result contract above.
-Acceptance of all valid fragmented messages, UTF-8 validity across every
-streamed delivery, digest equivalence and the connection lifecycle remain
-open. The native executable has a Rattle verdict with fallback disabled.
+The per-call contracts and conservation theorems do not yet establish
+that the outer server loop delivers every legal fragmented message.
+Digest equivalence and the connection lifecycle also remain open.
+The native executable has a Rattle verdict with fallback disabled.
 Joined C executables have no end-to-end verdict. See
 [transport ownership](wire-runtime/README.md).
 
@@ -370,10 +410,18 @@ rechecked in a separate build. Increase concurrency only if memory allows.
 
 For a focused run, select modules by their names in the mutation list.
 For example, the following command runs 33 boundary, masking and codec
-checks. Omitting `--modules` runs all 136 cases.
+checks. Omitting `--modules` runs all 144 cases.
 
 ```sh
 python3 -B check_proof.py --jobs 4 --modules limits scan framing codec decoding websocket masking
+```
+
+The fragmentation and streaming group covers 36 implementation and
+proof changes, including premature rejection of partial text and treating
+a payload byte as a control opcode.
+
+```sh
+python3 -B check_proof.py --jobs 4 --modules fragments fragments/streaming fragments/streaming/dispatch proofs/Stream.antt
 ```
 
 `python3 -B check_conformance.py` runs the compatibility cases against

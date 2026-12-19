@@ -117,9 +117,14 @@ unchanged.
   or last chunk. Calling `consume` again after completion without a reset
   returns 1002. A protocol error terminates the stream.
 
+Call `stream.is_control(first)` with the next available byte while a
+message is active. It recognizes Close, Ping and Pong at frame boundaries.
+If payload is still due, every byte belongs to that frame.
+
 A single 4 KiB array holds the pending payload, including any UTF-8
-prefix carried to the next window. The decoder accepts minimal 16-bit
-and 64-bit lengths, rejecting the reserved high bit. See the
+suffix of up to three bytes carried to the next window. The decoder
+accepts minimal 16-bit and 64-bit lengths, rejecting the reserved high
+bit. See the
 [codec tests](../tests/codecs/src/main.rt) for partial headers and masks.
 
 ## Closing a WebSocket
@@ -171,7 +176,10 @@ queued output ownership and cursor changes. [Binary forwarding](src/codec.rt)
 checks the actual frame bytes for inline and separate destinations.
 The [stream theorem](proofs/Stream.antt) relates the concatenated
 deliveries to an independent XOR decoder, including frames split across
-reads. See its [caller assumptions](../CONFORMANCE.md#stream-conservation).
+reads and interleaved Ping/Pong. The [UTF-8 proof](proofs/Utf8.antt)
+shows that a non-final text slice is accepted exactly when some suffix
+completes it. Each dispatched text window is independently valid.
+See the [caller assumptions](../CONFORMANCE.md#stream-conservation).
 The [opening handshake](../CONFORMANCE.md#opening-a-websocket) checks
 parsed field decisions, the nonce, challenge and response writer.
 Functional correctness of SHA-1 and digest encoding and the joined C

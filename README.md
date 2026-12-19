@@ -129,10 +129,13 @@ proves exactly when to return a frame, request more input or report
 its opcode, endpoint and decoded payload. WebSocket contracts also cover
 exact encoded bytes and inline or batched binary forwarding.
 [Fragment assembly](wire-core/src/fragments.rt) checks
-sequencing, cumulative bounds, mask rotation and UTF-8 on completed
-text. The [stream proof](CONFORMANCE.md#stream-conservation) shows
+sequencing, cumulative bounds and mask rotation. A partial text window
+can retain at most three bytes of an unfinished scalar. Every text
+delivery from an initialized stream ends on a UTF-8 boundary.
+The [stream proof](CONFORMANCE.md#stream-conservation) shows
 that concatenating delivered windows recovers the decoded payload in
-order for a chain of successful reads. The server uses a checked
+order, with the exact sum of declared lengths, for a completed chain
+of reads with interleaved Ping and Pong frames. The server uses a checked
 [dispatch step](wire-core/src/fragments/streaming/dispatch.rt) that
 advances the cursor before issuing a single-use delivery. Native epoll
 preserves the exact unread suffix when compacting its input buffer.
@@ -197,7 +200,7 @@ per Bazel invocation. See [reproduction details](CONFORMANCE.md#reproduce).
 | [Core API checks](tests/codecs/src/main.rt) | Checks partial HTTP input, 4,352 request-line substitutions, 10,240 field combinations and rotations, 36 singleton pairs, 512 field byte substitutions, 6,144 nonce substitutions, 262 upgrade capacity cases, 262,144 header and Close cases, 25 consecutive frame pairs and 8,423,180 incomplete binary frame prefixes for payloads through 4,096 bytes. Tests exact and short output buffers, 4,105 splits of a first fragment and all 8,210 split positions in the streaming text fixture. |
 | [Transport unit tests](tests/stream_test.c) | Partial writes, in-place replies, leftover input and invalid parser results. Requires 100% line and branch coverage of **`stream.c` only**. |
 | [Parser boundary tests](tests/wire_test.c) | Calls the exported Rattle parser with exact and undersized buffers at every binary payload length. Checks sentinels, an incomplete suffix and in-place replies. |
-| [Proof regression](check_proof.py) | 136 targeted mistakes in isolated copies must trigger their expected proof or type diagnostics. |
+| [Proof regression](check_proof.py) | 144 targeted mistakes in isolated copies must trigger their expected proof or type diagnostics. |
 | [Compatibility tests](check_conformance.py) | Tests HTTP field grammar, the header limit, 128 ordinary-route and 64 upgrade-route field combinations, 64 independently computed accept tokens, all 256 first frame bytes, a standard masking example and independent clients across three backends. |
 | [Autobahn](AUTOBAHN.md) | Optional Docker run with 246 cases on each backend. Each had 243 strict passes, three informational cases and zero failures in the archived run. [Case 3.4](AUTOBAHN.md#case-34-during-dispatcher-testing) passed 1,000 consecutive repeats per backend after the TCP drain change. |
 | [Handler integration](check_handlers.py) | Runs two applications on native epoll and both host loops. Checks state across upgrade, isolation, errors, callback counts across 8 MiB of ordered output to a slow reader, bounded Close waits, 128 simultaneous closes, reset and descriptor reuse. |
