@@ -1,5 +1,7 @@
 # RattleWire
 
+[![Transport and benchmark tests](https://github.com/relationalproof/RattleWire/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/relationalproof/RattleWire/actions/workflows/ci.yml)
+
 **An HTTP/1.1 and WebSocket echo server written in [Rattle](https://github.com/anthropics/rattle).**
 RattleWire runs on x86-64 Linux and compares a pure Rattle epoll server
 with an experimental io_uring host. Both use the [same protocol parser](src/protocol.rt).
@@ -88,6 +90,24 @@ and kernel buffer lifetimes remain outside that guarantee.
 
 ## Tests
 
+### Fast checks without a Rattle compiler
+
+Run `./tools/test-fast` on Linux with GCC, gcov, the address and undefined
+behavior sanitizers, liburing headers, Python 3.10+ and Go 1.22+.
+[GitHub Actions](.github/workflows/ci.yml) runs this suite and `go vet`
+on pull requests and pushes to `main`.
+
+These checks compile the C host, exercise the transport with a test
+double, and drive the Go client against a scripted TCP peer. They verify
+that a bad handshake, incorrect reply or invalid Close frame prevents a
+rate from being reported. They also check the archived benchmark data.
+
+### Full checks with Rattle
+
+Only the full suite builds the Rattle targets, checks the proofs and
+exercises the actual epoll and io_uring servers. It includes the fast
+checks above.
+
 Run `python3 -B check_workers.py bazel-bin/ws_echo` after the quick start
 to test just the pure Rattle server. For the full suite, install the
 experimental backend dependencies above, Go 1.22+, Python 3.10+ and GCC
@@ -122,6 +142,16 @@ The corresponding throughput gain was much smaller. See the
 [method and all 96 timed trials](RESULTS.md) before comparing machines.
 
 ## Reproduce the measurements
+
+Read an existing run with Python alone. From the repository root, run
+
+```sh
+python3 -B bench.py --report results/confirm.json
+```
+
+The report compares each backend's median rate with pure Rattle epoll
+and counts how often it was faster in the same round. It rejects missing
+or duplicate trials, inconsistent rates and out-of-order percentiles.
 
 To drive the running server from the quick start, build the Go client.
 Use `-size 0` for HTTP or a positive payload size for WebSocket.
