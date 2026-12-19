@@ -1,10 +1,10 @@
 from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 
-from Rattle.wire_core.crate.given use masking-apply-given, masking-decode_into-given, scan-request_end-given
+from Rattle.wire_core.crate.given use masking-apply-given, masking-decode_into-given, scan-request_end-given, handshake-valid_key-given
 from RattleGenerated.Prelude use List, bit_xor, length, ℕ, ◌%◌, ◌-◌, ◌<◌, ◌≡◌, ◌≤◌
 from native.List use get_or
-from Rattle.wire_core.specs use terminator
+from Rattle.wire_core.specs use terminator, digit64
 
 -- At the cursor, the prefix has been decoded exactly once and the
 -- remaining bytes still match the original input.
@@ -47,4 +47,10 @@ abbrev pub scan-request_end {𝓁} : scan-request_end-given {𝓁, _}
 scan-request_end = record {
   loop-end = λ now. (4 ≤ now.end) × ((j : ℕ) → terminator now.buf.now j → now.end ≤ j);
   loop-end-measure = λ now. 8193 - now.end;
+}
+
+abbrev pub handshake-valid_key {𝓁} : handshake-valid_key-given {𝓁, _}
+handshake-valid_key = record {
+  digits = λ now. (now.i ≤ 21) × ((j : ℕ) → j < now.i → digit64 (get_or now.key.now j 0));
+  digits-measure = λ now. 21 - now.i;
 }

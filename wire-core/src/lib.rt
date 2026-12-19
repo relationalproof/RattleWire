@@ -6,6 +6,7 @@ mod codec;
 pub mod connection;
 mod decoding;
 mod framing;
+mod handshake;
 pub mod fragments;
 pub mod http;
 pub mod limits;

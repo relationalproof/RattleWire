@@ -1,6 +1,7 @@
 from RattleGenerated.Prelude use ThisTarget
 mod proofs ⦃this_target : ThisTarget⦄ where
 
+from Rattle.wire_core.crate.needs use handshake-valid_key-returns-then-not-digit-clause-complete-goal, handshake-valid_key-digits-preserved-goal
 from Rattle.wire_core.crate.needs use connection-written-returns-clause-bytes-goal
 from Rattle.wire_core.crate.needs use connection-finish-returns-clause-fallback-goal
 from Rattle.wire_core.specs use close_payload
@@ -187,3 +188,11 @@ connection-written-returns-clause-bytes known ok queue size =
   in let after = known.args.sent.new
   in (grind (take-append-drop before (take after queue), drop-take before after queue, take-take, lengths),
       grind (drop-drop known.args.n before queue))
+
+pub handshake-valid_key-returns-then-not-digit-clause-complete {𝓁} : handshake-valid_key-returns-then-not-digit-clause-complete-goal {𝓁}
+handshake-valid_key-returns-then-not-digit-clause-complete known canonical =
+  grind (elements, get_elem?-eq-get_or known.args.key.now 0, canonical.4 known.digits.i)
+
+pub handshake-valid_key-digits-preserved {𝓁} : handshake-valid_key-digits-preserved-goal {𝓁}
+handshake-valid_key-digits-preserved known =
+  (grind_qf, λ j inside. grind (elements, get_elem?-eq-get_or known.args.key.now 0))

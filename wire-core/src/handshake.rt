@@ -1,0 +1,34 @@
+#![dialect(Rattle)]
+
+#[total]
+#[inline(always)]
+fn digit(b: u8) -> bool
+    ensures sound { result ≡ true → specs.digit64 b }
+    ensures complete { specs.digit64 b → result ≡ true }
+{
+    (65 <= b && b <= 90) || (97 <= b && b <= 122)
+        || (48 <= b && b <= 57) || b == 43 || b == 47
+}
+
+#[total]
+pub fn valid_key(key: &[u8]) -> bool
+    ensures canonical { result ≡ true → specs.nonce key.now }
+    ensures complete { specs.nonce key.now → result ≡ true }
+{
+    if key.len() != 24 || key[22] != 61 || key[23] != 61 {
+        return false;
+    }
+    // A, Q, g and w are the only final digits with four zero pad bits.
+    let last = key[21];
+    if last != 65 && last != 81 && last != 103 && last != 119 {
+        return false;
+    }
+    let mut i = 0;
+    'digits: while i < 21 {
+        if !digit(key[i]) {
+            return false;
+        }
+        i += 1;
+    }
+    true
+}

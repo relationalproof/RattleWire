@@ -71,3 +71,17 @@ unread total remaining end used = cond (eqb total 0) (end - used) remaining
 abbrev pub cursors : ℕ → ℕ → Bool → ℕ → ℕ → ℕ → Type 0
 cursors total remaining ready kind end used =
   total ≡ 0 → (remaining ≡ 0) × (ready ≡ false) × (kind ≡ 0 → end ≡ used)
+
+-- A 16-byte nonce has 21 full sextets, two data bits and four zero
+-- padding bits in the last sextet, followed by two '=' bytes.
+abbrev pub digit64 : ℕ → Type 0
+digit64 b =
+  ((65 ≤ b) × (b ≤ 90)) ⊎ ((97 ≤ b) × (b ≤ 122)) ⊎
+  ((48 ≤ b) × (b ≤ 57)) ⊎ (b ≡ 43) ⊎ (b ≡ 47)
+
+abbrev pub nonce : List ℕ → Type 0
+nonce key =
+  (length key ≡ 24) × (get_elem? key 22 ≡ Some 61) × (get_elem? key 23 ≡ Some 61) ×
+  ((get_elem? key 21 ≡ Some 65) ⊎ (get_elem? key 21 ≡ Some 81) ⊎
+   (get_elem? key 21 ≡ Some 103) ⊎ (get_elem? key 21 ≡ Some 119)) ×
+  ((i : ℕ) → i < 21 → digit64 (get_or key i 0))
