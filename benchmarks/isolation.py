@@ -105,6 +105,8 @@ def assess(data):
             result = "observed"
         elif max(wait, busy) > .05 or scatter > .03:
             result = "inconclusive"
+        elif data["sha256"]["before"]["ws_echo"] == data["sha256"]["after"]["ws_echo"]:
+            result = "pass" if .95 <= center <= 1.05 else "inconclusive"
         elif center < .95:
             result = "regression" if sum(x < 1 for x in ratios) * 4 >= 3 * len(ratios) else "inconclusive"
         else:

@@ -1,4 +1,5 @@
 """Check isolation decisions without depending on the CI host's CPU topology."""
+import json
 import unittest
 from contextlib import redirect_stdout
 from io import StringIO
@@ -53,7 +54,7 @@ class RegressionTests(unittest.TestCase):
         self.data = dict(rounds=6, seconds=1, cases=[case], perf=False, memory_kib={},
                          first_cpu=0, clients="1",
                          isolation=dict(mode="require", selected=[0, 1], siblings=[], unisolated=[]),
-                         sha256={k: dict(load="same") for k in ("before", "after")}, rows=[])
+                         sha256={k: dict(load="same", ws_echo=k) for k in ("before", "after")}, rows=[])
         for i in range(6):
             for version in ("before", "after"):
                 self.data["rows"].append(dict(version=version, trial=i+1, case=case, count=100,
@@ -84,6 +85,27 @@ class RegressionTests(unittest.TestCase):
                 self.evaluate([100] * 6)
             self.assertEqual(result.exception.code, 3)
             row[field] = old
+
+    def test_identical_build_drift_invalidates_control_in_both_directions(self):
+        self.data["sha256"]["after"]["ws_echo"] = "before"
+        for rate in (94, 106):
+            with self.assertRaises(SystemExit) as result:
+                self.evaluate([rate] * 6)
+            self.assertEqual(result.exception.code, 3)
+        self.assertIn("pass", self.evaluate([100] * 6))
+
+    def test_shared_host_records_use_the_expected_control_and_builds(self):
+        baseline = json.loads(Path("results/cache-final2.json").read_text())
+        for name in ("aa", "ab", "ab-repeat"):
+            data = json.loads(Path(f"results/scheduler-{name}.json").read_text())
+            self.assertEqual(data["sha256"]["after"], baseline["sha256"]["after"])
+            self.assertEqual(data["sha256"]["before"], baseline["sha256"]["after" if name == "aa" else "before"])
+            self.assertEqual(data["isolation"]["mode"], "observe")
+            self.assertTrue(data["isolation"]["unisolated"])
+            self.assertEqual(len(data["rows"]), 36)
+            with redirect_stdout(StringIO()) as out:
+                report(data)
+            self.assertEqual(out.getvalue().count("observed paired"), 3)
 
     def test_observation_never_gates_even_on_large_changes(self):
         self.data["isolation"]["unisolated"] = [0]

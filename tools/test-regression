@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+# Run an A/A control before comparing the native worker on a reserved host.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+unset PYTHONOPTIMIZE
+if [[ $# != 4 ]]; then
+  echo "Usage: $0 BASELINE_DIR CANDIDATE_DIR WORKER_CPU CLIENT_CPUS" >&2
+  exit 2
+fi
+mkdir -p build
+common=(--isolation require --first-cpu "$3" --clients "$4" --connections 32
+        --case 4096 1 --case 64 1 --case 64 64 --rounds 6 --seconds 2)
+python3 -B compare.py "${common[@]}" --baseline "$2" --candidate "$2" --out build/control.json
+python3 -B compare.py "${common[@]}" --baseline "$1" --candidate "$2" --out build/regression.json
