@@ -20,14 +20,17 @@ class ProofRunnerTests(unittest.TestCase):
         self.diagnostics = [row[-1] for row in self.mutations]
 
     def test_mixed_targets_require_the_matching_crate_and_package(self):
-        core, server = "mutation_core_a", "mutation_echo_b"
+        core, server, runtime = "mutation_core_a", "mutation_echo_b", "mutation_runtime_c"
         self.assertEqual(check_proof.label(core), f"//{core}:wire_core")
         self.assertEqual(check_proof.label(server), f"//{server}:wire_echo")
-        output = (failure(server, "unrelated") + failure(core, "clause-called") +
+        self.assertEqual(check_proof.label(runtime), f"//{runtime}:wire_runtime")
+        output = (failure(runtime, "unrelated") + failure(core, "clause-called") +
+                  failure(runtime, "clause-resume").replace(":wire_core", ":wire_runtime") +
                   failure(server, "clause-streamed").replace(":wire_core", ":wire_echo"))
         errors = list(check_proof.failures(output))
-        self.assertEqual([name for name, _ in errors], [core, server])
-        self.assertIn("clause-streamed", errors[1][1])
+        self.assertEqual([name for name, _ in errors], [core, runtime, server])
+        self.assertIn("clause-resume", errors[1][1])
+        self.assertIn("clause-streamed", errors[2][1])
 
     def test_out_of_order_failures(self):
         def build(packages):

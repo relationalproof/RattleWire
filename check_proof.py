@@ -202,15 +202,36 @@ MUTATIONS = [
      "Final::Reply(message(handler, Message::Binary(&[])))", "clause-binary"),
     ("handoff", "Opcode::Ping => Final::Ping", "Opcode::Ping => Final::Pong", "clause-control"),
     ("handoff", "*cursor += frame.consumed;", "*cursor += 0;", "clause-consumed"),
+    ("transfer", "*filled += n;", "*filled += 0;", "clause-fresh"),
+    ("transfer", "self.more = true;", "self.more = false;", "clause-fresh"),
+    ("transfer", "self.sent = start;", "self.sent = 0;", "clause-direct"),
+    ("transfer", "self.more = more;", "self.more = false;", "clause-retained"),
+    ("transfer", "used == 0 || used >=", "used >=", "clause-continuation"),
+    ("transfer", "self.end != 0 || self.more || !self.saved", "self.end != 0 || !self.saved", "clause-scheduled"),
+    ("transfer", "self.end - self.sent, self.more", "self.end - self.sent, false", "clause-resume"),
+    ("transfer", "if self.sent == self.end {", "if self.sent != self.end {", "clause-priority"),
+    ("transfer", "send(&bytes[self.sent..self.end])", "send(&bytes[..self.end])", "clause-offered"),
+    ("transfer", "extend_from_slice(&scratch[self.sent..self.end])",
+     "extend_from_slice(&scratch[..self.end])", "clause-blocked"),
+    ("transfer", "self.end -= self.sent;", "self.end -= 0;", "clause-parked"),
+    ("transfer", "Attempt::Retry | Attempt::Failed => {}",
+     "Attempt::Retry | Attempt::Failed => { self.sent = 0; }", "clause-stable"),
+    ("transfer", "self.saved.clear();", "", "clause-idle"),
+    ("transfer", "self.filled = 0;", "self.filled = 1;", "clause-fresh"),
+    ("transfer", "self.tx.reset();", "self.drain_tcp = false;", "clause-fresh"),
+    ("proofs/Drain.antt", "take e.count e.before ++ accepted es",
+     "take 0 e.before ++ accepted es", "accepted (e ∷ es) ++ rest"),
 ]
 
 
 def source_package(module):
+    if module in ("transfer", "proofs/Drain.antt"):
+        return "wire-runtime"
     return "wire-server" if module == "handoff" else "wire-core"
 
 
 def label(package):
-    target = "wire_echo" if package.startswith("mutation_echo_") else "wire_core"
+    target = {"echo": "wire_echo", "runtime": "wire_runtime", "core": "wire_core"}[package.split("_")[1]]
     return f"//{package}:{target}"
 
 
@@ -225,7 +246,8 @@ def mutate(module, original, changed):
 def prepare(stack, module, original, changed, diagnostic):
     relative, source = mutate(module, original, changed)
     root = source_package(module)
-    prefix = "mutation_echo_" if root == "wire-server" else "mutation_core_"
+    prefix = {"wire-server": "mutation_echo_", "wire-runtime": "mutation_runtime_",
+              "wire-core": "mutation_core_"}[root]
     tmp = stack.enter_context(tempfile.TemporaryDirectory(dir=".", prefix=prefix))
     package = Path(tmp)
     shutil.copytree(root, package, dirs_exist_ok=True)
