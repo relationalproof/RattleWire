@@ -10,6 +10,22 @@ FINAL_PAD = "get_elem?-eq-get_or (set known.loop-i-2.out 27 61) 0"
 
 # File, original source, incorrect replacement, expected diagnostic.
 MUTATIONS = [
+    ("request", "bytes[0] != b'/'", "bytes[0] != b'*'", "clause-exact"),
+    ("request", "b <= 32", "b < 32", "chars-preserved"),
+    ("request", "b == 127", "b == 126", "clause-accepted"),
+    ("request", 'b"GET "', 'b"get "', "clause-accepted"),
+    ("request", 'b" HTTP/1.1\\r"', 'b" HTTP/1.0\\r"', "clause-exact"),
+    ("request", "line.len() < 15", "line.len() < 16", "clause-accepted"),
+    ("request", "line[..end][4..]", "line[..end][5..]", "clause-exact"),
+    ("http/incoming", "consumed: bytes.len()", "consumed: bytes.len() - 1", "clause-parsed"),
+    ("http/incoming", "Request { target, close,", "Request { target, close: false,", "clause-parsed"),
+    ("http/incoming", "Request { target, close, accept,", "Request { target, close, accept: None,", "clause-parsed"),
+    ("http/incoming", "bytes.len() >= 8192", "bytes.len() > 8192", "clause-wait"),
+    ("http/incoming", "None => Err(())", "None => Ok(None)", "clause-wait"),
+    ("fields", "Some(headers)", "{ headers.close = false; Some(headers) }", "known.lines.headers ≡ h"),
+    ("fields", "Some(headers)", "{ headers.key = None; Some(headers) }", "known.lines.headers ≡ h"),
+    ("fields", "Some(headers)", "{ headers.connection = headers.upgrade; Some(headers) }", "known.lines.headers ≡ h"),
+    ("fields", "Some(headers)", "{ headers.version = Some(true); Some(headers) }", "known.lines.headers ≡ h"),
     ("fields", "b'!' | b'#'", "b' ' | b'#'", "clause-exact"),
     ("fields", "if b == b':'", "if b == b';'", "clause-found"),
     ("fields", "if !tchar(b)", "if false", "name-preserved"),
