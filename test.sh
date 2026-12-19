@@ -7,7 +7,7 @@ unset PYTHONOPTIMIZE
     //tests/handlers:checks_host_wire //tests/handlers:checks_host \
     //examples/handlers:handlers_host_wire //examples/handlers:handlers_host \
     //examples/embedded:embedded //examples/handlers:handlers \
-    //:rattlewire //:ws_echo //:ws_wire //:ws_ring //:wire_test
+    //:rattlewire //:ws_echo //:ws_wire //:ws_ring //:wire_test //:forward_bench
 ./tools/test-fast
 bazel-bin/examples/embedded/embedded
 bazel-bin/tests/codecs/codecs
@@ -16,6 +16,7 @@ python3 -B check.py bazel-bin/rattlewire
 python3 -B check_handlers.py
 python3 -B check_conformance.py
 bazel-bin/wire_test
+bazel-bin/forward_bench >build/forward-smoke.csv
 python3 -B check_proof.py
 python3 -B check_workers.py bazel-bin/ws_echo
 python3 -B check_ring.py

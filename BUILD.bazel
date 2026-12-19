@@ -38,3 +38,19 @@ rattle_join(
     o3 = True,
     tags = ["manual"],
 )
+
+cc_binary(
+    name = "forward_bench_image",
+    srcs = ["benchmarks/forward.c", "//wire-runtime:c/wire.h"],
+    copts = ["-O3", "-Wall", "-Wextra", "-Werror", "-UNDEBUG"],
+    tags = ["manual"],
+    deps = [":ws_ring_exports"],
+)
+
+rattle_join(
+    name = "forward_bench",
+    crate = ":ws_wire",
+    image = ":forward_bench_image",
+    o3 = True,
+    tags = ["manual"],
+)
