@@ -186,6 +186,12 @@ backend fails the full suite.
 
 ## Benchmark findings
 
+The [streaming study](benchmarks/STREAMING.md) covers 64 KiB messages,
+512 simultaneous assemblies and 96 single-frame trials. Native epoll
+held at 8,420 KiB RSS as each peer advanced from 4,095 to 65,535 bytes.
+Direct binary forwarding cut user instructions per batched reply by
+about 8%. Throughput changes reversed across CPU placements.
+
 The [fragmentation study](benchmarks/FRAGMENTS.md) covers 120 socket
 trials. Reusing one assembly per event loop improved throughput for
 two-fragment messages in 64 B × 64 batches by 43.1% over the initial
@@ -268,7 +274,9 @@ and counts how often it was faster in the same round. It rejects missing
 or duplicate trials, inconsistent rates and out-of-order percentiles.
 
 To drive the running reference server, build the Go client.
-Use `-size 0` for HTTP or a positive payload size for WebSocket.
+Use `-size 0` for HTTP or 1–65,536 bytes for WebSocket. The client checks
+each 4 KiB window and the final continuation for large binary replies.
+Batches support up to 256 messages and 1 MiB total payload.
 
 ```sh
 ./tools/build-load

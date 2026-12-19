@@ -1,0 +1,116 @@
+# Streaming and ordinary WebSocket traffic
+
+The reference server accepts up to 65,536 bytes per logical message.
+It reuses one 4,096-byte payload array and returns large messages in
+fragments. The [API guide](../wire-server/README.md#large-messages)
+describes the opt-in callback and the [Autobahn matrix](../AUTOBAHN.md)
+covers interoperability.
+
+## Resident memory across 512 live connections
+
+The [memory probe](streaming.py) upgrades 512 sockets, exchanges a small
+batch on each, then holds a fragmented binary message open on every
+socket. After the first 4,095 bytes it sends 61,440 more. It checks
+15 output windows per peer and a Pong before the second sample. Both
+snapshots have 4,095 bytes pending per peer. One final byte completes
+each message. The probe checks the final continuation before sampling
+again.
+
+| Process RSS in KiB | After batch | 4,095 bytes received | 65,535 bytes received | Completed |
+| --- | ---: | ---: | ---: | ---: |
+| Native epoll | 5,848 | 8,420 | 8,420 | 8,420 |
+| Hosted epoll | 13,816 | 16,388 | 16,716 | 16,716 |
+| Hosted io_uring 64 | 14,280 | 16,852 | 17,180 | 17,180 |
+
+[Process snapshots](../results/stream-memory.json) include private dirty
+pages. The increase from small batches to active assembly was 2,572 KiB
+per server, about 5 KiB per connection. Further input added 328 KiB
+across all connections on each hosted loop. RSS includes the allocator
+and touched buffers. It excludes kernel socket memory. These snapshots
+do not establish a peak memory bound.
+
+## 64 KiB messages
+
+One worker, 32 connections, one outstanding message per connection.
+The [client](load.go) masks each input with a fresh key and checks all
+sixteen response frames, including the FIN bit, before counting a reply.
+Rates include client work. The [16 trials](../results/stream-64k.json)
+used four rounds with rotated backend order. Each cell is a median.
+
+| Backend | Messages/s | p99 ms | Worker CPU µs/message | Run queue µs/message |
+| --- | ---: | ---: | ---: | ---: |
+| Native epoll | 12,945 | 11.75 | 29.02 | 20.99 |
+| Hosted epoll | 14,713 | 11.18 | 30.62 | 16.82 |
+| Hosted io_uring 1 | 15,496 | 10.58 | 29.92 | 15.49 |
+| Hosted io_uring 64 | 21,472 | 7.66 | 27.12 | 6.32 |
+
+The io_uring loop with a completion limit of 64 led in all four rounds
+against native epoll. It also spent much less time waiting to run. Proof
+mutation builds were running on this shared host during these trials and
+the CPU 2 repeat below. Repeat on reserved cores before choosing a backend.
+
+## Single-frame controls
+
+The baseline is [71c64fa](https://github.com/relationalproof/RattleWire/tree/71c64fa).
+The [first implementation](https://github.com/relationalproof/RattleWire/tree/827ec8f)
+moved non-forwarded frames into a separate function. Its
+[first comparison](../results/stream-fast.json) lost 7.4% on 4 KiB,
+11.1% on 64 B and 8.2% on batches of 64 × 64 B. The
+[revised dispatcher](https://github.com/relationalproof/RattleWire/tree/608643a)
+handles successful binary forwarding directly in the batch loop.
+An active assembly always takes precedence.
+
+| CPU | Bytes × batch | Messages/s before → after | Change | Wins | User instructions/message |
+| --- | --- | ---: | ---: | ---: | ---: |
+| [10](../results/stream-direct.json) | 4096 × 1 | 220,303 → 252,678 | +14.7% | 4/6 | 755 → 758 |
+| 10 | 64 × 1 | 325,568 → 360,796 | +10.8% | 3/6 | 251 → 254 |
+| 10 | 64 × 64 | 17,982,199 → 17,810,722 | −1.0% | 4/6 | 135 → 124 |
+| [2](../results/stream-repeat.json) | 4096 × 1 | 202,066 → 169,554 | −16.1% | 2/4 | 760 → 762 |
+| 2 | 64 × 1 | 306,436 → 288,834 | −5.7% | 0/4 | 254 → 260 |
+| 2 | 64 × 64 | 13,521,588 → 15,932,095 | +17.8% | 3/4 | 135 → 124 |
+
+The consistent improvement was about 8% fewer user instructions per
+batched reply. Single outstanding messages took slightly more instructions.
+Throughput changed direction in every workload between placements. Even
+on CPU 10 the 4 KiB worker's median run queue time changed from 1,132 to
+862 ns/reply. There is no stable single-message speedup in these results.
+
+## Reproduce on Linux
+
+Use the [project toolchain](../README.md#quick-start), a full checkout,
+an absolute `RATTLE_ROOT`, Bash and perf access. The server and clients
+were pinned on a Ryzen AI MAX+ 395 running Linux 7.2.15-1-omarchy.
+Each run used two-second trials after a 350 ms warmup. The single-frame
+comparisons alternate execution order and use the same earlier client
+for both binaries. The 64 KiB run uses the updated client.
+
+```bash
+./bazelw build //:ws_echo //:ws_wire //:ws_ring
+./tools/build-load
+python3 -B -m benchmarks.streaming >build/stream-memory.json
+python3 -B bench.py --case 65536 32 --rounds 4 --seconds 2 --cpu 10 --clients 11-15 \
+  --out build/stream-64k.json
+
+mkdir -p build/stream
+for rev in 71c64fa 827ec8f 608643a; do
+  git worktree add --detach build/stream/src "$rev"
+  build/stream/src/bazelw build //:ws_echo //:ws_wire //:ws_ring
+  mkdir -p "build/stream/$rev"
+  cp build/stream/src/bazel-bin/{ws_echo,ws_ring} "build/stream/$rev/"
+  if [[ $rev == 71c64fa ]]; then
+    build/stream/src/tools/build-load
+    cp build/stream/src/build/load build/stream/load
+  fi
+  git worktree remove build/stream/src
+done
+
+compare_streaming() {
+  python3 -B compare.py --baseline build/stream/71c64fa --candidate "build/stream/$1" \
+    --load build/stream/load --first-cpu "$2" --clients "$3" --rounds "$4" \
+    --case 4096 1 --case 64 1 --case 64 64 --connections 32 --seconds 2 --perf \
+    --out "build/stream-$5.json"
+}
+compare_streaming 827ec8f 10 11-15 6 fast
+compare_streaming 608643a 10 11-15 6 direct
+compare_streaming 608643a 2 3-7 4 repeat
+```
