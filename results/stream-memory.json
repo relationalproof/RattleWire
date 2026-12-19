@@ -1,0 +1,90 @@
+{
+  "kernel": "7.2.15-1-omarchy",
+  "sha256": {
+    "ws_echo": "d3b97364b450dbbf5b26450f6291c871f2b7a1013d02102883826dc7c7dac305",
+    "ws_ring": "414e00aa03889940b043ce41a4f634f6f6cb9087135bf5afedbfef0d5006d148"
+  },
+  "memory_kib": {
+    "native": {
+      "connections": 512,
+      "start": {
+        "Rss": 704,
+        "Private_Dirty": 328
+      },
+      "upgraded": {
+        "Rss": 5848,
+        "Private_Dirty": 5472
+      },
+      "after_batch": {
+        "Rss": 5848,
+        "Private_Dirty": 5472
+      },
+      "assembling": {
+        "Rss": 8420,
+        "Private_Dirty": 8044
+      },
+      "streaming": {
+        "Rss": 8420,
+        "Private_Dirty": 8044
+      },
+      "completed": {
+        "Rss": 8420,
+        "Private_Dirty": 8044
+      }
+    },
+    "epoll": {
+      "connections": 512,
+      "start": {
+        "Rss": 2016,
+        "Private_Dirty": 124
+      },
+      "upgraded": {
+        "Rss": 13776,
+        "Private_Dirty": 11820
+      },
+      "after_batch": {
+        "Rss": 13816,
+        "Private_Dirty": 11860
+      },
+      "assembling": {
+        "Rss": 16388,
+        "Private_Dirty": 14432
+      },
+      "streaming": {
+        "Rss": 16716,
+        "Private_Dirty": 14760
+      },
+      "completed": {
+        "Rss": 16716,
+        "Private_Dirty": 14760
+      }
+    },
+    "uring": {
+      "connections": 512,
+      "start": {
+        "Rss": 2464,
+        "Private_Dirty": 132
+      },
+      "upgraded": {
+        "Rss": 14240,
+        "Private_Dirty": 11960
+      },
+      "after_batch": {
+        "Rss": 14280,
+        "Private_Dirty": 12064
+      },
+      "assembling": {
+        "Rss": 16852,
+        "Private_Dirty": 14696
+      },
+      "streaming": {
+        "Rss": 17180,
+        "Private_Dirty": 15024
+      },
+      "completed": {
+        "Rss": 17180,
+        "Private_Dirty": 15024
+      }
+    }
+  }
+}

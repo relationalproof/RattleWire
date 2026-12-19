@@ -45,7 +45,7 @@ def cpu_summary(rows):
             for key in ("cpu_ns", "runqueue_ns")}
 
 
-def memory(binary, connections=512, option=1, fragments=False):
+def memory(binary, connections=512, option=1, fragments=False, streaming=False):
     def snapshot(pid):
         lines = Path(f"/proc/{pid}/smaps_rollup").read_text().splitlines()
         return {s.split(":")[0]: int(s.split()[1]) for s in lines
@@ -65,16 +65,32 @@ def memory(binary, connections=512, option=1, fragments=False):
             expected = b"".join(frame(130, payload, False) for payload in payloads)
             assert receive(sock, len(expected)) == expected
         result["after_batch"] = snapshot(proc.pid)
-        if fragments:
+        if fragments or streaming:
             payload = os.urandom(4095)
             for sock in clients:
                 sock.sendall(frame(2, payload) + frame(137, b"ready"))
                 pong = frame(138, b"ready", False)
                 assert receive(sock, len(pong)) == pong
             result["assembling"] = snapshot(proc.pid)
+            if streaming:
+                # Each peer now has 4095 bytes pending. Deliver another
+                # 15 windows and leave exactly 4095 bytes pending again.
+                payload = stream_windows(clients, payload)
+                result["streaming"] = snapshot(proc.pid)
             for sock in clients:
                 sock.sendall(frame(128, b"!"))
-                expected = frame(130, payload + b"!", False)
+                expected = frame(128 if streaming else 130, payload + b"!", False)
                 assert receive(sock, len(expected)) == expected
             result["completed"] = snapshot(proc.pid)
         return result
+
+
+def stream_windows(clients, prefix):
+    tail = os.urandom(15 * 4096)
+    whole = prefix + tail
+    expected = b"".join(frame(2 if i == 0 else 0, whole[i:i + 4096], False)
+                        for i in range(0, len(tail), 4096)) + frame(138, b"ready", False)
+    for sock in clients:
+        sock.sendall(frame(0, tail) + frame(137, b"ready"))
+        assert receive(sock, len(expected)) == expected
+    return whole[len(tail):]
