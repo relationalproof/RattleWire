@@ -26,6 +26,8 @@ from Rattle.wire_core.crate.needs use codec-decode_payload-returns-clause-prefix
     codec-decode_payload-returns-clause-suffix-goal, codec-decode_payload-returns-clause-bytes-goal
 from native.List use lengths, elements, get_elem?-eq-get_or, get_elem?-eq-none, get_or, get_or-drop, get_or-replicate, get_or-take
 
+pub mod Stream
+
 pub ruleset default_tactic = (auto, get_elem?-eq-none, take-append-drop, take-append_of_le, take-take, drop-drop)
 
 -- Each little-endian lane recovers the original four wire bytes.

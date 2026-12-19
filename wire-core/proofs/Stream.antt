@@ -1,0 +1,97 @@
+-- Functional reference decoder for one masked portion. The key at
+-- offset zero is the key supplied by Read, including the rotation on
+-- a resumed frame. This model has no mutable window or TCP buffer.
+from RattleGenerated.Prelude use List, ℕ, bit_xor, drop, length, take, [], ◌∷◌, ◌++◌, ◌%◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌, ◌≡◌
+from Rattle.wire_core.specs use Read, Payload
+from Prim.Native.Nat use suc, zero
+from native.List use elements, ext_get_or, get_or, lengths, take-append-drop
+from std.List use append-nil, append_assoc
+from std.Path use ap, refl, sym, ◌∙◌
+
+pub decode : List ℕ → List ℕ → ℕ → List ℕ
+decode [] _ _ = []
+decode (x ∷ xs) key i = bit_xor x (get_or key (i % 4) 0) ∷ decode xs key (suc i)
+
+decode-length : (xs key : List ℕ) (i : ℕ) → length (decode xs key i) ≡ length xs
+unfolding decode
+decode-length [] _ _ = refl
+decode-length (x ∷ xs) key i = grind (lengths, decode-length xs key (suc i))
+
+decode-byte : (xs key : List ℕ) (i j : ℕ) → j < length xs →
+  get_or (decode xs key i) j 0 ≡ bit_xor (get_or xs j 0) (get_or key ((i + j) % 4) 0)
+unfolding decode
+decode-byte [] _ _ j h = grind lengths
+decode-byte (x ∷ xs) key i zero h = grind (lengths, elements)
+decode-byte (x ∷ xs) key i (suc j) h =
+  grind (lengths, elements, decode-byte xs key (suc i) j (grind lengths))
+
+-- A Payload witness comes directly from the fill or assembly contract.
+pub recover : (prior window input key next : List ℕ) (n : ℕ) →
+    n ≤ length input → Payload prior window input key next n →
+    window ≡ prior ++ decode (take n input) key 0
+recover prior window input key next n fits payload =
+  let suffix : drop (length prior) window ≡ decode (take n input) key 0 =
+        ext_get_or 0 _ _ (grind (lengths, decode-length (take n input) key 0))
+          (λ j inside. grind (lengths, elements, payload.2 j (grind lengths),
+            decode-byte (take n input) key 0 j (grind lengths)))
+  in sym (take-append-drop (length prior) window)
+       ∙ ap (λ xs. xs ++ drop (length prior) window) payload.1
+       ∙ ap (λ xs. prior ++ xs) suffix
+
+-- One successful positive consume. A ready chunk releases checked bytes,
+-- a completed whole message releases the window, and other reads release
+-- zero. Prove conservation for *every* split of the window.
+pub record Event : Type 0 where
+  pub prior : List ℕ
+  pub window : List ℕ
+  pub input : List ℕ
+  pub old_key : List ℕ
+  pub next : List ℕ
+  pub remaining : ℕ
+  pub left : ℕ
+  pub consumed : ℕ
+  pub cut : ℕ
+  pub positive : 0 < consumed
+  pub read : Read prior window input old_key next remaining left consumed
+
+abbrev pub payload : Event → List ℕ
+payload e = decode (take (e.consumed - e.read.0) (drop e.read.0 e.input)) e.read.1 0
+
+pub one : (e : Event) → e.window ≡ e.prior ++ payload e
+one e = recover e.prior e.window (drop e.read.0 e.input) e.read.1 e.next
+          (e.consumed - e.read.0) (grind (lengths, e.read.2, e.read.3)) e.read.5
+
+-- Each next call inherits exactly the unreleased suffix, unread count
+-- and rotated mask of its predecessor. Zero reads are identities and
+-- interleaved controls leave the data decoder untouched.
+pub Chain : List Event → List ℕ → List ℕ → ℕ → List ℕ → ℕ → Type 0
+Chain [] prior key remaining tail rest = (prior ≡ tail) × (remaining ≡ rest)
+Chain (e ∷ es) prior key remaining tail rest =
+  (prior ≡ e.prior) × (key ≡ e.old_key) × (remaining ≡ e.remaining) ×
+  Chain es (drop e.cut e.window) e.next e.left tail rest
+
+pub decoded : List Event → List ℕ
+decoded [] = []
+decoded (e ∷ es) = payload e ++ decoded es
+
+pub delivered : List Event → List ℕ
+delivered [] = []
+delivered (e ∷ es) = take e.cut e.window ++ delivered es
+
+-- Induction covers a partially consumed frame and a partial last window.
+pub conserve : (es : List Event) (prior key : List ℕ) (remaining : ℕ) (tail : List ℕ) (rest : ℕ) →
+  Chain es prior key remaining tail rest → prior ++ decoded es ≡ delivered es ++ tail
+unfolding Chain decoded delivered
+conserve [] prior key remaining tail rest chain = append-nil prior ∙ chain.0
+conserve (e ∷ es) prior key remaining tail rest chain =
+  let more = conserve es (drop e.cut e.window) e.next e.left tail rest chain.3
+  in ap (λ xs. xs ++ (payload e ++ decoded es)) chain.0
+    ∙ sym (append_assoc e.prior (payload e) (decoded es))
+    ∙ ap (λ xs. xs ++ decoded es) (sym (one e) ∙ sym (take-append-drop e.cut e.window))
+    ∙ append_assoc (take e.cut e.window) (drop e.cut e.window) (decoded es)
+    ∙ ap (λ xs. take e.cut e.window ++ xs) more
+    ∙ sym (append_assoc (take e.cut e.window) (delivered es) tail)
+
+pub complete : (es : List Event) (key : List ℕ) →
+  Chain es [] key 0 [] 0 → decoded es ≡ delivered es
+complete es key chain = conserve es [] key 0 [] 0 chain ∙ append-nil (delivered es)
