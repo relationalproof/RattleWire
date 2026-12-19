@@ -1,109 +1,149 @@
 # RattleWire
 
-Loopback HTTP and WebSocket benchmark for x86-64 Linux. Derived from the
-ws_echo experiment in the local Rattle checkout. The server accepts HTTP/1.1
-GET /health and WebSocket upgrades on /ws. It supports complete masked
-text and binary frames up to 4096 bytes, Ping, Pong and Close. It is a
-research prototype for local tests. It lacks TLS, authentication, message
-fragmentation, timeouts and production resource controls.
+**An HTTP/1.1 and WebSocket echo server written in [Rattle](https://github.com/anthropics/rattle).**
+RattleWire runs on x86-64 Linux and compares a pure Rattle epoll server
+with an experimental io_uring host. Both use the [same protocol parser](src/protocol.rt).
+The load generator checks every reply.
 
-## Build and check
+[Quick start](#quick-start) · [Tests](#tests) · [Benchmark results](RESULTS.md) · [Proof scope](#proof-scope)
 
-Use a built Rattle compiler at `../../rattle/rattle/build/rattle`, or set
-`RATTLE_ROOT` to the directory containing Rattle's MODULE.bazel and build/.
-The wrapper uses the checkout's Bazel if available. Override with `BAZEL`
-if needed. The first build checks the standard library and can take minutes.
+| Endpoint | Behavior |
+| --- | --- |
+| `GET /health` | Returns `200 OK` with the body `ok`. Supports keep-alive. |
+| `GET /ws` | Upgrades to WebSocket. Echoes complete, masked text and binary frames up to 4,096 bytes and handles Ping, Pong and Close. |
+
+This is a **loopback-only research prototype**. It binds to `127.0.0.1`
+and lacks TLS, authentication, fragmented messages and connection timeouts.
+
+## Quick start
+
+Use an x86-64 Linux machine with AVX2, GCC and a built Rattle compiler.
+The measurements use [Rattle revision `3237c14`](https://github.com/anthropics/rattle/tree/3237c1496bb7566637d2bacf51c67d8c984d4e56).
+If you need the compiler, follow the [upstream bootstrap instructions](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/README.md#building-from-source)
+first. Bootstrapping can take several hours.
+
+From the RattleWire repository root, point `RATTLE_ROOT` to the directory
+containing Rattle's `MODULE.bazel` and `build/rattle` executable. The
+wrapper defaults to `../../rattle/rattle`. It uses the checkout's Bazel
+when available, or you can set `BAZEL` to a Bazel executable.
 
 ```sh
+export RATTLE_ROOT=/absolute/path/to/rattle/rattle
 ./bazelw build //:ws_echo
-python3 -B check_workers.py bazel-bin/ws_echo
-bazel-bin/ws_echo 4 round-robin
+bazel-bin/ws_echo
 ```
 
-The server prints its ephemeral port and binds only to 127.0.0.1. Use
-`curl http://127.0.0.1:PORT/health` or `ws://127.0.0.1:PORT/ws`.
-The default is one worker. Choose 1–64 and either `round-robin` (default)
-or `reuseport`. The latter binds an independent listener per worker.
-The process declines client descriptors at or above 4096.
-
-The O3 build checks Rattle proofs with fallback disabled. The functional
-contract in src/limits.rt covers frame sizes. Wire tests exercise the
-protocol, slow readers, pooled buffers and worker handoff. They do not
-establish full protocol correctness or liveness.
-
-## Checked load generator
-
-Build with Go 1.22 or later using `./tools/build-load`. Pass the printed
-port to `build/load -port PORT -c 32 -size 64 -batch 1 -time 2s`. The
-client checks each response, including handshake tokens and frame payloads.
-Use size 0 for HTTP. The client waits for all replies to one batch before
-sending the next. Rates count messages and latencies cover entire batches.
-`-reconnect` includes connection setup and teardown at depth one.
-
-## Experimental io_uring host
-
-Requires Linux with SINGLE_ISSUER and DEFER_TASKRUN support, liburing
-development headers and the shared library. Build all three targets so
-the Rattle protocol library is independently checked.
+The server prints its port and keeps running. In a second terminal, set
+`PORT` to the number it printed. Try HTTP with curl or open an interactive
+WebSocket session with [websocat](https://github.com/vi/websocat).
 
 ```sh
-./bazelw build //:ws_echo //:ws_wire //:ws_ring
+PORT=12345  # replace with the printed port
+curl -fsS "http://127.0.0.1:$PORT/health"
+websocat "ws://127.0.0.1:$PORT/ws"
+```
+
+Type a message in websocat and press Enter to see it echoed. Stop the
+server with Ctrl+C.
+
+## I/O backends
+
+| Command | Workers | How it handles connections |
+| --- | --- | --- |
+| `bazel-bin/ws_echo` | 1 | Pure Rattle epoll, the default |
+| `bazel-bin/ws_echo 4 round-robin` | 4 | One listener distributes connections across workers |
+| `bazel-bin/ws_echo 4 reuseport` | 4 | Each worker listens on the same port |
+| `bazel-bin/ws_ring epoll` | 1 | C epoll control using the exported Rattle parser |
+| `bazel-bin/ws_ring 64` | 1 | C io_uring host processing up to 64 completions per iteration |
+
+`ws_echo` accepts 1–64 workers and defaults to round-robin distribution.
+Both servers decline client file descriptors numbered 4096 or higher.
+
+The experimental host requires liburing headers and the shared library,
+plus a kernel that permits io_uring with `SINGLE_ISSUER` and
+`DEFER_TASKRUN`. Build both targets to check the parser library separately.
+
+```sh
+./bazelw build //:ws_wire //:ws_ring
 bazel-bin/ws_ring 64
 ```
 
-This single-worker executable runs the same Rattle protocol code. Pass
-`epoll` to select its matched epoll control or a completion batch limit
-from 1 to 256 for io_uring. The default is 64. The loop waits for one
-completion and takes up to the limit without adding a batching timer.
-It allows only one in-flight operation per descriptor. This keeps each
-buffer live until its request completes, including partial sends.
+The [host loop](ring.c) waits for one completion, then processes up to
+the chosen limit (1–256, default 64) without a batching timer. It keeps
+one operation in flight per descriptor so buffers stay live through
+[partial writes](stream.c).
 
-The pure Rattle `ws_echo` target retains its verdict. The joined `ws_ring`
-image has **no end-to-end verdict**. The Linux model excludes io_uring.
-Rattle checks the exported parser library separately. The C host,
-foreign-call boundary, kernel buffer lifetimes and joined executable
-remain outside that guarantee.
+## Proof scope
 
-## Run the test suite
+The O3 `ws_echo` build checks Rattle proofs with fallback disabled. The
+[frame length contract](src/limits.rt) specifies the header and mask
+overhead, rejects out-of-range or non-minimal lengths, and bounds the
+input frame size at 4,104 bytes. Protocol conformance, progress under
+load and the socket lifecycle are tested empirically.
 
-From this repository run `./test.sh`. It builds all targets and requires
-the compiler and liburing described above, Go 1.22+, Python 3.10+, GCC
-with gcov, Linux procfs and permission to use io_uring. An unavailable
-backend fails the suite. To check only the Rattle server, use the first
-two commands in [Build and check](#build-and-check).
+The joined `ws_ring` executable has **no end-to-end Rattle verdict**.
+The Linux model excludes io_uring. Rattle checks the exported parser
+library separately. The C host, [foreign-call boundary](src/wire.rt)
+and kernel buffer lifetimes remain outside that guarantee.
 
-- `tools/test-stream` measures **stream.c only** with a test double for
-  the parser. It fails below 100% line coverage or if any branch was never
-  taken. It covers partial sends, in-place replies, incomplete suffixes,
-  invalid parser results and attempts to read before writes finish.
-- `check_proof.py` copies the sources to a temporary Bazel package, changes
-  the extended frame overhead from eight bytes to seven, and requires
-  the checker to reject the changed implementation at the long clause.
-- `check_workers.py` runs the shared wire tests on both listener strategies
-  at 1, 4 and 16 workers. It checks epoll registrations, socket flags
-  and descriptor cleanup.
-- `check_ring.py` runs the same wire tests on the C epoll loop and on
-  io_uring at limits 1, 64 and 256. Each configuration echoes every binary
-  payload length from 0 through 4096 and exercises 256 live connections.
-  The suite also checks the Go client's batch and reconnect modes.
+## Tests
 
-The wire tests use real TCP connections. They check HTTP errors, WebSocket
-handshakes, split reads, coalesced frames, invalid messages, backpressure
-and connection reuse. These tests give behavioral coverage. There is no
-repository-wide line or branch coverage measurement.
+Run `python3 -B check_workers.py bazel-bin/ws_echo` after the quick start
+to test just the pure Rattle server. For the full suite, install the
+experimental backend dependencies above, Go 1.22+, Python 3.10+ and GCC
+with gcov. The tests also use Linux procfs.
+
+```sh
+./test.sh
+```
+
+| Test | What it checks |
+| --- | --- |
+| [Transport unit tests](tests/stream_test.c) | Partial writes, in-place replies, leftover input and invalid parser results. Requires 100% line and branch coverage of **`stream.c` only**. |
+| [Proof regression](check_proof.py) | Changing the extended frame overhead from eight bytes to seven in an isolated copy must fail the proof. |
+| [Worker integration](check_workers.py) | Both listener strategies with 1, 4 and 16 workers, including descriptor cleanup and epoll registrations. |
+| [Host integration](check_ring.py) | C epoll and io_uring at limits 1, 64 and 256, every binary payload length from 0 through 4,096 bytes, and 256 concurrent connections. |
+
+The [shared TCP tests](check.py) exercise upgrades, split reads, coalesced
+frames, invalid requests, slow readers and connection reuse. An unavailable
+backend fails the full suite.
+
+## Benchmark findings
+
+In [eight follow-up rounds](RESULTS.md#follow-up-on-64-byte-frames-with-32-connections)
+with one worker, 32 connections and 64-byte WebSocket messages, the median
+rates were **479,218 replies/s** for pure Rattle epoll and **484,219 replies/s**
+for io_uring with a limit of 64. Median trial p99 was 167 µs and 171 µs,
+respectively. The small throughput difference varied across runs.
+
+A separate [fixed-work trace](RESULTS.md#server-syscall-counts) showed
+88% fewer server syscalls for io_uring than for the C epoll control.
+The corresponding throughput gain was much smaller. See the
+[method and all 96 timed trials](RESULTS.md) before comparing machines.
 
 ## Reproduce the measurements
 
-After `./test.sh`, choose available CPU numbers with `--cpu` and
-`--clients` if the defaults are unsuitable. The syscall experiment
-requires strace with tracing of child processes allowed. Set `STRACE`
-to an executable path if needed.
+To drive the running server from the quick start, build the Go client.
+Use `-size 0` for HTTP or a positive payload size for WebSocket.
+
+```sh
+./tools/build-load
+build/load -port "$PORT" -c 32 -size 64 -batch 1 -time 2s
+```
+
+Each connection waits for all replies in a batch before writing again.
+Throughput counts messages and latency covers the entire batch.
+`-reconnect` includes setup and teardown for HTTP or 64-byte WebSocket
+messages at batch size one.
+
+For the backend comparison, run the full test suite first. The scripts
+launch their own servers and save JSON under `build/`. The default CPU
+affinity uses CPU 2 for the server and CPUs 3–7 for the client. Adjust
+`--cpu` and `--clients` to fit your machine. The final command requires
+strace and permission to trace child processes.
 
 ```sh
 python3 -B bench.py
 python3 -B bench.py --case 64 32 --seconds 2 --rounds 8 --out build/confirm.json
 python3 -B count_calls.py
 ```
-
-Outputs go to `build/`. See [measurements and limitations](RESULTS.md)
-for the recorded trials, throughput, latency and syscall counts.
