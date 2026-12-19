@@ -51,3 +51,37 @@ class BatchingTests(unittest.TestCase):
                                       ("ready_events", "epoll_wait", calls["read"])):
                 self.assertEqual(sum(row[name].values()), calls[call])
                 self.assertEqual(sum(int(k) * v for k, v in row[name].items()), total)
+
+    def test_requested_capacity_is_checked_even_when_tcp_splits_the_batch(self):
+        lines = self.trace.copy()
+        lines[6] = "read(5, ..., 4104) = 16"
+        row = analyze(lines, 1, 1, 4096, 2, 8192)
+        self.assertEqual(row["read_requests"], {8192: 1, 4104: 1})
+        with self.assertRaisesRegex(ValueError, "receive capacity"):
+            analyze(lines, 1, 1, 4096, 2, 8256)
+        for length in (15, 8193, "unknown"):
+            lines[6] = f"read(5, ..., {length}) = 16"
+            with self.assertRaises(ValueError):
+                analyze(lines, 1, 1, 4096, 2, 8192)
+
+    def test_archived_native_options_cover_the_same_exchanges(self):
+        data = json.loads(Path("results/native-options.json").read_text())
+        batches = data["connections"] * data["rounds"]
+        self.assertEqual(batches, 512)
+        self.assertEqual([(r["receive_capacity"], r["size"], r["batch"]) for r in data["rows"]],
+                         [(c, size, count) for c in (None, 8192, 8256)
+                          for size, count in ((4096, 1), (4096, 2), (1024, 8))])
+        for row in data["rows"]:
+            capacity = row["receive_capacity"] or 8192
+            request = (row["size"] + 8) * row["batch"]
+            count = batches * (2 if request > capacity else 1)
+            self.assertEqual(row["errors"], {})
+            self.assertEqual(row["replies"], batches * row["batch"])
+            self.assertEqual(row["calls"]["read"], count)
+            self.assertEqual(row["calls"]["sendto"], count)
+            self.assertEqual(sum(row["read_requests"].values()), count)
+            self.assertEqual(max(map(int, row["read_requests"])), capacity)
+            self.assertEqual(row["read_requests"][str(capacity)], batches)
+            for key, total in (("read_bytes", batches * request),
+                               ("send_bytes", row["replies"] * (row["size"] + 4))):
+                self.assertEqual(sum(int(n) * calls for n, calls in row[key].items()), total)

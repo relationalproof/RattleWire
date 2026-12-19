@@ -22,7 +22,7 @@ ROUNDS = 16
 CALLS = ("read", "sendto", "epoll_wait", "epoll_ctl", "accept4")
 
 
-def analyze(lines, connections, rounds, size, batch):
+def analyze(lines, connections, rounds, size, batch, expected_capacity=None):
     # Sequential upgrades each end with one 129-byte reply from ws_echo.
     # Peers remain open until the server stops, so no teardown enters the window.
     replies = connections * rounds * batch
@@ -30,6 +30,8 @@ def analyze(lines, connections, rounds, size, batch):
     expected_in = replies * len(frame(130, payload))
     expected_out = replies * len(frame(130, payload, False))
     upgraded = set()
+    requests = Counter()
+    seen = set()
     calls, errors, reads, sends, events = (Counter() for _ in range(5))
     incoming = outgoing = 0
     for line in lines:
@@ -46,6 +48,17 @@ def analyze(lines, connections, rounds, size, batch):
             continue
         if name not in CALLS or name == "accept4" or (name in ("read", "sendto") and fd not in upgraded):
             raise ValueError("unexpected socket or call")
+        if name == "read" and expected_capacity is not None:
+            # A fragmented frame can leave a prefix in the input array.
+            # The first read after each completed upgrade has the full array.
+            requested = re.search(r", (\d+)\)\s+=", line)
+            if not requested or n > int(requested[1]):
+                raise ValueError("invalid read length")
+            length = int(requested[1])
+            if length > expected_capacity or (fd not in seen and length != expected_capacity):
+                raise ValueError("unexpected receive capacity")
+            seen.add(fd)
+            requests[length] += 1
         calls[name] += 1
         if n < 0:
             if not error or error.split()[0] not in ("EAGAIN", "EINTR"):
@@ -63,8 +76,13 @@ def analyze(lines, connections, rounds, size, batch):
                 break
     if incoming != expected_in or outgoing != expected_out or not events:
         raise ValueError("incomplete or inconsistent data trace")
-    return dict(size=size, batch=batch, replies=replies, calls=calls, errors=errors,
-                read_bytes=reads, send_bytes=sends, ready_events=events)
+    row = dict(size=size, batch=batch, replies=replies, calls=calls, errors=errors,
+               read_bytes=reads, send_bytes=sends, ready_events=events)
+    if expected_capacity is not None:
+        if seen != upgraded:
+            raise ValueError("unexpected receive capacity")
+        row["read_requests"] = requests
+    return row
 
 
 def exchange(addr, stack, size, batch):
@@ -86,11 +104,13 @@ def exchange(addr, stack, size, batch):
                 raise ValueError("wrong batch response")
 
 
-def trace(binary, size, batch):
+def trace(binary, size, batch, *, capacity=None, expected_capacity=None):
     with tempfile.TemporaryDirectory() as tmp, ExitStack() as stack:
         log = Path(tmp) / "calls"
         cmd = [os.getenv("STRACE", "strace"), "-D", "-s", "0", "-o", str(log),
                "-e", "trace=" + ",".join(CALLS), str(binary), "1"]
+        if capacity is not None:
+            cmd.extend(["--receive-capacity", str(capacity)])
         with subprocess.Popen(cmd, stdout=subprocess.PIPE, env=dict(os.environ, LC_ALL="C")) as proc:
             try:
                 if not select([proc.stdout], [], [], 10)[0]:
@@ -103,7 +123,7 @@ def trace(binary, size, batch):
         for _ in range(500):
             lines = log.read_text().splitlines()
             if lines and lines[-1].startswith("+++ killed by SIGTERM"):
-                return analyze(lines, CONNECTIONS, ROUNDS, size, batch)
+                return analyze(lines, CONNECTIONS, ROUNDS, size, batch, expected_capacity)
             time.sleep(.01)
         raise TimeoutError("incomplete trace")
 
@@ -112,14 +132,23 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--binary", type=Path, default=Path("bazel-bin/ws_echo"))
     parser.add_argument("--out", type=Path, default=Path("build/batching.json"))
+    parser.add_argument("--compare-capacities", action="store_true",
+                        help="check default, 8192 and 8256 reads on the same executable")
     args = parser.parse_args()
     binaries = {"ws_echo": args.binary}
     data = dict(kernel=platform.release(), connections=CONNECTIONS, rounds=ROUNDS,
                 sha256=binary_hashes(binaries), rows=[])
-    for size, batch in CASES:
-        row = trace(args.binary, size, batch)
-        data["rows"].append(row)
-        print(size, batch, row["calls"], row["errors"], flush=True)
+    capacities = (None, 8192, 8256) if args.compare_capacities else (None,)
+    cases = [(4096, 1), (4096, 2), (1024, 8)] if args.compare_capacities else CASES
+    for capacity in capacities:
+        for size, batch in cases:
+            expected = (capacity or 8192) if args.compare_capacities else None
+            row = trace(args.binary, size, batch, capacity=capacity, expected_capacity=expected)
+            if args.compare_capacities:
+                row["receive_capacity"] = capacity
+                print(capacity or "default", row["read_requests"], end=" ")
+            data["rows"].append(row)
+            print(size, batch, row["calls"], row["errors"], flush=True)
     check_binaries(binaries, data["sha256"])
     args.out.write_text(json.dumps(data, indent=2) + "\n")
 
