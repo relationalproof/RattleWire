@@ -365,6 +365,40 @@ def streaming_cases(addr):
             expect(s, 136, code.to_bytes(2, "big"))
 
 
+def scalar_windows(addr):
+    # End a full Assembly inside each possible width of scalar, promote
+    # on a continuation and force another empty continuation before FIN.
+    rng = random.Random(1007)
+    with connect(addr) as s:
+        upgrade(s)
+        for scalar in ("é".encode(), "文".encode(), "🌙".encode()):
+            for split in range(1, len(scalar)):
+                prefix = b"a" * (4096 - split)
+                suffix = bytes(rng.randrange(32, 127) for _ in range(65536 - len(prefix) - len(scalar)))
+                body = prefix + scalar + suffix
+                s.sendall(frame(1, body[:4096]) + frame(137, b"before"))
+                expect(s, 138, b"before")
+                s.sendall(frame(0, b"") + frame(0, scalar[split:]) +
+                          frame(138, b"ignored") + frame(137, b"after"))
+                expect(s, 1, prefix)
+                expect(s, 138, b"after")
+                s.sendall(frame(0, suffix) + frame(128, b"") + frame(129, b"reset"))
+                for start in range(len(prefix), len(body), 4096):
+                    op = 128 if start + 4096 >= len(body) else 0
+                    expect(s, op, body[start:start + 4096])
+                expect(s, 129, b"reset")
+
+    # The first continuation makes completion impossible even before FIN.
+    for lead, invalid in [(0xe0, 0x9f), (0xed, 0xa0), (0xf0, 0x8f), (0xf4, 0x90)]:
+        with connect(addr) as s:
+            upgrade(s, frame(1, b"a" * 4095 + bytes([lead])) + frame(137, b"held"))
+            expect(s, 138, b"held")
+            s.sendall(frame(0, bytes([invalid])))
+            expect(s, 1, b"a" * 4095)
+            expect(s, 136, (1007).to_bytes(2, "big"))
+            assert s.recv(1) == b""
+
+
 def blocked_stream(addr):
     # Keep the server's output blocked across many window boundaries.
     # An independent peer must progress while this one withholds reads.
@@ -495,6 +529,7 @@ if __name__ == "__main__":
             websocket_cases(addr)
             fragmented_cases(addr)
             streaming_cases(addr)
+            scalar_windows(addr)
             mixed_streams(addr)
             blocked_stream(addr)
             mixed_messages(addr)
