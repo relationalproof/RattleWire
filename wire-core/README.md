@@ -15,6 +15,8 @@ target and a Host header. The target retains its query string.
   `Err(())` on rejection and `Ok(Some(request))` for one complete request.
   Keep the entire buffer on an incomplete read. A complete header must
   fit in 8,192 bytes. Content-Length and Transfer-Encoding are rejected.
+  Lines must use CRLF. Field names must be HTTP tokens. Duplicate Host,
+  Sec-WebSocket-Key and Sec-WebSocket-Version fields are rejected.
 - Read `request.target`, `request.close` and `request.accept` before
   reusing the input. Advance by `request.consumed`. The suffix can contain
   another request or bytes following an upgrade.
@@ -56,12 +58,10 @@ including any earlier replies. With no overflow, send only the first
 
 ## Verification boundary
 
-[limits.rt](src/limits.rt) has functional contracts for short and extended
-frame lengths, rejection rules and the 4,104-byte maximum encoded client
-frame. The [mutation test](../check_proof.py) checks that a one-byte
-error in the implementation fails the long-frame obligation.
-
-[Direct API tests](../tests/codecs/src/main.rt) and
-[exported parser tests](../tests/wire_test.c) cover additional behavior.
-The project has no complete HTTP or WebSocket conformance proof.
-The joined C host has no end-to-end Rattle verdict.
+The [verification guide](../CONFORMANCE.md) maps the checked contracts
+to executable compatibility tests. The [HTTP scanner](src/scan.rt)
+checks the first header endpoint. [Frame parsing and encoding](src/framing.rt)
+and [both masking paths](src/masking.rt) have functional contracts with
+[AnTT loop invariants](proofs/Invariants.antt). The fast forwarding
+header rewrite, handshake and public wrappers remain outside those
+functional guarantees. The joined C host has no end-to-end verdict.

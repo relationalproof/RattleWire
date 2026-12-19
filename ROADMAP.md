@@ -44,9 +44,12 @@ shutdown are still open.
 
 ## v0.4 · Proofs and protocol compatibility
 
-Extend the existing frame-size proof to parsing bounds, consumption of
-partial input, encoding sizes and mask handling. Build a conformance
-matrix for HTTP/1.1 and WebSocket requirements with positive, negative,
-interoperability and fragmented-input cases. Track unsupported features
-and failures explicitly. Report machine-checked properties separately
-from protocol test results and identify every foreign-code boundary.
+The [compatibility matrix](CONFORMANCE.md) covers the bounded protocol
+subset. It links HTTP scan, frame header, encoding and mask contracts to
+the implementation and lists separate socket and interoperability tests.
+Eight proof mutations guard against accidental loss of these properties.
+
+Open work includes specifying the complete public decode and forwarding
+operations, verifying handshake and close behavior, and testing against a
+broader interoperability suite. Fragmented WebSocket messages, extensions
+and HTTP bodies remain unsupported.

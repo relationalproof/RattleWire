@@ -100,4 +100,4 @@ the experimental epoll or io_uring host, use the
 [host adapter](../wire-runtime/README.md). The handler API does not
 supply TLS, a full close handshake, fragmented messages or asynchronous
 handlers. The [tests](../check_handlers.py) cover behavior on real sockets.
-The existing frame-size proof does not establish full handler correctness.
+The [codec proofs](../CONFORMANCE.md) do not establish handler correctness.

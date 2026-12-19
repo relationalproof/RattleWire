@@ -9,11 +9,11 @@ WebSocket handlers. Run them on [native epoll or a hosted epoll/io_uring
 loop](wire-runtime/README.md). Use [wire-core](wire-core/README.md) when
 your application already owns the event loop and buffers.
 
-**v0.3 scope** · Per-connection state, bodyless HTTP/1.1 GET, WebSocket
+**v0.4 scope** · Per-connection state, bodyless HTTP/1.1 GET, WebSocket
 upgrades and complete text and binary messages. The single-worker C host
-is experimental. Rattle checks the [frame-size contract](wire-core/src/limits.rt).
-Protocol verification remains partial. See the [roadmap](ROADMAP.md)
-for conformance work.
+is experimental. The [compatibility matrix](CONFORMANCE.md) maps each
+checked property to code and tests. Protocol verification remains partial.
+See the [roadmap](ROADMAP.md) for remaining work.
 
 [Quick start](#quick-start) · [Handler API](wire-server/README.md) · [Embedded example](examples/embedded/README.md) · [Tests](#tests) · [Benchmarks](#benchmark-findings) · [Proof scope](#proof-scope)
 
@@ -122,11 +122,13 @@ one operation in flight per descriptor so buffers stay live through
 
 ## Proof scope
 
-The O3 `rattlewire` and `ws_echo` builds check Rattle proofs with fallback disabled. The
-[frame length contract](wire-core/src/limits.rt) specifies the header and mask
-overhead, rejects out-of-range or non-minimal lengths, and bounds the
-input frame size at 4,104 bytes. Protocol conformance, progress under
-load and the socket lifecycle are tested empirically.
+The O3 `rattlewire` and `ws_echo` builds check Rattle proofs with
+fallback disabled. Contracts cover the first HTTP header boundary,
+WebSocket header bounds, exact consumption for a declared length,
+both masking loops and the bytes written by the generic frame encoder.
+The [verification guide](CONFORMANCE.md) describes the scope of each
+proof and the remaining gaps. Handshake calculation, UTF-8 handling,
+application behavior and socket lifetimes are tested empirically.
 
 Joined executables such as `ws_ring` and `handlers_host` have **no end-to-end Rattle verdict**.
 The Linux model excludes io_uring. Build the exported Rattle library separately
@@ -156,7 +158,8 @@ checks above.
 Run `python3 -B check_workers.py bazel-bin/rattlewire` after building the reference server
 to test just the pure Rattle server. For the full suite, install the
 experimental backend dependencies above, Go 1.22+, Python 3.10+ and GCC
-with gcov. The tests also use Linux procfs.
+with gcov. The tests also use Linux procfs. Install Node.js with a global
+WebSocket implementation to include independent WebSocket client tests.
 
 ```sh
 ./test.sh
@@ -164,10 +167,11 @@ with gcov. The tests also use Linux procfs.
 
 | Test | What it checks |
 | --- | --- |
-| [Core API checks](tests/codecs/src/main.rt) | Exercises partial input, custom targets, upgrades, decoding, encoding and output capacity without a socket. |
+| [Core API checks](tests/codecs/src/main.rt) | Checks partial HTTP input, upgrades and 8,423,180 incomplete binary frame prefixes across all supported sizes. Tests exact and short output buffers. |
 | [Transport unit tests](tests/stream_test.c) | Partial writes, in-place replies, leftover input and invalid parser results. Requires 100% line and branch coverage of **`stream.c` only**. |
 | [Parser boundary tests](tests/wire_test.c) | Calls the exported Rattle parser with exact and undersized buffers at every binary payload length. Checks sentinels, an incomplete suffix and in-place replies. |
-| [Proof regression](check_proof.py) | Changing the extended frame overhead from eight bytes to seven in an isolated copy must fail the proof. |
+| [Proof regression](check_proof.py) | Eight targeted mistakes in isolated copies must fail their corresponding proof checks. |
+| [Compatibility tests](check_conformance.py) | Tests HTTP field grammar, the header limit, all 256 first frame bytes, a standard masking example and independent clients across three backends. |
 | [Handler integration](check_handlers.py) | Runs two applications on native epoll and both host loops. Checks state across upgrade, isolation, errors, 8 MiB of ordered output to a slow reader, reset and descriptor reuse. |
 | [Worker integration](check_workers.py) | Both listener strategies with 1, 4 and 16 workers, including descriptor cleanup and epoll registrations. |
 | [Host integration](check_ring.py) | C epoll and io_uring at limits 1, 64 and 256, every binary payload length from 0 through 4,096 bytes, and 256 concurrent connections. |
