@@ -173,6 +173,15 @@ MUTATIONS = [
     ("decoding", "Err(code) => return Err(code)", "Err(code) => return Err(1002)", "clause-error"),
     ("decoding", "let opcode = match h.op", "if h.op == 130 { return Err(1002); } let opcode = match h.op", "clause-exact"),
     ("decoding", "return Err(code);", "return Err(1002);", "rw slice body, grind byte_at"),
+    ("fragments", "if last || e.error_len().is_some()", "if true", "clause-partial"),
+    ("fragments", "if last || e.error_len().is_some()", "if last", "clause-partial"),
+    ("fragments", "if buf.len() < k + 4", "if buf.len() <= k + 4", "clause-accepts"),
+    ("fragments/streaming", "if n < 65536 ||", "if n <= 65536 ||", "clause-accepts"),
+    ("fragments/streaming", "matches!(first, 136 | 137 | 138)", "matches!(first, 136 | 137)", "clause-exact"),
+    ("fragments/streaming", "!self.in_frame() && matches!(first,", "matches!(first,", "clause-exact"),
+    ("fragments/streaming", "if buf.is_empty() {", "if buf.len() <= 1 {", "clause-advances"),
+    ("fragments/streaming", "self.ready = done || (p.used == 4096 && self.remaining != 0);",
+     "self.ready = done;", "clause-capacity"),
 ]
 
 
