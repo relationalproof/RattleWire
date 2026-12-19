@@ -1,0 +1,15 @@
+goos: linux
+goarch: amd64
+cpu: AMD RYZEN AI MAX+ 395 w/ Radeon 8060S
+BenchmarkMask4096/byte         	  160047	      2652 ns/op	1544.50 MB/s
+BenchmarkMask4096/byte         	  130051	      2315 ns/op	1769.49 MB/s
+BenchmarkMask4096/byte         	  168446	      2163 ns/op	1893.69 MB/s
+BenchmarkMask4096/byte         	  174214	      2491 ns/op	1644.11 MB/s
+BenchmarkMask4096/byte         	  180854	      1693 ns/op	2419.51 MB/s
+BenchmarkMask4096/word         	  891891	       503.8 ns/op	8130.24 MB/s
+BenchmarkMask4096/word         	  615228	       503.6 ns/op	8134.08 MB/s
+BenchmarkMask4096/word         	  639640	       527.4 ns/op	7766.00 MB/s
+BenchmarkMask4096/word         	  574112	       623.1 ns/op	6573.64 MB/s
+BenchmarkMask4096/word         	  741172	       451.8 ns/op	9065.38 MB/s
+PASS
+ok  	command-line-arguments	4.106s

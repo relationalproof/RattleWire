@@ -68,3 +68,29 @@ class ProfileTests(unittest.TestCase):
         del self.data["rows"][0]["cpu_ns"]
         with self.assertRaisesRegex(ValueError, "CPU"):
             summarize(self.data)
+
+    def test_runtime_trials_keep_the_server_and_client_controls_separate(self):
+        def read(name):
+            return json.loads(Path("results", name + ".json").read_text())
+
+        control = read("handlers-4k-perf")
+        self.assertEqual(control["sha256"], read("handlers-4k")["sha256"])
+        cursor = read("cursor-perf")
+        initial = read("v03-4k")
+        repeat = read("v03-sched")
+        perf = read("v03-perf")
+        clients = read("v03-clients")
+        word = read("v03-word")
+        for data in (control, cursor, initial, repeat, perf, clients, word):
+            self.assertEqual(len(summarize(data)), len(data["cases"]) * 2)
+        self.assertEqual(initial["sha256"], repeat["sha256"])
+        self.assertEqual(cursor["sha256"]["before"], control["sha256"]["after"])
+        self.assertEqual(perf["sha256"]["before"], cursor["sha256"]["before"])
+        self.assertEqual(perf["sha256"]["after"], initial["sha256"]["after"])
+        self.assertEqual(clients["sha256"]["after"], word["sha256"]["after"])
+        self.assertNotEqual(clients["sha256"]["before"]["load"], clients["sha256"]["after"]["load"])
+        self.assertEqual(word["sha256"]["before"]["load"], word["sha256"]["after"]["load"])
+        for name in ("ws_echo", "ws_ring"):
+            self.assertEqual(clients["sha256"]["before"][name], clients["sha256"]["after"][name])
+            for version in ("before", "after"):
+                self.assertEqual(word["sha256"][version][name], initial["sha256"][version][name])

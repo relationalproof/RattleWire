@@ -178,6 +178,16 @@ backend fails the full suite.
 
 ## Benchmark findings
 
+The [v0.3 runtime study](benchmarks/RUNTIME.md) includes 188 trials.
+With 32 connections, io_uring at a completion limit of 64 led native
+epoll by 15.1% on 64-byte messages and 0.6% on 4 KiB messages. With 512
+live sockets after batch traffic it used 14,260 KiB of RSS versus
+5,828 KiB for native epoll. The v0.3 native server still trailed v0.1
+on 4 KiB throughput and p99 in both unprofiled CPU placements using
+the original load generator. See the raw trials for scheduling variation.
+
+### Earlier handler comparison
+
 The [v0.2 handler comparison](benchmarks/HANDLERS.md) measures the reference
 server before and after adopting the public API. It includes memory snapshots,
 throughput and p99 latency. The longer 4 KiB repeat measured a 6.5%

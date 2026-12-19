@@ -73,3 +73,16 @@ class ComparisonTests(unittest.TestCase):
             path.write_bytes(b"after")
             with self.assertRaisesRegex(RuntimeError, "changed"):
                 check_binaries(paths, hashes)
+
+    def test_runtime_matrix_has_memory_and_cpu_for_every_backend(self):
+        matrix = json.loads(Path("results/v03-bench.json").read_text())
+        clients = json.loads(Path("results/v03-clients.json").read_text())
+        rows = summarize(matrix)
+        self.assertEqual(len(rows), 16)
+        self.assertEqual(len(matrix["rows"]), 64)
+        self.assertEqual(matrix["sha256"]["build/load"], clients["sha256"]["before"]["load"])
+        for row in rows:
+            self.assertGreater(row["cpu_ns"], 0)
+            snapshot = matrix["memory_kib"][row["backend"]]
+            self.assertEqual(snapshot["connections"], 512)
+            self.assertGreater(snapshot["after_batch"]["Rss"], 0)
