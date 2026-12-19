@@ -138,3 +138,18 @@ class ProfileTests(unittest.TestCase):
                 self.assertEqual(int(row["count"]), 1000000)
                 self.assertGreater(int(row["cpu_ns"]), 0)
                 self.assertGreater(int(row["elapsed_ns"]), 0)
+
+    def test_fragmentation_mode_is_checked_for_every_row(self):
+        self.data["fragment_after"] = True
+        with self.assertRaisesRegex(ValueError, "fragmentation"):
+            summarize(self.data)
+        self.data["rows"][1]["fragmented"] = True
+        self.assertEqual(len(summarize(self.data)), 2)
+        self.data["fragment_both"] = True
+        with self.assertRaisesRegex(ValueError, "ambiguous"):
+            summarize(self.data)
+        self.data["fragment_after"] = False
+        with self.assertRaisesRegex(ValueError, "fragmentation"):
+            summarize(self.data)
+        self.data["rows"][0]["fragmented"] = True
+        self.assertEqual(len(summarize(self.data)), 2)
