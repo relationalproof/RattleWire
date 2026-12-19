@@ -16,12 +16,14 @@ use std::time::Instant;
 use lifecycle::{LIMIT, Slot, Timer};
 type Pending = Arc<Mutex<Vec<Slot<TcpStream>>>>;
 
+// Keep the active transfer metadata together before the input array.
+#[repr(C)]
 struct Buffers {
     mode: Mode,
-    input: [u8; 8192],
+    drain_tcp: bool,
     filled: usize,
     tx: Transfer,
-    drain_tcp: bool,
+    input: [u8; 8192],
 }
 
 impl Buffers {
