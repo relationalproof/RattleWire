@@ -153,7 +153,14 @@ backend fails the full suite.
 
 ## Benchmark findings
 
-The reports below measure earlier builds. The [reply buffer comparison](BUFFERS.md) measures user-mode CPU costs,
+The [core extraction benchmark](benchmarks/CORE.md) compares the single-worker
+echo server before and after the library split. The four workloads in the
+repeat without perf showed median throughput changes between −0.7% and
++1.6%. The report also includes the slower profiled run and all raw samples.
+
+### Earlier buffer and scaling measurements
+
+The [reply buffer comparison](BUFFERS.md) measures user-mode CPU costs,
 memory use and throughput with 1, 4 and 8 workers. With 512 WebSockets
 still open after batched traffic, the pure Rattle server used **5,752 KiB**
 of resident memory, down from **10,972 KiB** in the previous build.
