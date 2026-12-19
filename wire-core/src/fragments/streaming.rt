@@ -433,3 +433,44 @@ impl<'a> Chunk<'a> {
         }
     }
 }
+
+impl Stream {
+    /// A chunk callback can initiate Close in the middle of a frame.
+    #[total]
+    pub fn remaining_payload(&self) -> u64
+        ensures count { result ≡ self.now.remaining }
+    {
+        self.remaining
+    }
+}
+
+/// Skip only the current frame, without allocating or unmasking its payload.
+/// During a Close wait we need frame boundaries, not message reassembly.
+#[total]
+pub fn discard(buf: &[u8], remaining: &mut u64) -> Option<usize>
+    ensures bound { (n : ℕ) → result ≡ Some n → n ≤ length buf.now }
+    ensures partial { result ≡ Some 0 → remaining.new ≡ remaining.old }
+    ensures payload {
+        0 < remaining.old → (result ≡ Some (min remaining.old (length buf.now))) ×
+        (remaining.new + min remaining.old (length buf.now) ≡ remaining.old)
+    }
+    ensures header {
+        (n : ℕ) → remaining.old ≡ 0 → result ≡ Some n → 0 < n →
+        specs.Declared buf.now n remaining.new
+    }
+{
+    if *remaining != 0 {
+        let n = (*remaining).min(buf.len() as u64);
+        *remaining -= n;
+        return Some(n as usize);
+    }
+    let kind = if !buf.is_empty() && matches!(buf[0], 0 | 128) { 2 } else { 0 };
+    match header(buf, kind, 0, u64::MAX) {
+        Ok(Some(h)) => {
+            *remaining = h.size;
+            Some(h.head)
+        }
+        Ok(None) => Some(0),
+        Err(_) => None,
+    }
+}

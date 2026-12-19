@@ -71,6 +71,11 @@ pub fn decode(buf: &mut [u8]) -> Result<Option<Frame<'_>>, u16>
     ensures suffix { (f : _) → result ≡ Ok (Some f) → drop f.consumed buf.new ≡ drop f.consumed buf.old }
     ensures text { (f : _) → result ≡ Ok (Some f) → at_byte buf.old 0 ≡ Some 129 → IsUtf8 f.payload.now }
     ensures control_size { (f : _) → result ≡ Ok (Some f) → f.opcode ≡ types.Close → length f.payload.now ≤ 125 }
+    ensures close_layout {
+        (f : _) → result ≡ Ok (Some f) → f.opcode ≡ types.Close →
+        (f.consumed ≡ length f.payload.now + 6) ×
+        (f.payload.now ≡ take (f.consumed - 6) (drop 6 buf.new))
+    }
     ensures close { (f : _) → result ≡ Ok (Some f) → at_byte buf.old 0 ≡ Some 136 → specs.close_payload f.payload.now }
     ensures bytes {
         (f : _) (j : ℕ) → result ≡ Ok (Some f) → j < length f.payload.now →

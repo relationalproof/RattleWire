@@ -9,7 +9,7 @@ MUTATIONS = [
     ("connection", "if pending != 0", "if pending > 1", "clause-drain"),
     ("connection", "Mode::Closing => Step::Disconnect", "Mode::Closing => Step::Read", "clause-terminal"),
     ("connection", "Mode::Open if resume", "Mode::Open if !resume", "clause-frame"),
-    ("connection", "*mode = Mode::Closing;", "*mode = Mode::Open;", "clause-terminal"),
+    ("connection", "*mode = Mode::Closing;\n    if encode", "*mode = Mode::Open;\n    if encode", "clause-terminal"),
     ("connection", "if !matches!(*mode, Mode::Open)", "if false", "clause-once"),
     ("connection", "Opcode::Close, payload", "Opcode::Close, &[]", "clause-echo"),
     ("connection", "1011u16.to_be_bytes()", "1000u16.to_be_bytes()", "clause-reply"),

@@ -2,11 +2,13 @@
 
 use crate::{websocket::{encode, Opcode}, Output};
 ghost { from Rattle.core.specs.Numbers.Bits use big_endian };
+ghost { from native.List use get_elem? as at_byte };
 
 #[derive(Clone, Copy)]
 pub enum Mode {
     Http,
     Open,
+    AwaitClose,
     Closing,
 }
 
@@ -17,6 +19,7 @@ pub enum Step {
     Read,
     Request,
     Frame,
+    PeerClose,
 }
 
 /// Pending writes take precedence even when a stale resume flag is set.
@@ -28,6 +31,12 @@ pub fn next(mode: Mode, pending: usize, resume: bool) -> Step
     ensures read { result ≡ types.Read → (pending ≡ 0) × (mode ≢ types.Closing) × (resume ≡ false) }
     ensures request { result ≡ types.Request → (pending ≡ 0) × (mode ≡ types.Http) × (resume ≡ true) }
     ensures frame { result ≡ types.Frame → (pending ≡ 0) × (mode ≡ types.Open) × (resume ≡ true) }
+    ensures reply_only {
+        mode ≡ types.AwaitClose → pending ≡ 0 → resume ≡ true → result ≡ types.PeerClose
+    }
+    ensures waiting {
+        result ≡ types.PeerClose → (mode ≡ types.AwaitClose) × (pending ≡ 0) × (resume ≡ true)
+    }
     ensures live {
         mode ≢ types.Closing → pending ≡ 0 →
         (result ≢ types.Write) × (result ≢ types.Disconnect)
@@ -38,6 +47,7 @@ pub fn next(mode: Mode, pending: usize, resume: bool) -> Step
     }
     match mode {
         Mode::Closing => Step::Disconnect,
+        Mode::AwaitClose if resume => Step::PeerClose,
         Mode::Http if resume => Step::Request,
         Mode::Open if resume => Step::Frame,
         _ => Step::Read,
@@ -107,4 +117,76 @@ pub fn written(sent: &mut usize, total: usize, n: usize) -> bool
     }
     *sent += n;
     true
+}
+
+/// Local Close only. Peer Close and protocol failures use finish directly.
+#[total]
+pub fn initiate(mode: &mut Mode, out: &mut Output<'_>, code: u16)
+    ensures start {
+        mode.old ≡ types.Open →
+        ((mode.new ≡ types.AwaitClose) ⊎ (mode.new ≡ types.Closing))
+    }
+    ensures started {
+        mode.old ≡ types.Open → out.old.overflow ≡ false →
+        out.old.len + 4 ≤ length out.old.bytes.old → mode.new ≡ types.AwaitClose
+    }
+    ensures queued {
+        mode.new ≡ types.AwaitClose → mode.old ≡ types.Open →
+        (out.old.len < out.new.len) × (out.new.len ≤ length out.old.bytes.old)
+    }
+    ensures unchanged { mode.old ≢ types.Open → (mode.new ≡ mode.old) × (out.new ≡ out.old) }
+    ensures prefix { take out.old.len out.new.bytes.old ≡ take out.old.len out.old.bytes.old }
+{
+    if finish(mode, out, &code.to_be_bytes()) {
+        *mode = Mode::AwaitClose;
+    }
+}
+
+/// Ignore in-flight data at frame boundaries until Close. Malformed
+/// framing terminates the wait without sending another Close.
+#[total]
+pub fn receive_close(mode: &mut Mode, remaining: &mut u64, buf: &mut [u8]) -> usize
+    ensures bound { result ≤ length buf.old }
+    ensures terminal { (mode.new ≡ mode.old) ⊎ (mode.new ≡ types.Closing) }
+    ensures ack {
+        mode.old ≡ types.AwaitClose → remaining.old ≡ 0 → at_byte buf.old 0 ≡ Some 136 →
+        0 < result → (mode.new ≡ types.Closing) × (6 ≤ result) × (result ≤ 131) ×
+        specs.close_payload (take (result - 6) (drop 6 buf.new))
+    }
+    ensures inactive {
+        mode.old ≢ types.AwaitClose → (result ≡ 0) × (mode.new ≡ mode.old) ×
+        (remaining.new ≡ remaining.old) × (buf.new ≡ buf.old)
+    }
+    ensures payload {
+        mode.old ≡ types.AwaitClose → 0 < remaining.old →
+        (mode.new ≡ types.AwaitClose) × (buf.new ≡ buf.old) ×
+        (result + remaining.new ≡ remaining.old) ×
+        ((result ≡ length buf.old) ⊎ (remaining.new ≡ 0))
+    }
+    ensures wait {
+        mode.new ≡ types.AwaitClose → result ≡ 0 →
+        (buf.new ≡ buf.old) × (remaining.new ≡ remaining.old)
+    }
+{
+    if !matches!(*mode, Mode::AwaitClose) || buf.is_empty() {
+        return 0;
+    }
+    if *remaining != 0 || !matches!(buf[0], 136 | 137 | 138) {
+        if let Some(n) = crate::fragments::streaming::discard(buf, remaining) {
+            return n;
+        }
+    } else {
+        match crate::websocket::decode(buf) {
+            Ok(None) => return 0,
+            Ok(Some(frame)) => {
+                if matches!(frame.opcode, Opcode::Close) {
+                    *mode = Mode::Closing;
+                }
+                return frame.consumed;
+            }
+            Err(_) => {}
+        }
+    }
+    *mode = Mode::Closing;
+    0
 }
