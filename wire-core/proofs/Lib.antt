@@ -3,10 +3,10 @@ mod proofs ⦃this_target : ThisTarget⦄ where
 
 from Rattle.wire_core.crate.needs use http-incoming-parse-complete-requires-goal, http-incoming-decide-returns-clause-decision-goal
 from Rattle.wire_core.crate.needs use fields-parse-lines-preserved-goal, fields-parse-returns-clause-summary-goal
-from Rattle.wire_core.specs use Entry, Query, Seen, Line, hostField, versionField, version13, keyField, websocket, connection, closing
+from Rattle.wire_core.specs use Admit, Clean, anyKey, Entry, Query, Seen, Line, hostField, versionField, version13, keyField, websocket, connection, closing
 from std.Logic use ◌↔◌
 from native.List use length
-from Rattle.wire_core.crate.needs use fields-impl-Headers-a-push-returns-clause-effect-goal
+from Rattle.wire_core.crate.needs use fields-impl-Headers-a-push-returns-clause-effect-goal, fields-impl-Headers-a-push-returns-clause-admitted-goal
 from Rattle.wire_core.crate.needs use request-split-returns-clause-exact-goal
 from Rattle.wire_core.crate.needs use fields-line_end-returns-in_err-offset-clause-first-goal, fields-line_end-returns-clause-found-goal, fields-line_end-returns-clause-first-goal
 from Rattle.wire_core.crate.needs use fields-matches_part-returns-clause-exact-goal, fields-has_token-parts-preserved-goal, fields-has_token-returns-then-end-len-clause-complete-goal
@@ -280,7 +280,7 @@ fields-impl-Headers-a-push-returns-clause-effect known ok =
   let parts = known.in_ok-name.field-0
   in let split = known.split-name.ensures.parsed parts known.in_ok-name.is
   in (split.0, parts.1.now, (split.1, split.3),
-    (grind_qf, grind_qf, grind_qf, (λ k. grind_qf), grind_qf, grind_qf, grind_qf))
+    (grind_qf, grind_qf, grind_qf, (λ k. grind_qf), grind_qf, grind_qf, grind_qf, grind_qf))
 
 -- A second description of a field must use the same colon and trim.
 entry_unique : {line : List ℕ} {n m : ℕ} {v w : List ℕ} →
@@ -288,6 +288,14 @@ entry_unique : {line : List ℕ} {n m : ℕ} {v w : List ℕ} →
 entry_unique {line} {n} {m} a b =
   let same : n ≡ m = grind (a.0.1.3 m 58, b.0.1.3 n 58)
   in (same, trim_unique a.1 (rw (← same) at b.1))
+
+pub fields-impl-Headers-a-push-returns-clause-admitted {𝓁} : fields-impl-Headers-a-push-returns-clause-admitted-goal {𝓁}
+fields-impl-Headers-a-push-returns-clause-admitted known =
+  let pair = known.in_ok-name.field-0
+  in let split = known.split-name.ensures.parsed pair known.in_ok-name.is
+  in let entry : Entry known.args.line.now split.0 pair.1.now = (split.1, split.3)
+  in ((λ ok. (split.0, pair.1.now, entry, grind_qf, grind_qf, grind_qf, grind_qf, grind_qf)),
+      λ valid. grind (entry_unique entry valid.2, valid.5, valid.6, valid.7))
 
 -- Every witness in the extended prefix lies either in the old prefix
 -- or on this very line. A second LF cannot intervene.
@@ -324,7 +332,8 @@ fields-parse-lines-preserved known =
      (λ k. advance (keyField k.now) line step.2 (old.3 k) (step.3.3 k)),
      advance websocket line step.2 old.4 step.3.4,
      advance connection line step.2 old.5 step.3.5,
-     advance closing line step.2 old.6 step.3.6))
+     advance closing line step.2 old.6 step.3.6,
+     advance anyKey line step.2 old.7 step.3.7))
 
 pub fields-parse-returns-clause-summary {𝓁} : fields-parse-returns-clause-summary-goal {𝓁}
 fields-parse-returns-clause-summary known h ok =

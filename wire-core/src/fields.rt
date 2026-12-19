@@ -245,6 +245,10 @@ impl<'a> Headers<'a> {
     #[total]
     #[inline]
     fn push(&mut self, line: &'a [u8]) -> Option<()>
+        ensures admitted {
+            result ≢ None ↔ specs.Admit line.now
+              (self.old.host ≢ None) (self.old.version ≢ None) (self.old.key ≢ None)
+        }
         ensures allowed { result ≢ None → specs.Allowed line.now }
         ensures effect {
             result ≢ None → (n : ℕ) × (v : List ℕ) × specs.Entry line.now n v ×

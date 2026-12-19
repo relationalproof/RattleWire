@@ -240,6 +240,8 @@ versionField name _ = isVersion name
 abbrev pub version13 : Query
 version13 name value =
   isVersion name × (length value ≡ 2) × (get_elem? value 0 ≡ Some 49) × (get_elem? value 1 ≡ Some 51)
+abbrev pub anyKey : Query
+anyKey name _ = isKey name
 abbrev pub keyField : List ℕ → Query
 keyField bytes name value = isKey name × (value ≡ bytes)
 abbrev pub websocket : Query
@@ -261,7 +263,8 @@ Effect name v h ver key up conn close h' ver' key' up' conn' close' =
   ((k : RefValue (List ℕ)) → key' ≡ Some k ↔ (key ≡ Some k) ⊎ keyField k.now name v) ×
   (up' ≡ true ↔ (up ≡ true) ⊎ websocket name v) ×
   (conn' ≡ true ↔ (conn ≡ true) ⊎ connection name v) ×
-  (close' ≡ true ↔ (close ≡ true) ⊎ closing name v)
+  (close' ≡ true ↔ (close ≡ true) ⊎ closing name v) ×
+  (key' ≢ none ↔ (key ≢ none) ⊎ anyKey name v)
 
 -- A query is true if it has a witness in the original bytes before
 -- the cursor. This definition never folds a parser state.
@@ -279,7 +282,25 @@ Summary bytes cursor host ver key up conn close =
   ((k : RefValue (List ℕ)) → key ≡ Some k ↔ Seen bytes cursor (keyField k.now)) ×
   (up ≡ true ↔ Seen bytes cursor websocket) ×
   (conn ≡ true ↔ Seen bytes cursor connection) ×
-  (close ≡ true ↔ Seen bytes cursor closing)
+  (close ≡ true ↔ Seen bytes cursor closing) ×
+  (key ≢ none ↔ Seen bytes cursor anyKey)
+
+-- A singleton can occur only when no earlier line supplied it, even
+-- if the second value is byte-for-byte identical to the first.
+abbrev pub Admit : List ℕ → Type 0 → Type 0 → Type 0 → Type 0
+Admit line host ver key =
+  (n : ℕ) × (v : List ℕ) × Entry line n v ×
+  (¬ isTransfer (take n line)) × (¬ isLength (take n line)) ×
+  (isHost (take n line) → (0 < length v) × (¬ host)) ×
+  (isVersion (take n line) → ¬ ver) × (isKey (take n line) → ¬ key)
+
+-- Every line start before the cursor has an LF, a legal field and no
+-- singleton collision with the bytes strictly before that start.
+abbrev pub Clean : List ℕ → ℕ → Type 0
+Clean bytes cursor =
+  (i : ℕ) → LineStart bytes i → i < cursor → (j : ℕ) × Line bytes i j ×
+    Admit (drop i (take j bytes)) (Seen bytes i hostField)
+      (Seen bytes i versionField) (Seen bytes i anyKey)
 
 -- Eligibility is stated directly over the wire bytes. The key stays
 -- encoded, as required by the accept calculation.
