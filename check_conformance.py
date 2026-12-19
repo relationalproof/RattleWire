@@ -8,6 +8,7 @@ import socket
 import subprocess
 import time
 from concurrent.futures import ThreadPoolExecutor
+from itertools import product
 
 from check import expect, frame, headers, receive, server, upgrade
 
@@ -71,6 +72,39 @@ def http_cases(addr):
         assert response.startswith(b"HTTP/1.1 101 ")
         assert b"Sec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=\r\n" in response
         expect(s, 138, b"ready")
+
+
+def field_cases(addr):
+    # A malformed or blocked field anywhere in the block prevents the
+    # upgrade. A later, pipelined request must not get a reply.
+    lines = WS.rstrip(b"\r\n").split(b"\r\n")
+    for bad in (b"CoNtEnT-LeNgTh: 0", b"tRaNsFeR-EnCoDiNg: identity", b": empty",
+                b"X : space", b"MissingColon", b"X: \x0cvalue", b"X: value\x0b",
+                b"X: \x00", b"X: a\nb", b"X: a\rb"):
+        for slot in range(1, len(lines) + 1):
+            request = b"\r\n".join(lines[:slot] + [bad] + lines[slot:])
+            with connect(addr) as s:
+                s.sendall(request + b"\r\n\r\n" + HEALTH + b"\r\n")
+                assert headers(s).startswith(b"HTTP/1.1 400 "), (slot, bad)
+                assert s.recv(1) == b"", (slot, bad)
+
+    # Compare the same list encoded on one line or split over two lines.
+    # The independent oracle works on the chosen items before serialization.
+    choices = (b"", b"\t", b" xx ", b" UpGrAdE\t", b"\tclOSe ", b"WeBsOcKeT",
+               b"xupgrade", b"closed", b"websocket/2", b"up grade")
+    for name, original, needed in ((b"Connection", b"upgrade", b"upgrade"),
+                                    (b"Upgrade", b"websocket", b"websocket")):
+        for left, right in product(choices, repeat=2):
+            words = {item.strip(b" \t").lower() for item in (left, right)}
+            eligible = needed in words and not (name == b"Connection" and b"close" in words)
+            for delimiter in (b",", b"\r\n" + name.swapcase() + b":"):
+                request = WS.replace(name + b": " + original, name + b":" + left + delimiter + right)
+                with connect(addr) as s:
+                    s.sendall(request + b"\r\n")
+                    expected = b"HTTP/1.1 101 " if eligible else b"HTTP/1.1 400 "
+                    assert headers(s).startswith(expected), request
+                    if not eligible:
+                        assert s.recv(1) == b"", request
 
 
 def handshake_cases(addr):
@@ -401,6 +435,7 @@ if __name__ == "__main__":
     for binary, mode in SERVERS:
         with server(binary, workers=mode) as (addr, _):
             http_cases(addr)
+            field_cases(addr)
             handshake_cases(addr)
             websocket_cases(addr)
             fragmented_cases(addr)
