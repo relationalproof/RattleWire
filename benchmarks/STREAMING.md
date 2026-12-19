@@ -159,3 +159,47 @@ python3 -B compare.py --baseline build/stream/7ae1dcb --candidate build/stream/e
 python3 -B -m benchmarks.streaming
 python3 -B compare.py --report results/fragment-proof.json
 ```
+
+## Checked handler handoff
+
+These [first trials](../results/callback-proof.json) and the
+[repeat with hardware counters](../results/callback-repeat.json)
+compare [d1a0d29](https://github.com/relationalproof/RattleWire/tree/d1a0d29)
+with [548ccf6](https://github.com/relationalproof/RattleWire/tree/548ccf6).
+The same native binaries and load generator were used for both runs.
+Each of six pairs per size alternated build order. The client checked
+every reply on 32 persistent connections with two equal masked fragments
+per message and 1.5 seconds of timed work per process. The 4 KiB case
+uses whole binary forwarding. The 64 KiB case invokes the chunk callback.
+
+| Worker CPU | Payload | Median replies/s before → after | Faster pairs | Median worker CPU ns/reply before → after |
+| --- | --- | ---: | ---: | ---: |
+| 10 | 4 KiB | 345,735 → 446,350 | 4/6 | 1,350 → 1,341 |
+| 10 | 64 KiB | 43,029 → 33,425 | 2/6 | 13,548 → 14,122 |
+| 2 | 4 KiB | 454,474 → 452,833 | 3/6 | 1,341 → 1,343 |
+| 2 | 64 KiB | 45,646 → 45,745 | 4/6 | 14,250 → 14,203 |
+
+On CPU 10, median time waiting in the run queue per 64 KiB reply
+rose from 1,144 ns to 8,881 ns. On CPU 2 it went from 32 ns to 11 ns.
+The large rate changes on CPU 10 did not recur. On CPU 2 throughput
+changed by −0.4% at 4 KiB and +0.2% at 64 KiB. User instructions per
+reply increased from 1,922 to 1,971 and from 26,215 to 27,011,
+respectively. The new checks add no per-peer counters. Both versions
+held at 8,432 KiB RSS during the separate 512-peer streaming check.
+
+To repeat the workloads, build the two revisions in the directories
+shown below using the earlier worktree instructions. The standard
+runner alternates starting order by case and round. The archived runs
+started both sizes with the same build each round and sampled streaming
+memory separately.
+
+```sh
+python3 -B compare.py --baseline build/stream/d1a0d29 --candidate build/stream/548ccf6 \
+  --fragment-both --first-cpu 10 --clients 11-15 --connections 32 \
+  --rounds 6 --seconds 1.5 --case 4096 1 --case 65536 1 --out build/callback.json
+python3 -B compare.py --baseline build/stream/d1a0d29 --candidate build/stream/548ccf6 \
+  --fragment-both --first-cpu 2 --clients 3-7 --connections 32 --perf \
+  --rounds 6 --seconds 1.5 --case 4096 1 --case 65536 1 --out build/callback-perf.json
+python3 -B compare.py --report results/callback-proof.json
+python3 -B compare.py --report results/callback-repeat.json
+```
