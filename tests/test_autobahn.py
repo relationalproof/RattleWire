@@ -4,7 +4,7 @@ from collections import Counter
 from contextlib import redirect_stdout
 from io import StringIO
 
-from check_autobahn import BACKENDS, BASELINE, COUNT, GROUPS, IMAGE, compare, verdicts
+from check_autobahn import BACKENDS, BASELINE, COUNT, GROUPS, IMAGE, compare, repetitions, verdicts
 
 
 class AutobahnTests(unittest.TestCase):
@@ -34,6 +34,18 @@ class AutobahnTests(unittest.TestCase):
             verdicts(reports)
         with self.assertRaises(ValueError):
             compare({}, self.cases)
+
+    def test_repeated_case_keeps_every_verdict(self):
+        agents = [name for backend in BACKENDS for name in repetitions(backend, 3)]
+        self.assertEqual(len(set(agents)), 9)
+        reports = {name: {"3.4": dict(behavior="OK", behaviorClose="OK")} for name in agents}
+        reports["uring-2"]["3.4"]["behavior"] = "NON-STRICT"
+        results = verdicts(reports, agents, 1)
+        with redirect_stdout(StringIO()):
+            self.assertEqual(compare(results["uring-2"], {"3.4": self.cases["3.4"]}), ["3.4"])
+        del reports["uring-2"]
+        with self.assertRaises(ValueError):
+            verdicts(reports, agents, 1)
 
     def test_close_regression_and_strict_improvement(self):
         changed = dict(self.cases)
