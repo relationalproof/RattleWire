@@ -399,7 +399,7 @@ The HTTP acceptance proof covers the bounded GET grammar above.
 The final-frame decoder has the exact result contract above.
 The per-call contracts and conservation theorems do not yet establish
 that the outer server loop delivers every legal fragmented message.
-Digest equivalence and the connection lifecycle also remain open.
+Digest equivalence and composition across a complete connection remain open.
 The native executable has a Rattle verdict with fallback disabled.
 Joined C executables have no end-to-end verdict. See
 [transport ownership](wire-runtime/README.md).
@@ -431,11 +431,51 @@ This theorem assumes a linked chain. It does not show that every socket
 event produces such a chain, that a peer eventually reads, or that the
 kernel delivers acknowledged bytes to the application. An input rewrite
 between dispatches needs its own justification. The C host, syscall
-results, poll registration, handler lifetime and descriptor reuse remain
-outside the proof. The [native transfer test](tests/transfer/src/main.rt)
+results and actual poll registration remain outside the proof. The native
+slot and session guarantees below apply at the boundaries of those operations. The [native transfer test](tests/transfer/src/main.rt)
 exercises every split of a full 16 KiB scratch reply. The
 [host test](tests/stream_test.c) injects consecutive continuations,
 partial writes and invalid replies.
+
+## Native connection lifetime
+
+A numeric descriptor can name a different client after a close. The
+[native loop](wire-runtime/src/lib.rt) assigns a fresh registration key
+on accept. A delayed readiness event, worker handoff or timer has to
+match that key before it can borrow or remove a client. The same key
+survives switches between read and write interest.
+
+The [checked implementation](wire-runtime/src/lifecycle.rt) covers four
+parts of the lifecycle.
+
+| Operation | Guarantee |
+| --- | --- |
+| Issue and encode | The key increases with each successful issue by one acceptor. Its low twelve bits recover the slot index. The eight data bytes preserve the key and the mask selects read or write. Decoding reads only the selected event in the 64-entry array. |
+| Claim and retire | Insert requires an empty slot and a strictly newer key. A mismatch leaves the slot unchanged. A matching removal returns its previous contents and leaves the key recorded in an empty slot. |
+| Acquire and recycle | Detach returns the previous peer and leaves no handler in the session. Fresh allocation and reattachment both install the supplied handler with no assembly, zero discard count, HTTP mode, no visible input, no pending write or resume and no TCP drain. |
+| Wait and expire | A peer Close wait or TCP drain requires drained output. Continued waiting keeps the original deadline. An early timeout check returns exactly the remaining milliseconds without modifying the slot. At 500 ms or later only a matching key can claim a client for shutdown. |
+
+The [lifetime theorem](wire-runtime/proofs/Lifetime.antt) links the four
+slot methods through the smallest key still eligible to access that
+slot. For an occupied slot this is the current key. For an empty one
+it is the last key plus one. Each call preserves or raises this bound.
+Removal of a present value raises it strictly past the retired key.
+Induction rules out a later grant to that key across any finite chain
+of operations on the same slot. A handoff retires the inbox entry and
+installs the same key in a **different** worker slot.
+
+This proof assumes linked calls on one slot. It leaves the association
+between slots, Linux event delivery, locking, timer queue ordering,
+elapsed time, application constructors and destructor behavior to the
+caller. It does not prove exactly-once delivery across the whole server.
+The C host has its own completion and descriptor lifetime rules.
+
+The [slot tests](tests/transfer/src/lifecycle.rt) cover all 4,096 indices,
+all 64 event positions, key exhaustion, 1,024 reuses of one descriptor
+and the expiry boundary. The [native socket test](check_handlers.py)
+observes the registration data in Linux fdinfo. It checks a cancelled
+Close wait, a new client surviving the old deadline, an actual timeout
+and a disconnect during assembly on the same numeric descriptor.
 
 ## Compatibility matrix
 
@@ -479,7 +519,7 @@ rechecked in a separate build. Increase concurrency only if memory allows.
 
 For a focused run, select modules by their names in the mutation list.
 For example, the following command runs 33 boundary, masking and codec
-checks. Omitting `--modules` runs all 180 cases.
+checks. Omitting `--modules` runs all 200 cases.
 
 ```sh
 python3 -B check_proof.py --jobs 4 --modules limits scan framing codec decoding websocket masking
@@ -493,7 +533,7 @@ a payload byte as a control opcode.
 python3 -B check_proof.py --jobs 4 --modules fragments fragments/streaming fragments/streaming/dispatch proofs/Stream.antt
 ```
 
-The following 22 checks cover the linear visitor and the server handoff.
+The following 23 checks cover the linear visitor, handler handoff and peer initialization.
 Each isolated copy targets the corresponding core or server library.
 
 ```sh
@@ -504,6 +544,13 @@ These 20 changes target native buffer transitions and the finite-chain proof.
 
 ```sh
 python3 -B check_proof.py --jobs 4 --modules transfer proofs/Drain.antt
+```
+
+The lifecycle group has 19 changes, including a stale grant in the
+inductive proof. Peer initialization is checked by the handoff group.
+
+```sh
+python3 -B check_proof.py --jobs 4 --modules lifecycle proofs/Lifetime.antt
 ```
 
 `python3 -B check_conformance.py` runs the compatibility cases against

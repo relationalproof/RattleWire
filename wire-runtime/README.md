@@ -120,3 +120,20 @@ See [native backpressure](../CONFORMANCE.md#native-backpressure) for
 the checked transitions and the assumptions behind byte conservation.
 Run the deterministic short-write test with
 `./bazelw run //tests/transfer:transfer_checks`.
+
+## Native registration keys
+
+On Linux x86-64, epoll carries a 64-bit key in each event. Zero denotes
+the listener. For clients, the low 12 bits are the descriptor and the
+upper 52 bits are a serial number. Each listener owns its serial counter.
+Round-robin workers share one issuer. With reuseport each listener and
+its worker have a separate epoll instance. Keys are local to that scope.
+
+Each accept consumes a new serial, including registrations that later
+fail. Exhausting all 2⁵² − 1 serials ends that accept loop with an I/O
+error before the next registration can wrap. The descriptor limit
+remains 4,096. An empty slot remembers its last key. Both timer expiry
+and worker handoff take ownership only when the key matches.
+
+See [native connection lifetime](../CONFORMANCE.md#native-connection-lifetime)
+for the proof and its assumptions.

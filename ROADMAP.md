@@ -51,7 +51,7 @@ The [single-frame decoder](CONFORMANCE.md#final-websocket-frame-decoding)
 has two-way contracts for success, incomplete input and each error code.
 A separate proof allows any suffix after the first complete frame.
 Encoding and binary forwarding carry contracts for payload and buffer
-handling. The regression suite checks 180 targeted changes against
+handling. The regression suite checks 200 targeted changes against
 specific proof and type diagnostics.
 
 [Autobahn groups 1–7](AUTOBAHN.md) cover bounded reassembly and
@@ -78,8 +78,11 @@ acceptance, rejection and incomplete input in both directions for our
 bounded GET grammar. The field proof establishes singleton uniqueness
 by byte position. Remaining work includes functional equivalence of the
 accept calculation and linking the protocol dispatcher, handler state
-and buffer transitions across an entire connection, including errors,
-shutdown and descriptor reuse.
+and buffer transitions across an entire connection. The
+[native lifetime proof](CONFORMANCE.md#native-connection-lifetime)
+excludes stale grants after retirement within one slot. Linking the
+acceptor inbox to worker ownership, timer queue ordering and actual
+shutdown remains open.
 All three event loops bound the peer Close wait and the separate TCP drain.
 Continue monitoring [case 3.4](AUTOBAHN.md#case-34-during-dispatcher-testing)
 under varied scheduling and network delays.
