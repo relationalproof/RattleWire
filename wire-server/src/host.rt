@@ -12,19 +12,26 @@ pub struct Reply {
     more: usize,
 }
 
+struct Table<H> {
+    slots: Vec<Option<Box<Peer<H>>>>,
+    spare: Option<Box<wire_echo::Assembly>>,
+}
+
 pub struct Sessions<H> {
-    slots: Mutex<Vec<Option<Box<Peer<H>>>>>,
+    table: Mutex<Option<Box<Table<H>>>>,
 }
 
 impl<H: HttpHandler + WebSocketHandler + Default> Sessions<H> {
     pub const fn new() -> Self {
-        Self { slots: Mutex::new(Vec::new()) }
+        Self { table: Mutex::new(None) }
     }
 
     pub fn disconnect(&self, fd: usize) {
-        let mut slots = self.slots.lock().unwrap();
-        if fd < slots.len() {
-            slots[fd] = None;
+        let mut table = self.table.lock().unwrap();
+        if let Some(table) = table.as_mut() {
+            if fd < table.slots.len() {
+                table.slots[fd] = None;
+            }
         }
     }
 
@@ -37,7 +44,11 @@ impl<H: HttpHandler + WebSocketHandler + Default> Sessions<H> {
         if fd >= 4096 {
             return Reply { used: 0, offset: 0, length: 0, mode: 2, more: 0 };
         }
-        let mut slots = self.slots.lock().unwrap();
+        let mut table = self.table.lock().unwrap();
+        if table.is_none() {
+            *table = Some(Box::new(Table { slots: Vec::new(), spare: None }));
+        }
+        let Table { slots, spare } = &mut **table.as_mut().unwrap();
         while fd >= slots.len() {
             slots.push(None);
         }
@@ -47,7 +58,7 @@ impl<H: HttpHandler + WebSocketHandler + Default> Sessions<H> {
         let peer = slots[fd].as_mut().unwrap();
         let mut queue = Output::new(output);
         let (used, inline, more) = wire_echo::dispatch(
-            &mut **peer, &mut mode, input, &mut queue,
+            &mut **peer, spare, &mut mode, input, &mut queue,
         );
         let next = match mode {
             Mode::Http => 0,

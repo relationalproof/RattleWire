@@ -175,6 +175,13 @@ fn fragmented() {
     assert!(matches!(op, Opcode::Text) && bytes == &[0xf0, 0x9f, 0x91, 0x8b]);
     assert!(matches!(a.consume(&first), Err(1002)));
 
+    a.reset();
+    assert!(a.message().is_none() && !a.in_frame());
+    assert!(a.consume(&[2, 128, 1, 2, 3, 4]).unwrap() == 6);
+    assert!(a.consume(&[128, 128, 9, 8, 7, 6]).unwrap() == 6);
+    let (op, bytes) = a.message().unwrap();
+    assert!(matches!(op, Opcode::Binary) && bytes.is_empty());
+
     let mut data = [0u8; 4104];
     data[..8].copy_from_slice(&[2, 254, 16, 0, 31, 9, 17, 3]);
     for i in 0usize..4096 {

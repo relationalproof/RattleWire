@@ -28,6 +28,7 @@ impl Buffers {
     fn ready<H: HttpHandler + WebSocketHandler>(
         &mut self,
         peer: &mut protocol::Peer<H>,
+        spare: &mut Option<Box<protocol::Assembly>>,
         socket: &mut TcpStream,
         ep: u32,
         fd: u32,
@@ -61,6 +62,7 @@ impl Buffers {
                 let mut out = protocol::Output::new(scratch);
                 let (used, start, more) = protocol::dispatch(
                     peer,
+                    spare,
                     &mut self.mode,
                     &mut self.input[..self.filled],
                     &mut out,
@@ -215,6 +217,7 @@ fn serve<H: HttpHandler + WebSocketHandler + Default>(ep: u32, pending: Option<P
     for _ in 0..LIMIT {
         slots.push(None);
     }
+    let mut spare = None;
     let mut scratch = [0u8; protocol::OUTPUT_SIZE];
     let mut events = [0u8; 768];
     loop {
@@ -247,7 +250,7 @@ fn serve<H: HttpHandler + WebSocketHandler + Default>(ep: u32, pending: Option<P
             }
             let session = client.session.as_mut().unwrap();
             if !session.buffers.ready(
-                session.peer.as_mut().unwrap(), &mut client.socket, ep, fd, &mut scratch,
+                session.peer.as_mut().unwrap(), &mut spare, &mut client.socket, ep, fd, &mut scratch,
             ) {
                 if pool.len() < 32 && session.buffers.output.capacity() <= protocol::OUTPUT_SIZE {
                     session.peer = None;

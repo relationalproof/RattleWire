@@ -3,7 +3,9 @@
 mod handlers;
 
 pub use handlers::{Action, Echo, HttpHandler, Message, Request, Response, WebSocketHandler};
-use wire_core::fragments::Assembly;
+// Each event loop retains at most one idle allocation. A peer owns
+// its assembly exclusively until delivery or disconnect.
+pub use wire_core::fragments::Assembly;
 use wire_core::http;
 use wire_core::websocket::{self, Opcode};
 pub use wire_core::Output;
@@ -81,6 +83,7 @@ fn close(mode: &mut Mode, out: &mut Output<'_>, code: u16) -> usize {
 #[inline(always)]
 fn frame<H: WebSocketHandler>(
     peer: &mut Peer<H>,
+    spare: &mut Option<Box<Assembly>>,
     mode: &mut Mode,
     buf: &mut [u8],
     out: &mut Output<'_>,
@@ -89,10 +92,10 @@ fn frame<H: WebSocketHandler>(
     // A control opcode is meaningful only at a frame boundary.
     if let Some(parts) = &peer.fragments {
         if parts.in_frame() || !matches!(buf[0], 136 | 137 | 138) {
-            return fragment(peer, mode, buf, out);
+            return fragment(peer, spare, mode, buf, out);
         }
     } else if matches!(buf[0], 1 | 2) {
-        return fragment(peer, mode, buf, out);
+        return fragment(peer, spare, mode, buf, out);
     }
     let handler = &mut peer.handler;
     if buf[0] == 130 && handler.forward_binary() {
@@ -149,12 +152,16 @@ fn deliver<H: WebSocketHandler>(
 
 fn fragment<H: WebSocketHandler>(
     peer: &mut Peer<H>,
+    spare: &mut Option<Box<Assembly>>,
     mode: &mut Mode,
     buf: &[u8],
     out: &mut Output<'_>,
 ) -> usize {
     if peer.fragments.is_none() {
-        peer.fragments = Some(Box::new(Assembly::new()));
+        peer.fragments = match spare.take() {
+            Some(parts) => Some(parts),
+            None => Some(Box::new(Assembly::new())),
+        };
     }
     let parts = peer.fragments.as_mut().unwrap();
     let n = match parts.consume(buf) {
@@ -177,7 +184,8 @@ fn fragment<H: WebSocketHandler>(
         Opcode::Binary => deliver(&mut peer.handler, mode, Message::Binary(bytes), out, n),
         _ => return close(mode, out, 1002),
     };
-    peer.fragments = None;
+    parts.reset();
+    *spare = peer.fragments.take();
     used
 }
 
@@ -189,6 +197,7 @@ const RESPONSE_ROOM: usize = 4096 + 256;
 #[inline(always)]
 pub fn dispatch<H: HttpHandler + WebSocketHandler>(
     peer: &mut Peer<H>,
+    spare: &mut Option<Box<Assembly>>,
     mode: &mut Mode,
     buf: &mut [u8],
     out: &mut Output<'_>,
@@ -201,7 +210,7 @@ pub fn dispatch<H: HttpHandler + WebSocketHandler>(
         }
         let n = match *mode {
             Mode::Http => http_request(&mut peer.handler, mode, &buf[used..], out),
-            Mode::Open => frame(peer, mode, &mut buf[used..], out, &mut inline),
+            Mode::Open => frame(peer, spare, mode, &mut buf[used..], out, &mut inline),
             Mode::Closing => break,
         };
         if out.overflowed() {

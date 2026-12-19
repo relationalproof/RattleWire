@@ -210,6 +210,23 @@ impl Assembly {
         }
     }
 
+    /// Reuse storage after delivery. No bytes are exposed until the next
+    /// message has overwritten its entire visible prefix.
+    #[total]
+    pub fn reset(&mut self)
+        ensures idle {
+            (self.new.kind ≡ 0) × (self.new.used ≡ 0) × (self.new.end ≡ 0) ×
+            (self.new.checked ≡ 0) × (self.new.last ≡ false)
+        }
+    {
+        self.kind = 0;
+        self.used = 0;
+        self.end = 0;
+        self.checked = 0;
+        self.last = false;
+        self.key = [0; 4];
+    }
+
     /// While true, the next byte is payload even if it looks like an opcode.
     #[total]
     pub fn in_frame(&self) -> bool
