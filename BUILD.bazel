@@ -37,3 +37,19 @@ rattle_join(
     o3 = True,
     tags = ["manual"],
 )
+
+cc_binary(
+    name = "wire_test_image",
+    srcs = ["tests/wire_test.c", "wire.h"],
+    copts = ["-Wall", "-Wextra", "-Werror", "-UNDEBUG"],
+    tags = ["manual"],
+    deps = [":wire_exports"],
+)
+
+rattle_join(
+    name = "wire_test",
+    crate = ":ws_wire",
+    image = ":wire_test_image",
+    o3 = True,
+    tags = ["manual"],
+)
