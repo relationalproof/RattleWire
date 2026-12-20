@@ -1,0 +1,4000 @@
+{
+  "stage": "limits128",
+  "driver": "pinned",
+  "connections": 128,
+  "seconds": 2,
+  "placement": {
+    "mode": "require",
+    "selected": [
+      3,
+      1,
+      4,
+      5,
+      6
+    ],
+    "siblings": [
+      9,
+      11,
+      12,
+      13,
+      14
+    ],
+    "unisolated": []
+  },
+  "kernel": "7.2.5-3-omarchy",
+  "sha256": {
+    "bazel-bin/ws_echo": "67d13c9ea8ad2a0a159cb11ddaf16ee831176ee3a0038017ba1b50f1126fa557",
+    "bazel-bin/ws_ring": "c5147f088b92bae96463f452c5d8ae77a96e378b01bbf8047291383a1832a76c",
+    "build/load": "fca58e33504fe412917656357671a593303e0ae5ddf3db339422521ad8bc54b4"
+  },
+  "rows": [
+    {
+      "batch": 1,
+      "fragmented": false,
+      "batches": 361296,
+      "count": 361296,
+      "elapsed": 2.000897383,
+      "rps": 180566.98113038615,
+      "warmup_count": 64027,
+      "client_cpu_ns": 3230289000,
+      "shards": [
+        {
+          "count": 90324,
+          "warmup_count": 16007,
+          "client_cpu_ns": 827115000,
+          "elapsed": 2.000716585
+        },
+        {
+          "count": 90319,
+          "warmup_count": 16004,
+          "client_cpu_ns": 743496000,
+          "elapsed": 2.000737023
+        },
+        {
+          "count": 90326,
+          "warmup_count": 16008,
+          "client_cpu_ns": 829016000,
+          "elapsed": 2.000725302
+        },
+        {
+          "count": 90327,
+          "warmup_count": 16008,
+          "client_cpu_ns": 830662000,
+          "elapsed": 2.000727135
+        }
+      ],
+      "p50_us": 708.863,
+      "p95_us": 745.211,
+      "p99_us": 770.187,
+      "cpu_ns": 1454233902,
+      "runqueue_ns": 50675,
+      "worker_ticks": {
+        "user": 15,
+        "nice": 0,
+        "system": 131,
+        "irq": 0,
+        "softirq": 90,
+        "steal": 0,
+        "rest": 0
+      },
+      "trial": 1,
+      "size": 64,
+      "backend": "ring1",
+      "width": 4,
+      "sibling_activity": {
+        "9": 0.0,
+        "11": 0.0,
+        "12": 0.0,
+        "13": 0.0,
+        "14": 0.0
+      },
+      "sibling_busy": 0.0
+    },
+    {
+      "batch": 1,
+      "fragmented": false,
+      "batches": 395201,
+      "count": 395201,
+      "elapsed": 2.000833104,
+      "rps": 197518.22338901088,
+      "warmup_count": 69325,
+      "client_cpu_ns": 3473056000,
+      "shards": [
+        {
+          "count": 98798,
+          "warmup_count": 17334,
+          "client_cpu_ns": 895309000,
+          "elapsed": 2.000678416
+        },
+        {
+          "count": 98798,
+          "warmup_count": 17334,
+          "client_cpu_ns": 905580000,
+          "elapsed": 2.000673767
+        },
+        {
+          "count": 98808,
+          "warmup_count": 17323,
+          "client_cpu_ns": 779127000,
+          "elapsed": 2.000668227
+        },
+        {
+          "count": 98797,
+          "warmup_count": 17334,
+          "client_cpu_ns": 893040000,
+          "elapsed": 2.000622521
+        }
+      ],
+      "p50_us": 647.788,
+      "p95_us": 682.063,
+      "p99_us": 699.284,
+      "cpu_ns": 1384966218,
+      "runqueue_ns": 56204,
+      "worker_ticks": {
+        "user": 9,
+        "nice": 0,
+        "system": 129,
+        "irq": 1,
+        "softirq": 96,
+        "steal": 0,
+        "rest": 0
+      },
+      "trial": 1,
+      "size": 64,
+      "backend": "ring2",
+      "width": 4,
+      "sibling_activity": {
+        "9": 0.0,
+        "11": 0.0,
+        "12": 0.0,
+        "13": 0.0,
+        "14": 0.0
+      },
+      "sibling_busy": 0.0
+    },
+    {
+      "batch": 1,
+      "fragmented": false,
+      "batches": 447146,
+      "count": 447146,
+      "elapsed": 2.0006996679999998,
+      "rps": 223494.81391526878,
+      "warmup_count": 78138,
+      "client_cpu_ns": 3628329000,
+      "shards": [
+        {
+          "count": 111789,
+          "warmup_count": 19533,
+          "client_cpu_ns": 930631000,
+          "elapsed": 2.000590325
+        },
+        {
+          "count": 111789,
+          "warmup_count": 19529,
+          "client_cpu_ns": 927536000,
+          "elapsed": 2.000597318
+        },
+        {
+          "count": 111785,
+          "warmup_count": 19544,
+          "client_cpu_ns": 917364000,
+          "elapsed": 2.000531304
+        },
+        {
+          "count": 111783,
+          "warmup_count": 19532,
+          "client_cpu_ns": 852798000,
+          "elapsed": 2.000597899
+        }
+      ],
+      "p50_us": 572.879,
+      "p95_us": 600.801,
+      "p99_us": 618.494,
+      "cpu_ns": 1291629356,
+      "runqueue_ns": 52819,
+      "worker_ticks": {
+        "user": 2,
+        "nice": 0,
+        "system": 127,
+        "irq": 0,
+        "softirq": 105,
+        "steal": 0,
+        "rest": 0
+      },
+      "trial": 1,
+      "size": 64,
+      "backend": "ring128",
+      "width": 4,
+      "sibling_activity": {
+        "9": 0.0,
+        "11": 0.0,
+        "12": 0.0,
+        "13": 0.0,
+        "14": 0.0
+      },
+      "sibling_busy": 0.0
+    },
+    {
+      "batch": 1,
+      "fragmented": false,
+      "batches": 417096,
+      "count": 417096,
+      "elapsed": 2.000794648,
+      "rps": 208465.17178408607,
+      "warmup_count": 73364,
+      "client_cpu_ns": 3337405000,
+      "shards": [
+        {
+          "count": 104281,
+          "warmup_count": 18338,
+          "client_cpu_ns": 808451000,
+          "elapsed": 2.000670245
+        },
+        {
+          "count": 104268,
+          "warmup_count": 18340,
+          "client_cpu_ns": 861459000,
+          "elapsed": 2.000674403
+        },
+        {
+          "count": 104272,
+          "warmup_count": 18340,
+          "client_cpu_ns": 868120000,
+          "elapsed": 2.00067801
+        },
+        {
+          "count": 104275,
+          "warmup_count": 18346,
+          "client_cpu_ns": 799375000,
+          "elapsed": 2.000635791
+        }
+      ],
+      "p50_us": 614.216,
+      "p95_us": 645.395,
+      "p99_us": 663.348,
+      "cpu_ns": 1345356647,
+      "runqueue_ns": 36309,
+      "worker_ticks": {
+        "user": 6,
+        "nice": 0,
+        "system": 129,
+        "irq": 1,
+        "softirq": 100,
+        "steal": 0,
+        "rest": 0
+      },
+      "trial": 1,
+      "size": 64,
+      "backend": "ring4",
+      "width": 4,
+      "sibling_activity": {
+        "9": 0.0,
+        "11": 0.0,
+        "12": 0.0,
+        "13": 0.0,
+        "14": 0.0
+      },
+      "sibling_busy": 0.0
+    },
+    {
+      "batch": 1,
+      "fragmented": false,
+      "batches": 444269,
+      "count": 444269,
+      "elapsed": 2.0007690019999997,
+      "rps": 222049.12189058398,
+      "warmup_count": 78207,
+      "client_cpu_ns": 3815658000,
+      "shards": [
+        {
+          "count": 111065,
+          "warmup_count": 19550,
+          "client_cpu_ns": 966872000,
+          "elapsed": 2.000610807
+        },
+        {
+          "count": 111066,
+          "warmup_count": 19552,
+          "client_cpu_ns": 968004000,
+          "elapsed": 2.000637106
+        },
+        {
+          "count": 111071,
+          "warmup_count": 19557,
+          "client_cpu_ns": 908760000,
+          "elapsed": 2.000631976
+        },
+        {
+          "count": 111067,
+          "warmup_count": 19548,
+          "client_cpu_ns": 972022000,
+          "elapsed": 2.000637868
+        }
+      ],
+      "p50_us": 576.425,
+      "p95_us": 605.36,
+      "p99_us": 622.482,
+      "cpu_ns": 1289308265,
+      "runqueue_ns": 71405,
+      "worker_ticks": {
+        "user": 2,
+        "nice": 0,
+        "system": 128,
+        "irq": 0,
+        "softirq": 105,
+        "steal": 0,
+        "rest": 0
+      },
+      "trial": 1,
+      "size": 64,
+      "backend": "ring64",
+      "width": 4,
+      "sibling_activity": {
+        "9": 0.0,
+        "11": 0.0,
+        "12": 0.0,
+        "13": 0.0,
+        "14": 0.0
+      },
+      "sibling_busy": 0.0
+    },
+    {
+      "batch": 1,
+      "fragmented": false,
+      "batches": 429758,
+      "count": 429758,
+      "elapsed": 2.000724922,
+      "rps": 214801.14296292054,
+      "warmup_count": 75585,
+      "client_cpu_ns": 3876440000,
+      "shards": [
+        {
+          "count": 107439,
+          "warmup_count": 18896,
+          "client_cpu_ns": 966975000,
+          "elapsed": 2.000583669
+        },
+        {
+          "count": 107440,
+          "warmup_count": 18896,
+          "client_cpu_ns": 975800000,
+          "elapsed": 2.000585893
+        },
+        {
+          "count": 107440,
+          "warmup_count": 18896,
+          "client_cpu_ns": 964530000,
+          "elapsed": 2.000587797
+        },
+        {
+          "count": 107439,
+          "warmup_count": 18897,
+          "client_cpu_ns": 969135000,
+          "elapsed": 2.000572418
+        }
+      ],
+      "p50_us": 596.493,
+      "p95_us": 620.919,
+      "p99_us": 639.704,
+      "cpu_ns": 1315660346,
+      "runqueue_ns": 56456,
+      "worker_ticks": {
+        "user": 4,
+        "nice": 0,
+        "system": 127,
+        "irq": 1,
+        "softirq": 103,
+        "steal": 0,
+        "rest": 0
+      },
+      "trial": 1,
+      "size": 64,
+      "backend": "ring8",
+      "width": 4,
+      "sibling_activity": {
+        "9": 0.0,
+        "11": 0.0,
+        "12": 0.0,
+        "13": 0.0,
+        "14": 0.0
+      },
+      "sibling_busy": 0.0
+    },
+    {
+      "batch": 1,
+      "fragmented": false,
+      "batches": 443423,
+      "count": 443423,
+      "elapsed": 2.0007298529999997,
+      "rps": 221630.62111314439,
+      "warmup_count": 77887,
+      "client_cpu_ns": 3828981000,
+      "shards": [
+        {
+          "count": 110855,
+          "warmup_count": 19477,
+          "client_cpu_ns": 955544000,
+          "elapsed": 2.000615921
+        },
+        {
+          "count": 110856,
+          "warmup_count": 19464,
+          "client_cpu_ns": 953916000,
+          "elapsed": 2.000623946
+        },
+        {
+          "count": 110855,
+          "warmup_count": 19478,
+          "client_cpu_ns": 958148000,
+          "elapsed": 2.000605281
+        },
+        {
+          "count": 110857,
+          "warmup_count": 19468,
+          "client_cpu_ns": 961373000,
+          "elapsed": 2.000615139
+        }
+      ],
+      "p50_us": 577.568,
+      "p95_us": 605.17,
+      "p99_us": 624.306,
+      "cpu_ns": 1295453839,
+      "runqueue_ns": 52157,
+      "worker_ticks": {
+        "user": 2,
+        "nice": 0,
+        "system": 127,
+        "irq": 0,
+        "softirq": 105,
+        "steal": 0,
+        "rest": 0
+      },
+      "trial": 1,
+      "size": 64,
+      "backend": "ring32",
+      "width": 4,
+      "sibling_activity": {
+        "9": 0.0,
+        "11": 0.0,
+        "12": 0.0,
+        "13": 0.0,
+        "14": 0.0
+      },
+      "sibling_busy": 0.0
+    },
+    {
+      "batch": 1,
+      "fragmented": false,
+      "batches": 436383,
+      "count": 436383,
+      "elapsed": 2.00071598,
+      "rps": 218113.4175776414,
+      "warmup_count": 77130,
+      "client_cpu_ns": 3808852000,
+      "shards": [
+        {
+          "count": 109096,
+          "warmup_count": 19275,
+          "client_cpu_ns": 949750000,
+          "elapsed": 2.000590296
+        },
+        {
+          "count": 109095,
+          "warmup_count": 19287,
+          "client_cpu_ns": 957613000,
+          "elapsed": 2.000594684
+        },
+        {
+          "count": 109096,
+          "warmup_count": 19279,
+          "client_cpu_ns": 935126000,
+          "elapsed": 2.000597129
+        },
+        {
+          "count": 109096,
+          "warmup_count": 19289,
+          "client_cpu_ns": 966363000,
+          "elapsed": 2.00059774
+        }
+      ],
+      "p50_us": 585.613,
+      "p95_us": 623.564,
+      "p99_us": 639.103,
+      "cpu_ns": 1298147304,
+      "runqueue_ns": 46156,
+      "worker_ticks": {
+        "user": 2,
+        "nice": 0,
+        "system": 128,
+        "irq": 0,
+        "softirq": 105,
+        "steal": 0,
+        "rest": 0
+      },
+      "trial": 1,
+      "size": 64,
+      "backend": "ring16",
+      "width": 4,
+      "sibling_activity": {
+        "9": 0.0041841004184100415,
+        "11": 0.0,
+        "12": 0.0,
+        "13": 0.0,
+        "14": 0.0
+      },
+      "sibling_busy": 0.0041841004184100415
+    },
+    {
+      "batch": 1,
+      "fragmented": false,
+      "batches": 391149,
+      "count": 391149,
+      "elapsed": 2.000817131,
+      "rps": 195494.62763971108,
+      "warmup_count": 68651,
+      "client_cpu_ns": 3390977000,
+      "shards": [
+        {
+          "count": 97783,
+          "warmup_count": 17169,
+          "client_cpu_ns": 863176000,
+          "elapsed": 2.000675677
+        },
+        {
+          "count": 97783,
+          "warmup_count": 17169,
+          "client_cpu_ns": 845671000,
+          "elapsed": 2.000667812
+        },
+        {
+          "count": 97791,
+          "warmup_count": 17157,
+          "client_cpu_ns": 843737000,
+          "elapsed": 2.000619643
+        },
+        {
+          "count": 97792,
+          "warmup_count": 17156,
+          "client_cpu_ns": 838393000,
+          "elapsed": 2.000627888
+        }
+      ],
+      "p50_us": 656.024,
+      "p95_us": 681.151,
+      "p99_us": 706.028,
+      "cpu_ns": 1386285606,
+      "runqueue_ns": 46998,
+      "worker_ticks": {
+        "user": 9,
+        "nice": 0,
+        "system": 129,
+        "irq": 1,
+        "softirq": 96,
+        "steal": 0,
+        "rest": 0
+      },
+      "trial": 2,
+      "size": 64,
+      "backend": "ring2",
+      "width": 4,
+      "sibling_activity": {
+        "9": 0.0,
+        "11": 0.0,
+        "12": 0.0,
+        "13": 0.0,
+        "14": 0.0
+      },
+      "sibling_busy": 0.0
+    },
+    {
+      "batch": 1,
+      "fragmented": false,
+      "batches": 417124,
+      "count": 417124,
+      "elapsed": 2.00079916,
+      "rps": 208478.69608261928,
+      "warmup_count": 73234,
+      "client_cpu_ns": 3661227000,
+      "shards": [
+        {
+          "count": 104284,
+          "warmup_count": 18308,
+          "client_cpu_ns": 939714000,
+          "elapsed": 2.000647578
+        },
+        {
+          "count": 104284,
+          "warmup_count": 18308,
+          "client_cpu_ns": 942183000,
+          "elapsed": 2.000656164
+        },
+        {
+          "count": 104280,
+          "warmup_count": 18309,
+          "client_cpu_ns": 922368000,
+          "elapsed": 2.000608304
+        },
+        {
+          "count": 104276,
+          "warmup_count": 18309,
+          "client_cpu_ns": 856962000,
+          "elapsed": 2.000662696
+        }
+      ],
+      "p50_us": 613.886,
+      "p95_us": 643.27,
+      "p99_us": 659.25,
+      "cpu_ns": 1343952244,
+      "runqueue_ns": 65944,
+      "worker_ticks": {
+        "user": 6,
+        "nice": 0,
+        "system": 128,
+        "irq": 0,
+        "softirq": 101,
+        "steal": 0,
+        "rest": 0
+      },
+      "trial": 2,
+      "size": 64,
+      "backend": "ring4",
+      "width": 4,
+      "sibling_activity": {
+        "9": 0.0,
+        "11": 0.0,
+        "12": 0.0,
+        "13": 0.0,
+        "14": 0.0
+      },
+      "sibling_busy": 0.0
+    },
+    {
+      "batch": 1,
+      "fragmented": false,
+      "batches": 361314,
+      "count": 361314,
+      "elapsed": 2.000888661,
+      "rps": 180576.76423605863,
+      "warmup_count": 63248,
+      "client_cpu_ns": 3269682000,
+      "shards": [
+        {
+          "count": 90331,
+          "warmup_count": 15812,
+          "client_cpu_ns": 829392000,
+          "elapsed": 2.000712712
+        },
+        {
+          "count": 90331,
+          "warmup_count": 15812,
+          "client_cpu_ns": 852447000,
+          "elapsed": 2.000708043
+        },
+        {
+          "count": 90322,
+          "warmup_count": 15812,
+          "client_cpu_ns": 758302000,
+          "elapsed": 2.000719033
+        },
+        {
+          "count": 90330,
+          "warmup_count": 15812,
+          "client_cpu_ns": 829541000,
+          "elapsed": 2.000720456
+        }
+      ],
+      "p50_us": 710.246,
+      "p95_us": 736.074,
+      "p99_us": 761.05,
+      "cpu_ns": 1455111224,
+      "runqueue_ns": 47459,
+      "worker_ticks": {
+        "user": 17,
+        "nice": 0,
+        "system": 130,
+        "irq": 0,
+        "softirq": 89,
+        "steal": 0,
+        "rest": 0
+      },
+      "trial": 2,
+      "size": 64,
+      "backend": "ring1",
+      "width": 4,
+      "sibling_activity": {
+        "9": 0.0,
+        "11": 0.0,
+        "12": 0.0041841004184100415,
+        "13": 0.0,
+        "14": 0.0
+      },
+      "sibling_busy": 0.0041841004184100415
+    },
+    {
+      "batch": 1,
+      "fragmented": false,
+      "batches": 430409,
+      "count": 430409,
+      "elapsed": 2.000729675,
+      "rps": 215126.0139628808,
+      "warmup_count": 74726,
+      "client_cpu_ns": 3688204000,
+      "shards": [
+        {
+          "count": 107602,
+          "warmup_count": 18675,
+          "client_cpu_ns": 893335000,
+          "elapsed": 2.000605755
+        },
+        {
+          "count": 107602,
+          "warmup_count": 18684,
+          "client_cpu_ns": 941795000,
+          "elapsed": 2.00061377
+        },
+        {
+          "count": 107603,
+          "warmup_count": 18682,
+          "client_cpu_ns": 938829000,
+          "elapsed": 2.000609832
+        },
+        {
+          "count": 107602,
+          "warmup_count": 18685,
+          "client_cpu_ns": 914245000,
+          "elapsed": 2.000612928
+        }
+      ],
+      "p50_us": 595.02,
+      "p95_us": 624.516,
+      "p99_us": 639.965,
+      "cpu_ns": 1316598645,
+      "runqueue_ns": 46458,
+      "worker_ticks": {
+        "user": 3,
+        "nice": 0,
+        "system": 129,
+        "irq": 1,
+        "softirq": 103,
+        "steal": 0,
+        "rest": 0
+      },
+      "trial": 2,
+      "size": 64,
+      "backend": "ring8",
+      "width": 4,
+      "sibling_activity": {
+        "9": 0.0,
+        "11": 0.0,
+        "12": 0.0,
+        "13": 0.0,
+        "14": 0.0
+      },
+      "sibling_busy": 0.0
+    },
+    {
+      "batch": 1,
+      "fragmented": false,
+      "batches": 447211,
+      "count": 447211,
+      "elapsed": 2.000696987,
+      "rps": 223527.60208360327,
+      "warmup_count": 77317,
+      "client_cpu_ns": 3769139000,
+      "shards": [
+        {
+          "count": 111805,
+          "warmup_count": 19321,
+          "client_cpu_ns": 936817000,
+          "elapsed": 2.000592352
+        },
+        {
+          "count": 111799,
+          "warmup_count": 19338,
+          "client_cpu_ns": 963202000,
+          "elapsed": 2.000529465
+        },
+        {
+          "count": 111800,
+          "warmup_count": 19339,
+          "client_cpu_ns": 926600000,
+          "elapsed": 2.000535797
+        },
+        {
+          "count": 111807,
+          "warmup_count": 19319,
+          "client_cpu_ns": 942520000,
+          "elapsed": 2.000584137
+        }
+      ],
+      "p50_us": 572.989,
+      "p95_us": 592.536,
+      "p99_us": 617.392,
+      "cpu_ns": 1290055511,
+      "runqueue_ns": 52640,
+      "worker_ticks": {
+        "user": 2,
+        "nice": 0,
+        "system": 127,
+        "irq": 0,
+        "softirq": 106,
+        "steal": 0,
+        "rest": 0
+      },
+      "trial": 2,
+      "size": 64,
+      "backend": "ring128",
+      "width": 4,
+      "sibling_activity": {
+        "9": 0.0,
+        "11": 0.0,
+        "12": 0.0,
+        "13": 0.0,
+        "14": 0.0
+      },
+      "sibling_busy": 0.0
+    },
+    {
+      "batch": 1,
+      "fragmented": false,
+      "batches": 432904,
+      "count": 432904,
+      "elapsed": 2.0006982829999997,
+      "rps": 216376.45400028568,
+      "warmup_count": 77089,
+      "client_cpu_ns": 3877576000,
+      "shards": [
+        {
+          "count": 108226,
+          "warmup_count": 19270,
+          "client_cpu_ns": 980202000,
+          "elapsed": 2.000556218
+        },
+        {
+          "count": 108226,
+          "warmup_count": 19279,
+          "client_cpu_ns": 941983000,
+          "elapsed": 2.000560254
+        },
+        {
+          "count": 108226,
+          "warmup_count": 19270,
+          "client_cpu_ns": 985528000,
+          "elapsed": 2.000568611
+        },
+        {
+          "count": 108226,
+          "warmup_count": 19270,
+          "client_cpu_ns": 969863000,
+          "elapsed": 2.000561207
+        }
+      ],
+      "p50_us": 589.531,
+      "p95_us": 627.802,
+      "p99_us": 648.911,
+      "cpu_ns": 1302098191,
+      "runqueue_ns": 52990,
+      "worker_ticks": {
+        "user": 3,
+        "nice": 0,
+        "system": 127,
+        "irq": 1,
+        "softirq": 105,
+        "steal": 0,
+        "rest": 0
+      },
+      "trial": 2,
+      "size": 64,
+      "backend": "ring16",
+      "width": 4,
+      "sibling_activity": {
+        "9": 0.0,
+        "11": 0.0,
+        "12": 0.0,
+        "13": 0.0041841004184100415,
+        "14": 0.0
+      },
+      "sibling_busy": 0.0041841004184100415
+    },
+    {
+      "batch": 1,
+      "fragmented": false,
+      "batches": 451661,
+      "count": 451661,
+      "elapsed": 2.0007330299999997,
+      "rps": 225747.76005972174,
+      "warmup_count": 78883,
+      "client_cpu_ns": 3547360000,
+      "shards": [
+        {
+          "count": 112918,
+          "warmup_count": 19716,
+          "client_cpu_ns": 868388000,
+          "elapsed": 2.000602937
+        },
+        {
+          "count": 112917,
+          "warmup_count": 19728,
+          "client_cpu_ns": 899548000,
+          "elapsed": 2.000612716
+        },
+        {
+          "count": 112908,
+          "warmup_count": 19720,
+          "client_cpu_ns": 895311000,
+          "elapsed": 2.000607867
+        },
+        {
+          "count": 112918,
+          "warmup_count": 19719,
+          "client_cpu_ns": 884113000,
+          "elapsed": 2.000592858
+        }
+      ],
+      "p50_us": 566.137,
+      "p95_us": 598.898,
+      "p99_us": 615.879,
+      "cpu_ns": 1305339498,
+      "runqueue_ns": 58670,
+      "worker_ticks": {
+        "user": 2,
+        "nice": 0,
+        "system": 128,
+        "irq": 0,
+        "softirq": 104,
+        "steal": 0,
+        "rest": 0
+      },
+      "trial": 2,
+      "size": 64,
+      "backend": "ring64",
+      "width": 4,
+      "sibling_activity": {
+        "9": 0.0,
+        "11": 0.0,
+        "12": 0.0,
+        "13": 0.0,
+        "14": 0.0
+      },
+      "sibling_busy": 0.0
+    },
+    {
+      "batch": 1,
+      "fragmented": false,
+      "batches": 445260,
+      "count": 445260,
+      "elapsed": 2.000711362,
+      "rps": 222550.84289364872,
+      "warmup_count": 78187,
+      "client_cpu_ns": 3645799000,
+      "shards": [
+        {
+          "count": 111310,
+          "warmup_count": 19545,
+          "client_cpu_ns": 936986000,
+          "elapsed": 2.000582362
+        },
+        {
+          "count": 111310,
+          "warmup_count": 19545,
+          "client_cpu_ns": 930399000,
+          "elapsed": 2.000591819
+        },
+        {
+          "count": 111315,
+          "warmup_count": 19554,
+          "client_cpu_ns": 944188000,
+          "elapsed": 2.000584867
+        },
+        {
+          "count": 111325,
+          "warmup_count": 19543,
+          "client_cpu_ns": 834226000,
+          "elapsed": 2.000592561
+        }
+      ],
+      "p50_us": 575.534,
+      "p95_us": 597.204,
+      "p99_us": 617.873,
+      "cpu_ns": 1293075042,
+      "runqueue_ns": 58870,
+      "worker_ticks": {
+        "user": 1,
+        "nice": 0,
+        "system": 128,
+        "irq": 1,
+        "softirq": 105,
+        "steal": 0,
+        "rest": 0
+      },
+      "trial": 2,
+      "size": 64,
+      "backend": "ring32",
+      "width": 4,
+      "sibling_activity": {
+        "9": 0.0,
+        "11": 0.0,
+        "12": 0.0,
+        "13": 0.0,
+        "14": 0.0
+      },
+      "sibling_busy": 0.0
+    },
+    {
+      "batch": 1,
+      "fragmented": false,
+      "batches": 416498,
+      "count": 416498,
+      "elapsed": 2.0007559969999997,
+      "rps": 208170.31193434432,
+      "warmup_count": 73262,
+      "client_cpu_ns": 3509942000,
+      "shards": [
+        {
+          "count": 104122,
+          "warmup_count": 18318,
+          "client_cpu_ns": 886809000,
+          "elapsed": 2.00062862
+        },
+        {
+          "count": 104122,
+          "warmup_count": 18320,
+          "client_cpu_ns": 909123000,
+          "elapsed": 2.000636214
+        },
+        {
+          "count": 104126,
+          "warmup_count": 18316,
+          "client_cpu_ns": 855434000,
+          "elapsed": 2.000632067
+        },
+        {
+          "count": 104128,
+          "warmup_count": 18308,
+          "client_cpu_ns": 858576000,
+          "elapsed": 2.000501012
+        }
+      ],
+      "p50_us": 614.847,
+      "p95_us": 640.054,
+      "p99_us": 661.153,
+      "cpu_ns": 1342022691,
+      "runqueue_ns": 40144,
+      "worker_ticks": {
+        "user": 5,
+        "nice": 0,
+        "system": 129,
+        "irq": 0,
+        "softirq": 101,
+        "steal": 0,
+        "rest": 0
+      },
+      "trial": 3,
+      "size": 64,
+      "backend": "ring4",
+      "width": 4,
+      "sibling_activity": {
+        "9": 0.0,
+        "11": 0.0,
+        "12": 0.0,
+        "13": 0.0,
+        "14": 0.0
+      },
+      "sibling_busy": 0.0
+    },
+    {
+      "batch": 1,
+      "fragmented": false,
+      "batches": 429610,
+      "count": 429610,
+      "elapsed": 2.00073367,
+      "rps": 214726.2309030867,
+      "warmup_count": 75759,
+      "client_cpu_ns": 3808414000,
+      "shards": [
+        {
+          "count": 107402,
+          "warmup_count": 18941,
+          "client_cpu_ns": 947130000,
+          "elapsed": 2.000598919
+        },
+        {
+          "count": 107403,
+          "warmup_count": 18939,
+          "client_cpu_ns": 955043000,
+          "elapsed": 2.000595692
+        },
+        {
+          "count": 107403,
+          "warmup_count": 18939,
+          "client_cpu_ns": 939998000,
+          "elapsed": 2.000602304
+        },
+        {
+          "count": 107402,
+          "warmup_count": 18940,
+          "client_cpu_ns": 966243000,
+          "elapsed": 2.00060574
+        }
+      ],
+      "p50_us": 596.243,
+      "p95_us": 622.873,
+      "p99_us": 640.806,
+      "cpu_ns": 1316925765,
+      "runqueue_ns": 43269,
+      "worker_ticks": {
+        "user": 4,
+        "nice": 0,
+        "system": 128,
+        "irq": 0,
+        "softirq": 103,
+        "steal": 0,
+        "rest": 0
+      },
+      "trial": 3,
+      "size": 64,
+      "backend": "ring8",
+      "width": 4,
+      "sibling_activity": {
+        "9": 0.0,
+        "11": 0.0,
+        "12": 0.0,
+        "13": 0.0,
+        "14": 0.0
+      },
+      "sibling_busy": 0.0
+    },
+    {
+      "batch": 1,
+      "fragmented": false,
+      "batches": 391187,
+      "count": 391187,
+      "elapsed": 2.00079092,
+      "rps": 195516.18117099412,
+      "warmup_count": 69033,
+      "client_cpu_ns": 3447311000,
+      "shards": [
+        {
+          "count": 97798,
+          "warmup_count": 17257,
+          "client_cpu_ns": 884204000,
+          "elapsed": 2.000671095
+        },
+        {
+          "count": 97794,
+          "warmup_count": 17258,
+          "client_cpu_ns": 827296000,
+          "elapsed": 2.000611975
+        },
+        {
+          "count": 97798,
+          "warmup_count": 17259,
+          "client_cpu_ns": 879762000,
+          "elapsed": 2.000674131
+        },
+        {
+          "count": 97797,
+          "warmup_count": 17259,
+          "client_cpu_ns": 856049000,
+          "elapsed": 2.000663481
+        }
+      ],
+      "p50_us": 655.784,
+      "p95_us": 680.7,
+      "p99_us": 700.557,
+      "cpu_ns": 1384938755,
+      "runqueue_ns": 38812,
+      "worker_ticks": {
+        "user": 8,
+        "nice": 0,
+        "system": 130,
+        "irq": 1,
+        "softirq": 96,
+        "steal": 0,
+        "rest": 0
+      },
+      "trial": 3,
+      "size": 64,
+      "backend": "ring2",
+      "width": 4,
+      "sibling_activity": {
+        "9": 0.0,
+        "11": 0.0,
+        "12": 0.0,
+        "13": 0.0,
+        "14": 0.0
+      },
+      "sibling_busy": 0.0
+    },
+    {
+      "batch": 1,
+      "fragmented": false,
+      "batches": 440851,
+      "count": 440851,
+      "elapsed": 2.000727023,
+      "rps": 220345.40191243272,
+      "warmup_count": 76809,
+      "client_cpu_ns": 3774090000,
+      "shards": [
+        {
+          "count": 110214,
+          "warmup_count": 19206,
+          "client_cpu_ns": 960715000,
+          "elapsed": 2.000592021
+        },
+        {
+          "count": 110211,
+          "warmup_count": 19199,
+          "client_cpu_ns": 927683000,
+          "elapsed": 2.000598091
+        },
+        {
+          "count": 110213,
+          "warmup_count": 19196,
+          "client_cpu_ns": 938017000,
+          "elapsed": 2.000584015
+        },
+        {
+          "count": 110213,
+          "warmup_count": 19208,
+          "client_cpu_ns": 947675000,
+          "elapsed": 2.000571903
+        }
+      ],
+      "p50_us": 579.952,
+      "p95_us": 613.685,
+      "p99_us": 634.193,
+      "cpu_ns": 1304020821,
+      "runqueue_ns": 51093,
+      "worker_ticks": {
+        "user": 3,
+        "nice": 0,
+        "system": 127,
+        "irq": 0,
+        "softirq": 104,
+        "steal": 0,
+        "rest": 0
+      },
+      "trial": 3,
+      "size": 64,
+      "backend": "ring16",
+      "width": 4,
+      "sibling_activity": {
+        "9": 0.0,
+        "11": 0.0,
+        "12": 0.0,
+        "13": 0.0,
+        "14": 0.0
+      },
+      "sibling_busy": 0.0
+    },
+    {
+      "batch": 1,
+      "fragmented": false,
+      "batches": 361532,
+      "count": 361532,
+      "elapsed": 2.0008506859999997,
+      "rps": 180689.14513694003,
+      "warmup_count": 63846,
+      "client_cpu_ns": 3335015000,
+      "shards": [
+        {
+          "count": 90382,
+          "warmup_count": 15962,
+          "client_cpu_ns": 839917000,
+          "elapsed": 2.000735
+        },
+        {
+          "count": 90383,
+          "warmup_count": 15962,
+          "client_cpu_ns": 837081000,
+          "elapsed": 2.00074553
+        },
+        {
+          "count": 90384,
+          "warmup_count": 15960,
+          "client_cpu_ns": 818728000,
+          "elapsed": 2.000747513
+        },
+        {
+          "count": 90383,
+          "warmup_count": 15962,
+          "client_cpu_ns": 839289000,
+          "elapsed": 2.000735471
+        }
+      ],
+      "p50_us": 708.462,
+      "p95_us": 742.025,
+      "p99_us": 761.962,
+      "cpu_ns": 1453864944,
+      "runqueue_ns": 50334,
+      "worker_ticks": {
+        "user": 15,
+        "nice": 0,
+        "system": 130,
+        "irq": 1,
+        "softirq": 89,
+        "steal": 0,
+        "rest": 0
+      },
+      "trial": 3,
+      "size": 64,
+      "backend": "ring1",
+      "width": 4,
+      "sibling_activity": {
+        "9": 0.0,
+        "11": 0.0,
+        "12": 0.0,
+        "13": 0.0,
+        "14": 0.0
+      },
+      "sibling_busy": 0.0
+    },
+    {
+      "batch": 1,
+      "fragmented": false,
+      "batches": 442064,
+      "count": 442064,
+      "elapsed": 2.000691201,
+      "rps": 220955.6376211603,
+      "warmup_count": 78190,
+      "client_cpu_ns": 3860898000,
+      "shards": [
+        {
+          "count": 110517,
+          "warmup_count": 19545,
+          "client_cpu_ns": 955926000,
+          "elapsed": 2.000573522
+        },
+        {
+          "count": 110515,
+          "warmup_count": 19549,
+          "client_cpu_ns": 965867000,
+          "elapsed": 2.000583059
+        },
+        {
+          "count": 110517,
+          "warmup_count": 19546,
+          "client_cpu_ns": 970000000,
+          "elapsed": 2.000577018
+        },
+        {
+          "count": 110515,
+          "warmup_count": 19550,
+          "client_cpu_ns": 969105000,
+          "elapsed": 2.000582439
+        }
+      ],
+      "p50_us": 577.868,
+      "p95_us": 613.604,
+      "p99_us": 630.527,
+      "cpu_ns": 1295221194,
+      "runqueue_ns": 53540,
+      "worker_ticks": {
+        "user": 2,
+        "nice": 0,
+        "system": 128,
+        "irq": 0,
+        "softirq": 106,
+        "steal": 0,
+        "rest": 0
+      },
+      "trial": 3,
+      "size": 64,
+      "backend": "ring32",
+      "width": 4,
+      "sibling_activity": {
+        "9": 0.0,
+        "11": 0.0,
+        "12": 0.0,
+        "13": 0.0,
+        "14": 0.0
+      },
+      "sibling_busy": 0.0
+    },
+    {
+      "batch": 1,
+      "fragmented": false,
+      "batches": 442956,
+      "count": 442956,
+      "elapsed": 2.000724586,
+      "rps": 221397.78913078245,
+      "warmup_count": 77469,
+      "client_cpu_ns": 3552242000,
+      "shards": [
+        {
+          "count": 110741,
+          "warmup_count": 19361,
+          "client_cpu_ns": 909606000,
+          "elapsed": 2.000604974
+        },
+        {
+          "count": 110735,
+          "warmup_count": 19364,
+          "client_cpu_ns": 912402000,
+          "elapsed": 2.000611125
+        },
+        {
+          "count": 110739,
+          "warmup_count": 19378,
+          "client_cpu_ns": 874396000,
+          "elapsed": 2.000570399
+        },
+        {
+          "count": 110741,
+          "warmup_count": 19366,
+          "client_cpu_ns": 855838000,
+          "elapsed": 2.000611345
+        }
+      ],
+      "p50_us": 578.549,
+      "p95_us": 605.45,
+      "p99_us": 625.708,
+      "cpu_ns": 1287002899,
+      "runqueue_ns": 76944,
+      "worker_ticks": {
+        "user": 2,
+        "nice": 0,
+        "system": 127,
+        "irq": 0,
+        "softirq": 106,
+        "steal": 0,
+        "rest": 0
+      },
+      "trial": 3,
+      "size": 64,
+      "backend": "ring128",
+      "width": 4,
+      "sibling_activity": {
+        "9": 0.004166666666666667,
+        "11": 0.0,
+        "12": 0.0,
+        "13": 0.0,
+        "14": 0.0
+      },
+      "sibling_busy": 0.004166666666666667
+    },
+    {
+      "batch": 1,
+      "fragmented": false,
+      "batches": 440393,
+      "count": 440393,
+      "elapsed": 2.000685486,
+      "rps": 220121.05504922927,
+      "warmup_count": 77496,
+      "client_cpu_ns": 3861370000,
+      "shards": [
+        {
+          "count": 110099,
+          "warmup_count": 19373,
+          "client_cpu_ns": 978621000,
+          "elapsed": 2.000578166
+        },
+        {
+          "count": 110097,
+          "warmup_count": 19368,
+          "client_cpu_ns": 941177000,
+          "elapsed": 2.000578186
+        },
+        {
+          "count": 110099,
+          "warmup_count": 19377,
+          "client_cpu_ns": 963069000,
+          "elapsed": 2.000557928
+        },
+        {
+          "count": 110098,
+          "warmup_count": 19378,
+          "client_cpu_ns": 978503000,
+          "elapsed": 2.000549582
+        }
+      ],
+      "p50_us": 580.182,
+      "p95_us": 614.788,
+      "p99_us": 636.869,
+      "cpu_ns": 1294385988,
+      "runqueue_ns": 41026,
+      "worker_ticks": {
+        "user": 2,
+        "nice": 0,
+        "system": 127,
+        "irq": 0,
+        "softirq": 105,
+        "steal": 0,
+        "rest": 0
+      },
+      "trial": 3,
+      "size": 64,
+      "backend": "ring64",
+      "width": 4,
+      "sibling_activity": {
+        "9": 0.0,
+        "11": 0.0,
+        "12": 0.0,
+        "13": 0.0,
+        "14": 0.0
+      },
+      "sibling_busy": 0.0
+    },
+    {
+      "batch": 1,
+      "fragmented": false,
+      "batches": 427315,
+      "count": 427315,
+      "elapsed": 2.000760589,
+      "rps": 213576.27811610198,
+      "warmup_count": 74699,
+      "client_cpu_ns": 3669794000,
+      "shards": [
+        {
+          "count": 106826,
+          "warmup_count": 18678,
+          "client_cpu_ns": 938846000,
+          "elapsed": 2.000577468
+        },
+        {
+          "count": 106825,
+          "warmup_count": 18677,
+          "client_cpu_ns": 910564000,
+          "elapsed": 2.000627571
+        },
+        {
+          "count": 106835,
+          "warmup_count": 18668,
+          "client_cpu_ns": 870810000,
+          "elapsed": 2.000629124
+        },
+        {
+          "count": 106829,
+          "warmup_count": 18676,
+          "client_cpu_ns": 949574000,
+          "elapsed": 2.000602595
+        }
+      ],
+      "p50_us": 598.407,
+      "p95_us": 633.442,
+      "p99_us": 653.54,
+      "cpu_ns": 1314994241,
+      "runqueue_ns": 50224,
+      "worker_ticks": {
+        "user": 4,
+        "nice": 0,
+        "system": 127,
+        "irq": 0,
+        "softirq": 103,
+        "steal": 0,
+        "rest": 0
+      },
+      "trial": 4,
+      "size": 64,
+      "backend": "ring8",
+      "width": 4,
+      "sibling_activity": {
+        "9": 0.0,
+        "11": 0.0,
+        "12": 0.0,
+        "13": 0.0,
+        "14": 0.0
+      },
+      "sibling_busy": 0.0
+    },
+    {
+      "batch": 1,
+      "fragmented": false,
+      "batches": 438420,
+      "count": 438420,
+      "elapsed": 2.000747869,
+      "rps": 219128.06045827657,
+      "warmup_count": 77132,
+      "client_cpu_ns": 3818886000,
+      "shards": [
+        {
+          "count": 109605,
+          "warmup_count": 19278,
+          "client_cpu_ns": 922222000,
+          "elapsed": 2.00061956
+        },
+        {
+          "count": 109605,
+          "warmup_count": 19284,
+          "client_cpu_ns": 978158000,
+          "elapsed": 2.000626963
+        },
+        {
+          "count": 109605,
+          "warmup_count": 19284,
+          "client_cpu_ns": 978217000,
+          "elapsed": 2.000610062
+        },
+        {
+          "count": 109605,
+          "warmup_count": 19286,
+          "client_cpu_ns": 940289000,
+          "elapsed": 2.000615472
+        }
+      ],
+      "p50_us": 584.531,
+      "p95_us": 607.624,
+      "p99_us": 629.024,
+      "cpu_ns": 1298251997,
+      "runqueue_ns": 67577,
+      "worker_ticks": {
+        "user": 2,
+        "nice": 0,
+        "system": 128,
+        "irq": 1,
+        "softirq": 105,
+        "steal": 0,
+        "rest": 0
+      },
+      "trial": 4,
+      "size": 64,
+      "backend": "ring16",
+      "width": 4,
+      "sibling_activity": {
+        "9": 0.0,
+        "11": 0.0,
+        "12": 0.0,
+        "13": 0.0,
+        "14": 0.0
+      },
+      "sibling_busy": 0.0
+    },
+    {
+      "batch": 1,
+      "fragmented": false,
+      "batches": 416926,
+      "count": 416926,
+      "elapsed": 2.000740167,
+      "rps": 208385.87982424407,
+      "warmup_count": 72939,
+      "client_cpu_ns": 3612194000,
+      "shards": [
+        {
+          "count": 104237,
+          "warmup_count": 18228,
+          "client_cpu_ns": 861191000,
+          "elapsed": 2.000609664
+        },
+        {
+          "count": 104228,
+          "warmup_count": 18236,
+          "client_cpu_ns": 897256000,
+          "elapsed": 2.000598543
+        },
+        {
+          "count": 104232,
+          "warmup_count": 18236,
+          "client_cpu_ns": 923969000,
+          "elapsed": 2.000586941
+        },
+        {
+          "count": 104229,
+          "warmup_count": 18239,
+          "client_cpu_ns": 929778000,
+          "elapsed": 2.00056519
+        }
+      ],
+      "p50_us": 615.188,
+      "p95_us": 633.522,
+      "p99_us": 658.409,
+      "cpu_ns": 1342554050,
+      "runqueue_ns": 57607,
+      "worker_ticks": {
+        "user": 5,
+        "nice": 0,
+        "system": 129,
+        "irq": 0,
+        "softirq": 101,
+        "steal": 0,
+        "rest": 0
+      },
+      "trial": 4,
+      "size": 64,
+      "backend": "ring4",
+      "width": 4,
+      "sibling_activity": {
+        "9": 0.0,
+        "11": 0.0,
+        "12": 0.0,
+        "13": 0.0,
+        "14": 0.0
+      },
+      "sibling_busy": 0.0
+    },
+    {
+      "batch": 1,
+      "fragmented": false,
+      "batches": 445493,
+      "count": 445493,
+      "elapsed": 2.0007262839999997,
+      "rps": 222665.64075388538,
+      "warmup_count": 77434,
+      "client_cpu_ns": 3638839000,
+      "shards": [
+        {
+          "count": 111369,
+          "warmup_count": 19362,
+          "client_cpu_ns": 927425000,
+          "elapsed": 2.00058409
+        },
+        {
+          "count": 111376,
+          "warmup_count": 19356,
+          "client_cpu_ns": 894121000,
+          "elapsed": 2.000574843
+        },
+        {
+          "count": 111370,
+          "warmup_count": 19362,
+          "client_cpu_ns": 907544000,
+          "elapsed": 2.000586314
+        },
+        {
+          "count": 111378,
+          "warmup_count": 19354,
+          "client_cpu_ns": 909749000,
+          "elapsed": 2.000576675
+        }
+      ],
+      "p50_us": 575.124,
+      "p95_us": 599.419,
+      "p99_us": 616.982,
+      "cpu_ns": 1296001046,
+      "runqueue_ns": 44062,
+      "worker_ticks": {
+        "user": 2,
+        "nice": 0,
+        "system": 128,
+        "irq": 1,
+        "softirq": 105,
+        "steal": 0,
+        "rest": 0
+      },
+      "trial": 4,
+      "size": 64,
+      "backend": "ring32",
+      "width": 4,
+      "sibling_activity": {
+        "9": 0.0,
+        "11": 0.0,
+        "12": 0.0,
+        "13": 0.0,
+        "14": 0.0
+      },
+      "sibling_busy": 0.0
+    },
+    {
+      "batch": 1,
+      "fragmented": false,
+      "batches": 393216,
+      "count": 393216,
+      "elapsed": 2.000819211,
+      "rps": 196527.50125458487,
+      "warmup_count": 68732,
+      "client_cpu_ns": 3379240000,
+      "shards": [
+        {
+          "count": 98304,
+          "warmup_count": 17184,
+          "client_cpu_ns": 871153000,
+          "elapsed": 2.000600143
+        },
+        {
+          "count": 98304,
+          "warmup_count": 17179,
+          "client_cpu_ns": 829687000,
+          "elapsed": 2.00068479
+        },
+        {
+          "count": 98304,
+          "warmup_count": 17183,
+          "client_cpu_ns": 825285000,
+          "elapsed": 2.000676034
+        },
+        {
+          "count": 98304,
+          "warmup_count": 17186,
+          "client_cpu_ns": 853115000,
+          "elapsed": 2.000645998
+        }
+      ],
+      "p50_us": 651.647,
+      "p95_us": 680.18,
+      "p99_us": 697.652,
+      "cpu_ns": 1386126174,
+      "runqueue_ns": 42259,
+      "worker_ticks": {
+        "user": 10,
+        "nice": 0,
+        "system": 129,
+        "irq": 0,
+        "softirq": 96,
+        "steal": 0,
+        "rest": 0
+      },
+      "trial": 4,
+      "size": 64,
+      "backend": "ring2",
+      "width": 4,
+      "sibling_activity": {
+        "9": 0.0,
+        "11": 0.0,
+        "12": 0.0,
+        "13": 0.0,
+        "14": 0.0
+      },
+      "sibling_busy": 0.0
+    },
+    {
+      "batch": 1,
+      "fragmented": false,
+      "batches": 447136,
+      "count": 447136,
+      "elapsed": 2.000700863,
+      "rps": 223489.68217544074,
+      "warmup_count": 78834,
+      "client_cpu_ns": 3594255000,
+      "shards": [
+        {
+          "count": 111787,
+          "warmup_count": 19703,
+          "client_cpu_ns": 915513000,
+          "elapsed": 2.00059159
+        },
+        {
+          "count": 111784,
+          "warmup_count": 19711,
+          "client_cpu_ns": 878934000,
+          "elapsed": 2.000582563
+        },
+        {
+          "count": 111780,
+          "warmup_count": 19709,
+          "client_cpu_ns": 902389000,
+          "elapsed": 2.00059724
+        },
+        {
+          "count": 111785,
+          "warmup_count": 19711,
+          "client_cpu_ns": 897419000,
+          "elapsed": 2.000582202
+        }
+      ],
+      "p50_us": 572.789,
+      "p95_us": 599.068,
+      "p99_us": 620.047,
+      "cpu_ns": 1292084506,
+      "runqueue_ns": 43372,
+      "worker_ticks": {
+        "user": 1,
+        "nice": 0,
+        "system": 127,
+        "irq": 0,
+        "softirq": 106,
+        "steal": 0,
+        "rest": 0
+      },
+      "trial": 4,
+      "size": 64,
+      "backend": "ring64",
+      "width": 4,
+      "sibling_activity": {
+        "9": 0.0,
+        "11": 0.0,
+        "12": 0.0,
+        "13": 0.0,
+        "14": 0.0
+      },
+      "sibling_busy": 0.0
+    },
+    {
+      "batch": 1,
+      "fragmented": false,
+      "batches": 361045,
+      "count": 361045,
+      "elapsed": 2.000885532,
+      "rps": 180442.60614904584,
+      "warmup_count": 63241,
+      "client_cpu_ns": 3228731000,
+      "shards": [
+        {
+          "count": 90260,
+          "warmup_count": 15808,
+          "client_cpu_ns": 787030000,
+          "elapsed": 2.000637128
+        },
+        {
+          "count": 90256,
+          "warmup_count": 15811,
+          "client_cpu_ns": 783984000,
+          "elapsed": 2.000736394
+        },
+        {
+          "count": 90264,
+          "warmup_count": 15811,
+          "client_cpu_ns": 828555000,
+          "elapsed": 2.000730462
+        },
+        {
+          "count": 90265,
+          "warmup_count": 15811,
+          "client_cpu_ns": 829162000,
+          "elapsed": 2.000737925
+        }
+      ],
+      "p50_us": 709.314,
+      "p95_us": 741.433,
+      "p99_us": 762.693,
+      "cpu_ns": 1456526029,
+      "runqueue_ns": 69419,
+      "worker_ticks": {
+        "user": 15,
+        "nice": 0,
+        "system": 132,
+        "irq": 1,
+        "softirq": 89,
+        "steal": 0,
+        "rest": 0
+      },
+      "trial": 4,
+      "size": 64,
+      "backend": "ring1",
+      "width": 4,
+      "sibling_activity": {
+        "9": 0.0,
+        "11": 0.0,
+        "12": 0.0,
+        "13": 0.0,
+        "14": 0.0
+      },
+      "sibling_busy": 0.0
+    },
+    {
+      "batch": 1,
+      "fragmented": false,
+      "batches": 444635,
+      "count": 444635,
+      "elapsed": 2.000714716,
+      "rps": 222238.08144369145,
+      "warmup_count": 78396,
+      "client_cpu_ns": 3551003000,
+      "shards": [
+        {
+          "count": 111159,
+          "warmup_count": 19597,
+          "client_cpu_ns": 889729000,
+          "elapsed": 2.000585014
+        },
+        {
+          "count": 111162,
+          "warmup_count": 19586,
+          "client_cpu_ns": 854574000,
+          "elapsed": 2.000588911
+        },
+        {
+          "count": 111159,
+          "warmup_count": 19603,
+          "client_cpu_ns": 933044000,
+          "elapsed": 2.000537976
+        },
+        {
+          "count": 111155,
+          "warmup_count": 19610,
+          "client_cpu_ns": 873656000,
+          "elapsed": 2.000595263
+        }
+      ],
+      "p50_us": 576.716,
+      "p95_us": 601.132,
+      "p99_us": 617.623,
+      "cpu_ns": 1287263881,
+      "runqueue_ns": 51928,
+      "worker_ticks": {
+        "user": 2,
+        "nice": 0,
+        "system": 127,
+        "irq": 0,
+        "softirq": 106,
+        "steal": 0,
+        "rest": 0
+      },
+      "trial": 4,
+      "size": 64,
+      "backend": "ring128",
+      "width": 4,
+      "sibling_activity": {
+        "9": 0.0,
+        "11": 0.0,
+        "12": 0.0,
+        "13": 0.0,
+        "14": 0.0
+      },
+      "sibling_busy": 0.0
+    },
+    {
+      "batch": 1,
+      "fragmented": false,
+      "batches": 439954,
+      "count": 439954,
+      "elapsed": 2.000743683,
+      "rps": 219895.23382641113,
+      "warmup_count": 77764,
+      "client_cpu_ns": 3742895000,
+      "shards": [
+        {
+          "count": 109989,
+          "warmup_count": 19443,
+          "client_cpu_ns": 975978000,
+          "elapsed": 2.000623148
+        },
+        {
+          "count": 109989,
+          "warmup_count": 19444,
+          "client_cpu_ns": 947170000,
+          "elapsed": 2.000632185
+        },
+        {
+          "count": 109989,
+          "warmup_count": 19441,
+          "client_cpu_ns": 952238000,
+          "elapsed": 2.000617768
+        },
+        {
+          "count": 109987,
+          "warmup_count": 19436,
+          "client_cpu_ns": 867509000,
+          "elapsed": 2.0006239
+        }
+      ],
+      "p50_us": 583.048,
+      "p95_us": 602.614,
+      "p99_us": 620.878,
+      "cpu_ns": 1297656873,
+      "runqueue_ns": 52720,
+      "worker_ticks": {
+        "user": 2,
+        "nice": 0,
+        "system": 127,
+        "irq": 1,
+        "softirq": 105,
+        "steal": 0,
+        "rest": 0
+      },
+      "trial": 5,
+      "size": 64,
+      "backend": "ring16",
+      "width": 4,
+      "sibling_activity": {
+        "9": 0.0,
+        "11": 0.0,
+        "12": 0.0,
+        "13": 0.0,
+        "14": 0.0
+      },
+      "sibling_busy": 0.0
+    },
+    {
+      "batch": 1,
+      "fragmented": false,
+      "batches": 443011,
+      "count": 443011,
+      "elapsed": 2.000696669,
+      "rps": 221428.3688598474,
+      "warmup_count": 77849,
+      "client_cpu_ns": 3586202000,
+      "shards": [
+        {
+          "count": 110753,
+          "warmup_count": 19462,
+          "client_cpu_ns": 880677000,
+          "elapsed": 2.000593607
+        },
+        {
+          "count": 110754,
+          "warmup_count": 19461,
+          "client_cpu_ns": 914772000,
+          "elapsed": 2.000598485
+        },
+        {
+          "count": 110752,
+          "warmup_count": 19460,
+          "client_cpu_ns": 894233000,
+          "elapsed": 2.000536821
+        },
+        {
+          "count": 110752,
+          "warmup_count": 19466,
+          "client_cpu_ns": 896520000,
+          "elapsed": 2.000518847
+        }
+      ],
+      "p50_us": 577.878,
+      "p95_us": 603.717,
+      "p99_us": 625.176,
+      "cpu_ns": 1290526161,
+      "runqueue_ns": 47992,
+      "worker_ticks": {
+        "user": 2,
+        "nice": 0,
+        "system": 127,
+        "irq": 0,
+        "softirq": 106,
+        "steal": 0,
+        "rest": 0
+      },
+      "trial": 5,
+      "size": 64,
+      "backend": "ring32",
+      "width": 4,
+      "sibling_activity": {
+        "9": 0.0,
+        "11": 0.0,
+        "12": 0.0,
+        "13": 0.0,
+        "14": 0.0
+      },
+      "sibling_busy": 0.0
+    },
+    {
+      "batch": 1,
+      "fragmented": false,
+      "batches": 432458,
+      "count": 432458,
+      "elapsed": 2.000747186,
+      "rps": 216148.2485273879,
+      "warmup_count": 75690,
+      "client_cpu_ns": 3482238000,
+      "shards": [
+        {
+          "count": 108112,
+          "warmup_count": 18923,
+          "client_cpu_ns": 888474000,
+          "elapsed": 2.000618957
+        },
+        {
+          "count": 108118,
+          "warmup_count": 18922,
+          "client_cpu_ns": 892412000,
+          "elapsed": 2.000566238
+        },
+        {
+          "count": 108115,
+          "warmup_count": 18922,
+          "client_cpu_ns": 837050000,
+          "elapsed": 2.000549067
+        },
+        {
+          "count": 108113,
+          "warmup_count": 18923,
+          "client_cpu_ns": 864302000,
+          "elapsed": 2.000612084
+        }
+      ],
+      "p50_us": 592.325,
+      "p95_us": 618.875,
+      "p99_us": 644.983,
+      "cpu_ns": 1317317579,
+      "runqueue_ns": 40767,
+      "worker_ticks": {
+        "user": 4,
+        "nice": 0,
+        "system": 128,
+        "irq": 1,
+        "softirq": 103,
+        "steal": 0,
+        "rest": 0
+      },
+      "trial": 5,
+      "size": 64,
+      "backend": "ring8",
+      "width": 4,
+      "sibling_activity": {
+        "9": 0.0,
+        "11": 0.0,
+        "12": 0.0,
+        "13": 0.0,
+        "14": 0.0
+      },
+      "sibling_busy": 0.0
+    },
+    {
+      "batch": 1,
+      "fragmented": false,
+      "batches": 444918,
+      "count": 444918,
+      "elapsed": 2.000689703,
+      "rps": 222382.3111264346,
+      "warmup_count": 78457,
+      "client_cpu_ns": 3602335000,
+      "shards": [
+        {
+          "count": 111232,
+          "warmup_count": 19613,
+          "client_cpu_ns": 882106000,
+          "elapsed": 2.000513454
+        },
+        {
+          "count": 111227,
+          "warmup_count": 19612,
+          "client_cpu_ns": 880223000,
+          "elapsed": 2.00056532
+        },
+        {
+          "count": 111228,
+          "warmup_count": 19609,
+          "client_cpu_ns": 938235000,
+          "elapsed": 2.000594725
+        },
+        {
+          "count": 111231,
+          "warmup_count": 19623,
+          "client_cpu_ns": 901771000,
+          "elapsed": 2.000556995
+        }
+      ],
+      "p50_us": 575.955,
+      "p95_us": 601.182,
+      "p99_us": 621.59,
+      "cpu_ns": 1292323818,
+      "runqueue_ns": 68640,
+      "worker_ticks": {
+        "user": 2,
+        "nice": 0,
+        "system": 127,
+        "irq": 0,
+        "softirq": 105,
+        "steal": 0,
+        "rest": 0
+      },
+      "trial": 5,
+      "size": 64,
+      "backend": "ring64",
+      "width": 4,
+      "sibling_activity": {
+        "9": 0.0,
+        "11": 0.0,
+        "12": 0.0,
+        "13": 0.0041841004184100415,
+        "14": 0.0
+      },
+      "sibling_busy": 0.0041841004184100415
+    },
+    {
+      "batch": 1,
+      "fragmented": false,
+      "batches": 416288,
+      "count": 416288,
+      "elapsed": 2.0007504689999998,
+      "rps": 208065.926486108,
+      "warmup_count": 72022,
+      "client_cpu_ns": 3642559000,
+      "shards": [
+        {
+          "count": 104075,
+          "warmup_count": 18000,
+          "client_cpu_ns": 891154000,
+          "elapsed": 2.000623412
+        },
+        {
+          "count": 104071,
+          "warmup_count": 18010,
+          "client_cpu_ns": 919408000,
+          "elapsed": 2.000594558
+        },
+        {
+          "count": 104068,
+          "warmup_count": 18012,
+          "client_cpu_ns": 907111000,
+          "elapsed": 2.000534035
+        },
+        {
+          "count": 104074,
+          "warmup_count": 18000,
+          "client_cpu_ns": 924886000,
+          "elapsed": 2.000615427
+        }
+      ],
+      "p50_us": 615.499,
+      "p95_us": 644.062,
+      "p99_us": 661.825,
+      "cpu_ns": 1339141944,
+      "runqueue_ns": 44153,
+      "worker_ticks": {
+        "user": 6,
+        "nice": 0,
+        "system": 128,
+        "irq": 0,
+        "softirq": 100,
+        "steal": 0,
+        "rest": 0
+      },
+      "trial": 5,
+      "size": 64,
+      "backend": "ring4",
+      "width": 4,
+      "sibling_activity": {
+        "9": 0.0,
+        "11": 0.0,
+        "12": 0.0,
+        "13": 0.0,
+        "14": 0.0
+      },
+      "sibling_busy": 0.0
+    },
+    {
+      "batch": 1,
+      "fragmented": false,
+      "batches": 447150,
+      "count": 447150,
+      "elapsed": 2.000721178,
+      "rps": 223494.41037405762,
+      "warmup_count": 79243,
+      "client_cpu_ns": 3564423000,
+      "shards": [
+        {
+          "count": 111781,
+          "warmup_count": 19813,
+          "client_cpu_ns": 813842000,
+          "elapsed": 2.000553314
+        },
+        {
+          "count": 111791,
+          "warmup_count": 19805,
+          "client_cpu_ns": 928844000,
+          "elapsed": 2.000596956
+        },
+        {
+          "count": 111790,
+          "warmup_count": 19806,
+          "client_cpu_ns": 928991000,
+          "elapsed": 2.000590073
+        },
+        {
+          "count": 111788,
+          "warmup_count": 19819,
+          "client_cpu_ns": 892746000,
+          "elapsed": 2.00055633
+        }
+      ],
+      "p50_us": 571.386,
+      "p95_us": 608.035,
+      "p99_us": 623.965,
+      "cpu_ns": 1296228722,
+      "runqueue_ns": 41095,
+      "worker_ticks": {
+        "user": 1,
+        "nice": 0,
+        "system": 128,
+        "irq": 1,
+        "softirq": 105,
+        "steal": 0,
+        "rest": 0
+      },
+      "trial": 5,
+      "size": 64,
+      "backend": "ring128",
+      "width": 4,
+      "sibling_activity": {
+        "9": 0.0,
+        "11": 0.0,
+        "12": 0.0,
+        "13": 0.0,
+        "14": 0.0
+      },
+      "sibling_busy": 0.0
+    },
+    {
+      "batch": 1,
+      "fragmented": false,
+      "batches": 394540,
+      "count": 394540,
+      "elapsed": 2.000811681,
+      "rps": 197189.97232303742,
+      "warmup_count": 68934,
+      "client_cpu_ns": 3539140000,
+      "shards": [
+        {
+          "count": 98636,
+          "warmup_count": 17233,
+          "client_cpu_ns": 889459000,
+          "elapsed": 2.000660218
+        },
+        {
+          "count": 98635,
+          "warmup_count": 17234,
+          "client_cpu_ns": 865583000,
+          "elapsed": 2.000657132
+        },
+        {
+          "count": 98635,
+          "warmup_count": 17234,
+          "client_cpu_ns": 892753000,
+          "elapsed": 2.000651692
+        },
+        {
+          "count": 98634,
+          "warmup_count": 17233,
+          "client_cpu_ns": 891345000,
+          "elapsed": 2.000646402
+        }
+      ],
+      "p50_us": 648.46,
+      "p95_us": 683.837,
+      "p99_us": 701.499,
+      "cpu_ns": 1386193983,
+      "runqueue_ns": 57820,
+      "worker_ticks": {
+        "user": 10,
+        "nice": 0,
+        "system": 129,
+        "irq": 0,
+        "softirq": 96,
+        "steal": 0,
+        "rest": 0
+      },
+      "trial": 5,
+      "size": 64,
+      "backend": "ring2",
+      "width": 4,
+      "sibling_activity": {
+        "9": 0.0,
+        "11": 0.0,
+        "12": 0.0,
+        "13": 0.0,
+        "14": 0.0
+      },
+      "sibling_busy": 0.0
+    },
+    {
+      "batch": 1,
+      "fragmented": false,
+      "batches": 363715,
+      "count": 363715,
+      "elapsed": 2.000849163,
+      "rps": 181780.319439302,
+      "warmup_count": 63579,
+      "client_cpu_ns": 3235717000,
+      "shards": [
+        {
+          "count": 90929,
+          "warmup_count": 15896,
+          "client_cpu_ns": 828398000,
+          "elapsed": 2.000739639
+        },
+        {
+          "count": 90928,
+          "warmup_count": 15896,
+          "client_cpu_ns": 809474000,
+          "elapsed": 2.000720102
+        },
+        {
+          "count": 90931,
+          "warmup_count": 15889,
+          "client_cpu_ns": 761797000,
+          "elapsed": 2.000593276
+        },
+        {
+          "count": 90927,
+          "warmup_count": 15898,
+          "client_cpu_ns": 836048000,
+          "elapsed": 2.000732777
+        }
+      ],
+      "p50_us": 704.705,
+      "p95_us": 729.111,
+      "p99_us": 751.753,
+      "cpu_ns": 1457411686,
+      "runqueue_ns": 43603,
+      "worker_ticks": {
+        "user": 14,
+        "nice": 0,
+        "system": 132,
+        "irq": 1,
+        "softirq": 89,
+        "steal": 0,
+        "rest": 0
+      },
+      "trial": 5,
+      "size": 64,
+      "backend": "ring1",
+      "width": 4,
+      "sibling_activity": {
+        "9": 0.0041841004184100415,
+        "11": 0.0,
+        "12": 0.0,
+        "13": 0.0,
+        "14": 0.0
+      },
+      "sibling_busy": 0.0041841004184100415
+    },
+    {
+      "batch": 1,
+      "fragmented": false,
+      "batches": 445752,
+      "count": 445752,
+      "elapsed": 2.000748779,
+      "rps": 222792.5887940777,
+      "warmup_count": 78108,
+      "client_cpu_ns": 3746102000,
+      "shards": [
+        {
+          "count": 111439,
+          "warmup_count": 19528,
+          "client_cpu_ns": 960537000,
+          "elapsed": 2.000628515
+        },
+        {
+          "count": 111435,
+          "warmup_count": 19524,
+          "client_cpu_ns": 871390000,
+          "elapsed": 2.00064203
+        },
+        {
+          "count": 111438,
+          "warmup_count": 19528,
+          "client_cpu_ns": 952950000,
+          "elapsed": 2.000632733
+        },
+        {
+          "count": 111440,
+          "warmup_count": 19528,
+          "client_cpu_ns": 961225000,
+          "elapsed": 2.000634988
+        }
+      ],
+      "p50_us": 575.003,
+      "p95_us": 597.635,
+      "p99_us": 613.575,
+      "cpu_ns": 1297651130,
+      "runqueue_ns": 54030,
+      "worker_ticks": {
+        "user": 3,
+        "nice": 0,
+        "system": 128,
+        "irq": 0,
+        "softirq": 105,
+        "steal": 0,
+        "rest": 0
+      },
+      "trial": 6,
+      "size": 64,
+      "backend": "ring32",
+      "width": 4,
+      "sibling_activity": {
+        "9": 0.0,
+        "11": 0.0,
+        "12": 0.0,
+        "13": 0.0,
+        "14": 0.0
+      },
+      "sibling_busy": 0.0
+    },
+    {
+      "batch": 1,
+      "fragmented": false,
+      "batches": 448437,
+      "count": 448437,
+      "elapsed": 2.0007154099999997,
+      "rps": 224138.32460059877,
+      "warmup_count": 78316,
+      "client_cpu_ns": 3676336000,
+      "shards": [
+        {
+          "count": 112105,
+          "warmup_count": 19578,
+          "client_cpu_ns": 873397000,
+          "elapsed": 2.000583815
+        },
+        {
+          "count": 112115,
+          "warmup_count": 19568,
+          "client_cpu_ns": 911385000,
+          "elapsed": 2.000600136
+        },
+        {
+          "count": 112108,
+          "warmup_count": 19586,
+          "client_cpu_ns": 940170000,
+          "elapsed": 2.000604274
+        },
+        {
+          "count": 112109,
+          "warmup_count": 19584,
+          "client_cpu_ns": 951384000,
+          "elapsed": 2.00059187
+        }
+      ],
+      "p50_us": 571.907,
+      "p95_us": 591.284,
+      "p99_us": 604.628,
+      "cpu_ns": 1296020715,
+      "runqueue_ns": 41095,
+      "worker_ticks": {
+        "user": 2,
+        "nice": 0,
+        "system": 128,
+        "irq": 1,
+        "softirq": 105,
+        "steal": 0,
+        "rest": 0
+      },
+      "trial": 6,
+      "size": 64,
+      "backend": "ring64",
+      "width": 4,
+      "sibling_activity": {
+        "9": 0.0,
+        "11": 0.0,
+        "12": 0.0,
+        "13": 0.0,
+        "14": 0.0
+      },
+      "sibling_busy": 0.0
+    },
+    {
+      "batch": 1,
+      "fragmented": false,
+      "batches": 438395,
+      "count": 438395,
+      "elapsed": 2.000717378,
+      "rps": 219118.9044592784,
+      "warmup_count": 76468,
+      "client_cpu_ns": 3741811000,
+      "shards": [
+        {
+          "count": 109598,
+          "warmup_count": 19120,
+          "client_cpu_ns": 969944000,
+          "elapsed": 2.000596102
+        },
+        {
+          "count": 109599,
+          "warmup_count": 19119,
+          "client_cpu_ns": 975058000,
+          "elapsed": 2.000597745
+        },
+        {
+          "count": 109599,
+          "warmup_count": 19120,
+          "client_cpu_ns": 947364000,
+          "elapsed": 2.000599629
+        },
+        {
+          "count": 109599,
+          "warmup_count": 19109,
+          "client_cpu_ns": 849445000,
+          "elapsed": 2.000434019
+        }
+      ],
+      "p50_us": 583.469,
+      "p95_us": 614.256,
+      "p99_us": 629.945,
+      "cpu_ns": 1300183514,
+      "runqueue_ns": 37158,
+      "worker_ticks": {
+        "user": 2,
+        "nice": 0,
+        "system": 128,
+        "irq": 0,
+        "softirq": 105,
+        "steal": 0,
+        "rest": 0
+      },
+      "trial": 6,
+      "size": 64,
+      "backend": "ring16",
+      "width": 4,
+      "sibling_activity": {
+        "9": 0.0,
+        "11": 0.0,
+        "12": 0.0,
+        "13": 0.0,
+        "14": 0.0
+      },
+      "sibling_busy": 0.0
+    },
+    {
+      "batch": 1,
+      "fragmented": false,
+      "batches": 445476,
+      "count": 445476,
+      "elapsed": 2.000712633,
+      "rps": 222658.6630444893,
+      "warmup_count": 77698,
+      "client_cpu_ns": 3769574000,
+      "shards": [
+        {
+          "count": 111368,
+          "warmup_count": 19423,
+          "client_cpu_ns": 987416000,
+          "elapsed": 2.0005874
+        },
+        {
+          "count": 111368,
+          "warmup_count": 19426,
+          "client_cpu_ns": 963996000,
+          "elapsed": 2.000591136
+        },
+        {
+          "count": 111372,
+          "warmup_count": 19429,
+          "client_cpu_ns": 866790000,
+          "elapsed": 2.000559758
+        },
+        {
+          "count": 111368,
+          "warmup_count": 19420,
+          "client_cpu_ns": 951372000,
+          "elapsed": 2.000591848
+        }
+      ],
+      "p50_us": 575.064,
+      "p95_us": 597.304,
+      "p99_us": 618.004,
+      "cpu_ns": 1289456255,
+      "runqueue_ns": 64750,
+      "worker_ticks": {
+        "user": 1,
+        "nice": 0,
+        "system": 127,
+        "irq": 0,
+        "softirq": 106,
+        "steal": 0,
+        "rest": 0
+      },
+      "trial": 6,
+      "size": 64,
+      "backend": "ring128",
+      "width": 4,
+      "sibling_activity": {
+        "9": 0.0,
+        "11": 0.0,
+        "12": 0.0,
+        "13": 0.0,
+        "14": 0.0
+      },
+      "sibling_busy": 0.0
+    },
+    {
+      "batch": 1,
+      "fragmented": false,
+      "batches": 429519,
+      "count": 429519,
+      "elapsed": 2.000724619,
+      "rps": 214681.7187738119,
+      "warmup_count": 75931,
+      "client_cpu_ns": 3721690000,
+      "shards": [
+        {
+          "count": 107381,
+          "warmup_count": 18982,
+          "client_cpu_ns": 941981000,
+          "elapsed": 2.000590408
+        },
+        {
+          "count": 107383,
+          "warmup_count": 18982,
+          "client_cpu_ns": 961920000,
+          "elapsed": 2.000598924
+        },
+        {
+          "count": 107373,
+          "warmup_count": 18984,
+          "client_cpu_ns": 866630000,
+          "elapsed": 2.000595097
+        },
+        {
+          "count": 107382,
+          "warmup_count": 18983,
+          "client_cpu_ns": 951159000,
+          "elapsed": 2.000601959
+        }
+      ],
+      "p50_us": 595.801,
+      "p95_us": 628.122,
+      "p99_us": 644.873,
+      "cpu_ns": 1317644679,
+      "runqueue_ns": 45706,
+      "worker_ticks": {
+        "user": 4,
+        "nice": 0,
+        "system": 127,
+        "irq": 1,
+        "softirq": 103,
+        "steal": 0,
+        "rest": 0
+      },
+      "trial": 6,
+      "size": 64,
+      "backend": "ring8",
+      "width": 4,
+      "sibling_activity": {
+        "9": 0.0,
+        "11": 0.0,
+        "12": 0.0,
+        "13": 0.0,
+        "14": 0.0
+      },
+      "sibling_busy": 0.0
+    },
+    {
+      "batch": 1,
+      "fragmented": false,
+      "batches": 360053,
+      "count": 360053,
+      "elapsed": 2.000881064,
+      "rps": 179947.22748798024,
+      "warmup_count": 62927,
+      "client_cpu_ns": 3209812000,
+      "shards": [
+        {
+          "count": 90013,
+          "warmup_count": 15735,
+          "client_cpu_ns": 821564000,
+          "elapsed": 2.000737446
+        },
+        {
+          "count": 90014,
+          "warmup_count": 15734,
+          "client_cpu_ns": 829209000,
+          "elapsed": 2.000740962
+        },
+        {
+          "count": 90013,
+          "warmup_count": 15730,
+          "client_cpu_ns": 785610000,
+          "elapsed": 2.000736595
+        },
+        {
+          "count": 90013,
+          "warmup_count": 15728,
+          "client_cpu_ns": 773429000,
+          "elapsed": 2.00075007
+        }
+      ],
+      "p50_us": 711.698,
+      "p95_us": 742.175,
+      "p99_us": 772.151,
+      "cpu_ns": 1459965678,
+      "runqueue_ns": 57426,
+      "worker_ticks": {
+        "user": 15,
+        "nice": 0,
+        "system": 131,
+        "irq": 0,
+        "softirq": 89,
+        "steal": 0,
+        "rest": 0
+      },
+      "trial": 6,
+      "size": 64,
+      "backend": "ring1",
+      "width": 4,
+      "sibling_activity": {
+        "9": 0.0,
+        "11": 0.0,
+        "12": 0.0,
+        "13": 0.0,
+        "14": 0.0
+      },
+      "sibling_busy": 0.0
+    },
+    {
+      "batch": 1,
+      "fragmented": false,
+      "batches": 418416,
+      "count": 418416,
+      "elapsed": 2.0007679069999997,
+      "rps": 209127.70468583892,
+      "warmup_count": 73602,
+      "client_cpu_ns": 3412424000,
+      "shards": [
+        {
+          "count": 104604,
+          "warmup_count": 18398,
+          "client_cpu_ns": 882719000,
+          "elapsed": 2.000634168
+        },
+        {
+          "count": 104605,
+          "warmup_count": 18400,
+          "client_cpu_ns": 801299000,
+          "elapsed": 2.000509535
+        },
+        {
+          "count": 104603,
+          "warmup_count": 18397,
+          "client_cpu_ns": 833339000,
+          "elapsed": 2.000634518
+        },
+        {
+          "count": 104604,
+          "warmup_count": 18407,
+          "client_cpu_ns": 895067000,
+          "elapsed": 2.000642754
+        }
+      ],
+      "p50_us": 611.911,
+      "p95_us": 641.717,
+      "p99_us": 659.601,
+      "cpu_ns": 1347341884,
+      "runqueue_ns": 42662,
+      "worker_ticks": {
+        "user": 7,
+        "nice": 0,
+        "system": 128,
+        "irq": 0,
+        "softirq": 100,
+        "steal": 0,
+        "rest": 0
+      },
+      "trial": 6,
+      "size": 64,
+      "backend": "ring4",
+      "width": 4,
+      "sibling_activity": {
+        "9": 0.0,
+        "11": 0.0,
+        "12": 0.0,
+        "13": 0.0,
+        "14": 0.0
+      },
+      "sibling_busy": 0.0
+    },
+    {
+      "batch": 1,
+      "fragmented": false,
+      "batches": 393907,
+      "count": 393907,
+      "elapsed": 2.000824286,
+      "rps": 196872.36043475335,
+      "warmup_count": 69556,
+      "client_cpu_ns": 3481232000,
+      "shards": [
+        {
+          "count": 98476,
+          "warmup_count": 17392,
+          "client_cpu_ns": 893467000,
+          "elapsed": 2.000670539
+        },
+        {
+          "count": 98477,
+          "warmup_count": 17390,
+          "client_cpu_ns": 890695000,
+          "elapsed": 2.000684405
+        },
+        {
+          "count": 98477,
+          "warmup_count": 17382,
+          "client_cpu_ns": 806758000,
+          "elapsed": 2.000673805
+        },
+        {
+          "count": 98477,
+          "warmup_count": 17392,
+          "client_cpu_ns": 890312000,
+          "elapsed": 2.000673975
+        }
+      ],
+      "p50_us": 649.492,
+      "p95_us": 683.605,
+      "p99_us": 709.374,
+      "cpu_ns": 1386313103,
+      "runqueue_ns": 55243,
+      "worker_ticks": {
+        "user": 9,
+        "nice": 0,
+        "system": 131,
+        "irq": 1,
+        "softirq": 96,
+        "steal": 0,
+        "rest": 0
+      },
+      "trial": 6,
+      "size": 64,
+      "backend": "ring2",
+      "width": 4,
+      "sibling_activity": {
+        "9": 0.0,
+        "11": 0.0,
+        "12": 0.0,
+        "13": 0.0,
+        "14": 0.0
+      },
+      "sibling_busy": 0.0
+    },
+    {
+      "batch": 1,
+      "fragmented": false,
+      "batches": 448249,
+      "count": 448249,
+      "elapsed": 2.0007148949999998,
+      "rps": 224044.41588365345,
+      "warmup_count": 79151,
+      "client_cpu_ns": 3579968000,
+      "shards": [
+        {
+          "count": 112061,
+          "warmup_count": 19786,
+          "client_cpu_ns": 965577000,
+          "elapsed": 2.000596745
+        },
+        {
+          "count": 112062,
+          "warmup_count": 19786,
+          "client_cpu_ns": 957534000,
+          "elapsed": 2.000601324
+        },
+        {
+          "count": 112063,
+          "warmup_count": 19783,
+          "client_cpu_ns": 930984000,
+          "elapsed": 2.000577379
+        },
+        {
+          "count": 112063,
+          "warmup_count": 19796,
+          "client_cpu_ns": 725873000,
+          "elapsed": 2.000590443
+        }
+      ],
+      "p50_us": 571.015,
+      "p95_us": 601.783,
+      "p99_us": 617.792,
+      "cpu_ns": 1296022375,
+      "runqueue_ns": 59744,
+      "worker_ticks": {
+        "user": 2,
+        "nice": 0,
+        "system": 127,
+        "irq": 0,
+        "softirq": 105,
+        "steal": 0,
+        "rest": 0
+      },
+      "trial": 7,
+      "size": 64,
+      "backend": "ring64",
+      "width": 4,
+      "sibling_activity": {
+        "9": 0.0,
+        "11": 0.0,
+        "12": 0.0,
+        "13": 0.0,
+        "14": 0.0
+      },
+      "sibling_busy": 0.0
+    },
+    {
+      "batch": 1,
+      "fragmented": false,
+      "batches": 445861,
+      "count": 445861,
+      "elapsed": 2.00068892,
+      "rps": 222853.73580216558,
+      "warmup_count": 77583,
+      "client_cpu_ns": 3525481000,
+      "shards": [
+        {
+          "count": 111470,
+          "warmup_count": 19391,
+          "client_cpu_ns": 898154000,
+          "elapsed": 2.00056568
+        },
+        {
+          "count": 111471,
+          "warmup_count": 19404,
+          "client_cpu_ns": 831114000,
+          "elapsed": 2.000573836
+        },
+        {
+          "count": 111460,
+          "warmup_count": 19393,
+          "client_cpu_ns": 884662000,
+          "elapsed": 2.000478177
+        },
+        {
+          "count": 111460,
+          "warmup_count": 19395,
+          "client_cpu_ns": 911551000,
+          "elapsed": 2.000567073
+        }
+      ],
+      "p50_us": 574.873,
+      "p95_us": 596.463,
+      "p99_us": 618.664,
+      "cpu_ns": 1287613628,
+      "runqueue_ns": 49042,
+      "worker_ticks": {
+        "user": 2,
+        "nice": 0,
+        "system": 127,
+        "irq": 1,
+        "softirq": 106,
+        "steal": 0,
+        "rest": 0
+      },
+      "trial": 7,
+      "size": 64,
+      "backend": "ring128",
+      "width": 4,
+      "sibling_activity": {
+        "9": 0.0,
+        "11": 0.0,
+        "12": 0.0,
+        "13": 0.0,
+        "14": 0.0
+      },
+      "sibling_busy": 0.0
+    },
+    {
+      "batch": 1,
+      "fragmented": false,
+      "batches": 439861,
+      "count": 439861,
+      "elapsed": 2.000719943,
+      "rps": 219851.3597762443,
+      "warmup_count": 77976,
+      "client_cpu_ns": 3823564000,
+      "shards": [
+        {
+          "count": 109964,
+          "warmup_count": 19495,
+          "client_cpu_ns": 991759000,
+          "elapsed": 2.000601312
+        },
+        {
+          "count": 109968,
+          "warmup_count": 19491,
+          "client_cpu_ns": 901790000,
+          "elapsed": 2.000605429
+        },
+        {
+          "count": 109964,
+          "warmup_count": 19496,
+          "client_cpu_ns": 968937000,
+          "elapsed": 2.000608684
+        },
+        {
+          "count": 109965,
+          "warmup_count": 19494,
+          "client_cpu_ns": 961078000,
+          "elapsed": 2.000612953
+        }
+      ],
+      "p50_us": 580.042,
+      "p95_us": 619.256,
+      "p99_us": 644.963,
+      "cpu_ns": 1294245728,
+      "runqueue_ns": 67396,
+      "worker_ticks": {
+        "user": 2,
+        "nice": 0,
+        "system": 127,
+        "irq": 0,
+        "softirq": 106,
+        "steal": 0,
+        "rest": 0
+      },
+      "trial": 7,
+      "size": 64,
+      "backend": "ring32",
+      "width": 4,
+      "sibling_activity": {
+        "9": 0.0,
+        "11": 0.0,
+        "12": 0.0,
+        "13": 0.0,
+        "14": 0.0
+      },
+      "sibling_busy": 0.0
+    },
+    {
+      "batch": 1,
+      "fragmented": false,
+      "batches": 361345,
+      "count": 361345,
+      "elapsed": 2.000892128,
+      "rps": 180591.9444348976,
+      "warmup_count": 63624,
+      "client_cpu_ns": 3240911000,
+      "shards": [
+        {
+          "count": 90337,
+          "warmup_count": 15905,
+          "client_cpu_ns": 738148000,
+          "elapsed": 2.000725476
+        },
+        {
+          "count": 90336,
+          "warmup_count": 15906,
+          "client_cpu_ns": 836725000,
+          "elapsed": 2.000687776
+        },
+        {
+          "count": 90336,
+          "warmup_count": 15906,
+          "client_cpu_ns": 826681000,
+          "elapsed": 2.000665745
+        },
+        {
+          "count": 90336,
+          "warmup_count": 15907,
+          "client_cpu_ns": 839357000,
+          "elapsed": 2.000704137
+        }
+      ],
+      "p50_us": 708.762,
+      "p95_us": 738.818,
+      "p99_us": 789.253,
+      "cpu_ns": 1456037212,
+      "runqueue_ns": 41046,
+      "worker_ticks": {
+        "user": 15,
+        "nice": 0,
+        "system": 131,
+        "irq": 1,
+        "softirq": 89,
+        "steal": 0,
+        "rest": 0
+      },
+      "trial": 7,
+      "size": 64,
+      "backend": "ring1",
+      "width": 4,
+      "sibling_activity": {
+        "9": 0.0,
+        "11": 0.0,
+        "12": 0.0,
+        "13": 0.0,
+        "14": 0.0
+      },
+      "sibling_busy": 0.0
+    },
+    {
+      "batch": 1,
+      "fragmented": false,
+      "batches": 438606,
+      "count": 438606,
+      "elapsed": 2.0007251,
+      "rps": 219223.52051263815,
+      "warmup_count": 77155,
+      "client_cpu_ns": 3784058000,
+      "shards": [
+        {
+          "count": 109650,
+          "warmup_count": 19290,
+          "client_cpu_ns": 971448000,
+          "elapsed": 2.000594246
+        },
+        {
+          "count": 109650,
+          "warmup_count": 19290,
+          "client_cpu_ns": 978671000,
+          "elapsed": 2.000592382
+        },
+        {
+          "count": 109649,
+          "warmup_count": 19291,
+          "client_cpu_ns": 928138000,
+          "elapsed": 2.000588074
+        },
+        {
+          "count": 109657,
+          "warmup_count": 19284,
+          "client_cpu_ns": 905801000,
+          "elapsed": 2.000599065
+        }
+      ],
+      "p50_us": 584.24,
+      "p95_us": 608.746,
+      "p99_us": 631.839,
+      "cpu_ns": 1301045355,
+      "runqueue_ns": 138371,
+      "worker_ticks": {
+        "user": 3,
+        "nice": 0,
+        "system": 128,
+        "irq": 0,
+        "softirq": 105,
+        "steal": 0,
+        "rest": 0
+      },
+      "trial": 7,
+      "size": 64,
+      "backend": "ring16",
+      "width": 4,
+      "sibling_activity": {
+        "9": 0.0,
+        "11": 0.0,
+        "12": 0.0,
+        "13": 0.0,
+        "14": 0.0
+      },
+      "sibling_busy": 0.0
+    },
+    {
+      "batch": 1,
+      "fragmented": false,
+      "batches": 394410,
+      "count": 394410,
+      "elapsed": 2.000773544,
+      "rps": 197128.75611673924,
+      "warmup_count": 68735,
+      "client_cpu_ns": 3564005000,
+      "shards": [
+        {
+          "count": 98603,
+          "warmup_count": 17184,
+          "client_cpu_ns": 889526000,
+          "elapsed": 2.00066939
+        },
+        {
+          "count": 98602,
+          "warmup_count": 17183,
+          "client_cpu_ns": 893330000,
+          "elapsed": 2.000649072
+        },
+        {
+          "count": 98603,
+          "warmup_count": 17184,
+          "client_cpu_ns": 894228000,
+          "elapsed": 2.000659611
+        },
+        {
+          "count": 98602,
+          "warmup_count": 17184,
+          "client_cpu_ns": 886921000,
+          "elapsed": 2.000664731
+        }
+      ],
+      "p50_us": 650.464,
+      "p95_us": 668.497,
+      "p99_us": 690.237,
+      "cpu_ns": 1385249287,
+      "runqueue_ns": 56966,
+      "worker_ticks": {
+        "user": 9,
+        "nice": 0,
+        "system": 129,
+        "irq": 0,
+        "softirq": 96,
+        "steal": 0,
+        "rest": 0
+      },
+      "trial": 7,
+      "size": 64,
+      "backend": "ring2",
+      "width": 4,
+      "sibling_activity": {
+        "9": 0.0,
+        "11": 0.0,
+        "12": 0.0,
+        "13": 0.0,
+        "14": 0.0
+      },
+      "sibling_busy": 0.0
+    },
+    {
+      "batch": 1,
+      "fragmented": false,
+      "batches": 429693,
+      "count": 429693,
+      "elapsed": 2.000747068,
+      "rps": 214766.27749330283,
+      "warmup_count": 75676,
+      "client_cpu_ns": 3531220000,
+      "shards": [
+        {
+          "count": 107423,
+          "warmup_count": 18914,
+          "client_cpu_ns": 925663000,
+          "elapsed": 2.000504726
+        },
+        {
+          "count": 107424,
+          "warmup_count": 18919,
+          "client_cpu_ns": 903436000,
+          "elapsed": 2.000593222
+        },
+        {
+          "count": 107423,
+          "warmup_count": 18919,
+          "client_cpu_ns": 812438000,
+          "elapsed": 2.000614701
+        },
+        {
+          "count": 107423,
+          "warmup_count": 18924,
+          "client_cpu_ns": 889683000,
+          "elapsed": 2.000619681
+        }
+      ],
+      "p50_us": 593.908,
+      "p95_us": 633.782,
+      "p99_us": 653.86,
+      "cpu_ns": 1315440552,
+      "runqueue_ns": 39995,
+      "worker_ticks": {
+        "user": 4,
+        "nice": 0,
+        "system": 128,
+        "irq": 1,
+        "softirq": 103,
+        "steal": 0,
+        "rest": 0
+      },
+      "trial": 7,
+      "size": 64,
+      "backend": "ring8",
+      "width": 4,
+      "sibling_activity": {
+        "9": 0.0,
+        "11": 0.0,
+        "12": 0.0,
+        "13": 0.0,
+        "14": 0.0
+      },
+      "sibling_busy": 0.0
+    },
+    {
+      "batch": 1,
+      "fragmented": false,
+      "batches": 417199,
+      "count": 417199,
+      "elapsed": 2.000733587,
+      "rps": 208523.01511345597,
+      "warmup_count": 73100,
+      "client_cpu_ns": 3794382000,
+      "shards": [
+        {
+          "count": 104299,
+          "warmup_count": 18275,
+          "client_cpu_ns": 948486000,
+          "elapsed": 2.000609916
+        },
+        {
+          "count": 104300,
+          "warmup_count": 18275,
+          "client_cpu_ns": 950725000,
+          "elapsed": 2.000623381
+        },
+        {
+          "count": 104300,
+          "warmup_count": 18275,
+          "client_cpu_ns": 946781000,
+          "elapsed": 2.000617601
+        },
+        {
+          "count": 104300,
+          "warmup_count": 18275,
+          "client_cpu_ns": 948390000,
+          "elapsed": 2.000610107
+        }
+      ],
+      "p50_us": 614.066,
+      "p95_us": 637.599,
+      "p99_us": 659.23,
+      "cpu_ns": 1342579236,
+      "runqueue_ns": 53230,
+      "worker_ticks": {
+        "user": 6,
+        "nice": 0,
+        "system": 128,
+        "irq": 0,
+        "softirq": 101,
+        "steal": 0,
+        "rest": 0
+      },
+      "trial": 7,
+      "size": 64,
+      "backend": "ring4",
+      "width": 4,
+      "sibling_activity": {
+        "9": 0.0,
+        "11": 0.0,
+        "12": 0.0,
+        "13": 0.0,
+        "14": 0.0
+      },
+      "sibling_busy": 0.0
+    },
+    {
+      "batch": 1,
+      "fragmented": false,
+      "batches": 447144,
+      "count": 447144,
+      "elapsed": 2.000701191,
+      "rps": 223493.64413408798,
+      "warmup_count": 78407,
+      "client_cpu_ns": 3664292000,
+      "shards": [
+        {
+          "count": 111783,
+          "warmup_count": 19609,
+          "client_cpu_ns": 972127000,
+          "elapsed": 2.000585795
+        },
+        {
+          "count": 111790,
+          "warmup_count": 19596,
+          "client_cpu_ns": 881793000,
+          "elapsed": 2.000575045
+        },
+        {
+          "count": 111786,
+          "warmup_count": 19610,
+          "client_cpu_ns": 926318000,
+          "elapsed": 2.000564736
+        },
+        {
+          "count": 111785,
+          "warmup_count": 19592,
+          "client_cpu_ns": 884054000,
+          "elapsed": 2.000580696
+        }
+      ],
+      "p50_us": 573.691,
+      "p95_us": 594.55,
+      "p99_us": 610.48,
+      "cpu_ns": 1294048208,
+      "runqueue_ns": 67887,
+      "worker_ticks": {
+        "user": 1,
+        "nice": 0,
+        "system": 127,
+        "irq": 1,
+        "softirq": 105,
+        "steal": 0,
+        "rest": 0
+      },
+      "trial": 8,
+      "size": 64,
+      "backend": "ring128",
+      "width": 4,
+      "sibling_activity": {
+        "9": 0.0,
+        "11": 0.0,
+        "12": 0.0,
+        "13": 0.0041841004184100415,
+        "14": 0.0
+      },
+      "sibling_busy": 0.0041841004184100415
+    },
+    {
+      "batch": 1,
+      "fragmented": false,
+      "batches": 361223,
+      "count": 361223,
+      "elapsed": 2.000829454,
+      "rps": 180536.6265864657,
+      "warmup_count": 62358,
+      "client_cpu_ns": 3284078000,
+      "shards": [
+        {
+          "count": 90306,
+          "warmup_count": 15589,
+          "client_cpu_ns": 780410000,
+          "elapsed": 2.00069902
+        },
+        {
+          "count": 90306,
+          "warmup_count": 15590,
+          "client_cpu_ns": 834031000,
+          "elapsed": 2.000706365
+        },
+        {
+          "count": 90305,
+          "warmup_count": 15589,
+          "client_cpu_ns": 834546000,
+          "elapsed": 2.000690666
+        },
+        {
+          "count": 90306,
+          "warmup_count": 15590,
+          "client_cpu_ns": 835091000,
+          "elapsed": 2.000714068
+        }
+      ],
+      "p50_us": 710.496,
+      "p95_us": 737.606,
+      "p99_us": 757.062,
+      "cpu_ns": 1453435981,
+      "runqueue_ns": 44943,
+      "worker_ticks": {
+        "user": 16,
+        "nice": 0,
+        "system": 129,
+        "irq": 0,
+        "softirq": 90,
+        "steal": 0,
+        "rest": 0
+      },
+      "trial": 8,
+      "size": 64,
+      "backend": "ring1",
+      "width": 4,
+      "sibling_activity": {
+        "9": 0.0041841004184100415,
+        "11": 0.0,
+        "12": 0.0,
+        "13": 0.0,
+        "14": 0.0
+      },
+      "sibling_busy": 0.0041841004184100415
+    },
+    {
+      "batch": 1,
+      "fragmented": false,
+      "batches": 444017,
+      "count": 444017,
+      "elapsed": 2.000767272,
+      "rps": 221923.36220901558,
+      "warmup_count": 78305,
+      "client_cpu_ns": 3625541000,
+      "shards": [
+        {
+          "count": 111005,
+          "warmup_count": 19569,
+          "client_cpu_ns": 943634000,
+          "elapsed": 2.000626369
+        },
+        {
+          "count": 111008,
+          "warmup_count": 19572,
+          "client_cpu_ns": 874379000,
+          "elapsed": 2.000596022
+        },
+        {
+          "count": 110999,
+          "warmup_count": 19587,
+          "client_cpu_ns": 884163000,
+          "elapsed": 2.000634725
+        },
+        {
+          "count": 111005,
+          "warmup_count": 19577,
+          "client_cpu_ns": 923365000,
+          "elapsed": 2.000630487
+        }
+      ],
+      "p50_us": 577.968,
+      "p95_us": 598.867,
+      "p99_us": 614.256,
+      "cpu_ns": 1284567473,
+      "runqueue_ns": 43922,
+      "worker_ticks": {
+        "user": 2,
+        "nice": 0,
+        "system": 126,
+        "irq": 0,
+        "softirq": 106,
+        "steal": 0,
+        "rest": 0
+      },
+      "trial": 8,
+      "size": 64,
+      "backend": "ring64",
+      "width": 4,
+      "sibling_activity": {
+        "9": 0.0,
+        "11": 0.0,
+        "12": 0.0,
+        "13": 0.0,
+        "14": 0.0
+      },
+      "sibling_busy": 0.0
+    },
+    {
+      "batch": 1,
+      "fragmented": false,
+      "batches": 391435,
+      "count": 391435,
+      "elapsed": 2.000835404,
+      "rps": 195635.78254236048,
+      "warmup_count": 69042,
+      "client_cpu_ns": 3348329000,
+      "shards": [
+        {
+          "count": 97859,
+          "warmup_count": 17255,
+          "client_cpu_ns": 848399000,
+          "elapsed": 2.000712654
+        },
+        {
+          "count": 97859,
+          "warmup_count": 17253,
+          "client_cpu_ns": 843846000,
+          "elapsed": 2.000716541
+        },
+        {
+          "count": 97857,
+          "warmup_count": 17267,
+          "client_cpu_ns": 782983000,
+          "elapsed": 2.000674052
+        },
+        {
+          "count": 97860,
+          "warmup_count": 17267,
+          "client_cpu_ns": 873101000,
+          "elapsed": 2.000722763
+        }
+      ],
+      "p50_us": 653.078,
+      "p95_us": 687.072,
+      "p99_us": 703.473,
+      "cpu_ns": 1385971058,
+      "runqueue_ns": 31280,
+      "worker_ticks": {
+        "user": 9,
+        "nice": 0,
+        "system": 129,
+        "irq": 1,
+        "softirq": 96,
+        "steal": 0,
+        "rest": 0
+      },
+      "trial": 8,
+      "size": 64,
+      "backend": "ring2",
+      "width": 4,
+      "sibling_activity": {
+        "9": 0.0,
+        "11": 0.0,
+        "12": 0.0,
+        "13": 0.0,
+        "14": 0.0
+      },
+      "sibling_busy": 0.0
+    },
+    {
+      "batch": 1,
+      "fragmented": false,
+      "batches": 443583,
+      "count": 443583,
+      "elapsed": 2.000717457,
+      "rps": 221711.96559914856,
+      "warmup_count": 78409,
+      "client_cpu_ns": 3554777000,
+      "shards": [
+        {
+          "count": 110895,
+          "warmup_count": 19602,
+          "client_cpu_ns": 908971000,
+          "elapsed": 2.000607812
+        },
+        {
+          "count": 110896,
+          "warmup_count": 19608,
+          "client_cpu_ns": 904959000,
+          "elapsed": 2.000580151
+        },
+        {
+          "count": 110896,
+          "warmup_count": 19602,
+          "client_cpu_ns": 924465000,
+          "elapsed": 2.000582375
+        },
+        {
+          "count": 110896,
+          "warmup_count": 19597,
+          "client_cpu_ns": 816382000,
+          "elapsed": 2.000610146
+        }
+      ],
+      "p50_us": 577.878,
+      "p95_us": 605.581,
+      "p99_us": 629.024,
+      "cpu_ns": 1293704454,
+      "runqueue_ns": 151133,
+      "worker_ticks": {
+        "user": 2,
+        "nice": 0,
+        "system": 127,
+        "irq": 0,
+        "softirq": 106,
+        "steal": 0,
+        "rest": 0
+      },
+      "trial": 8,
+      "size": 64,
+      "backend": "ring32",
+      "width": 4,
+      "sibling_activity": {
+        "9": 0.0,
+        "11": 0.0,
+        "12": 0.0,
+        "13": 0.0,
+        "14": 0.0
+      },
+      "sibling_busy": 0.0
+    },
+    {
+      "batch": 1,
+      "fragmented": false,
+      "batches": 412940,
+      "count": 412940,
+      "elapsed": 2.0007624649999998,
+      "rps": 206391.31692227145,
+      "warmup_count": 73117,
+      "client_cpu_ns": 3565040000,
+      "shards": [
+        {
+          "count": 103234,
+          "warmup_count": 18279,
+          "client_cpu_ns": 921072000,
+          "elapsed": 2.000634667
+        },
+        {
+          "count": 103235,
+          "warmup_count": 18280,
+          "client_cpu_ns": 897321000,
+          "elapsed": 2.000636871
+        },
+        {
+          "count": 103236,
+          "warmup_count": 18279,
+          "client_cpu_ns": 868060000,
+          "elapsed": 2.000645157
+        },
+        {
+          "count": 103235,
+          "warmup_count": 18279,
+          "client_cpu_ns": 878587000,
+          "elapsed": 2.000639686
+        }
+      ],
+      "p50_us": 619.526,
+      "p95_us": 655.272,
+      "p99_us": 668.217,
+      "cpu_ns": 1336505670,
+      "runqueue_ns": 74890,
+      "worker_ticks": {
+        "user": 7,
+        "nice": 0,
+        "system": 127,
+        "irq": 1,
+        "softirq": 101,
+        "steal": 0,
+        "rest": 0
+      },
+      "trial": 8,
+      "size": 64,
+      "backend": "ring4",
+      "width": 4,
+      "sibling_activity": {
+        "9": 0.0,
+        "11": 0.0,
+        "12": 0.0,
+        "13": 0.0,
+        "14": 0.0
+      },
+      "sibling_busy": 0.0
+    },
+    {
+      "batch": 1,
+      "fragmented": false,
+      "batches": 439960,
+      "count": 439960,
+      "elapsed": 2.000745047,
+      "rps": 219898.08279655332,
+      "warmup_count": 77561,
+      "client_cpu_ns": 3837879000,
+      "shards": [
+        {
+          "count": 109992,
+          "warmup_count": 19388,
+          "client_cpu_ns": 937914000,
+          "elapsed": 2.000600737
+        },
+        {
+          "count": 109991,
+          "warmup_count": 19389,
+          "client_cpu_ns": 961147000,
+          "elapsed": 2.00058617
+        },
+        {
+          "count": 109988,
+          "warmup_count": 19392,
+          "client_cpu_ns": 970310000,
+          "elapsed": 2.000577043
+        },
+        {
+          "count": 109989,
+          "warmup_count": 19392,
+          "client_cpu_ns": 968508000,
+          "elapsed": 2.000608171
+        }
+      ],
+      "p50_us": 583.278,
+      "p95_us": 601.212,
+      "p99_us": 615.058,
+      "cpu_ns": 1299996340,
+      "runqueue_ns": 39171,
+      "worker_ticks": {
+        "user": 3,
+        "nice": 0,
+        "system": 127,
+        "irq": 0,
+        "softirq": 105,
+        "steal": 0,
+        "rest": 0
+      },
+      "trial": 8,
+      "size": 64,
+      "backend": "ring16",
+      "width": 4,
+      "sibling_activity": {
+        "9": 0.0,
+        "11": 0.0,
+        "12": 0.0,
+        "13": 0.0,
+        "14": 0.0
+      },
+      "sibling_busy": 0.0
+    },
+    {
+      "batch": 1,
+      "fragmented": false,
+      "batches": 428416,
+      "count": 428416,
+      "elapsed": 2.000733279,
+      "rps": 214129.49167023879,
+      "warmup_count": 75284,
+      "client_cpu_ns": 3682814000,
+      "shards": [
+        {
+          "count": 107104,
+          "warmup_count": 18820,
+          "client_cpu_ns": 888001000,
+          "elapsed": 2.000553383
+        },
+        {
+          "count": 107104,
+          "warmup_count": 18821,
+          "client_cpu_ns": 900693000,
+          "elapsed": 2.00060496
+        },
+        {
+          "count": 107104,
+          "warmup_count": 18821,
+          "client_cpu_ns": 943602000,
+          "elapsed": 2.000608476
+        },
+        {
+          "count": 107104,
+          "warmup_count": 18822,
+          "client_cpu_ns": 950518000,
+          "elapsed": 2.000608156
+        }
+      ],
+      "p50_us": 598.005,
+      "p95_us": 623.914,
+      "p99_us": 642.308,
+      "cpu_ns": 1310923517,
+      "runqueue_ns": 60894,
+      "worker_ticks": {
+        "user": 4,
+        "nice": 0,
+        "system": 127,
+        "irq": 0,
+        "softirq": 103,
+        "steal": 0,
+        "rest": 0
+      },
+      "trial": 8,
+      "size": 64,
+      "backend": "ring8",
+      "width": 4,
+      "sibling_activity": {
+        "9": 0.0,
+        "11": 0.0,
+        "12": 0.0,
+        "13": 0.0,
+        "14": 0.0
+      },
+      "sibling_busy": 0.0
+    }
+  ]
+}
