@@ -19,6 +19,7 @@ LOW_BATCH = [(64, 1, None)] + [(size, batch, percent) for size, batch in ((1024,
                                for percent in (0, 10, 25)]
 PERIOD = 100003
 CONNECTIONS = 32
+WARMUP_SECONDS = .350  # load.go starts the steady-state clock after 350 ms.
 
 
 def histogram(lines):
@@ -105,7 +106,8 @@ def sample(args, size, batch, percent=None):
 def summarize(data):
     """Replay the three passes per workload, including warmup in CPU costs."""
     hz = data["ticks_per_second"]
-    if (type(hz) is not int or hz <= 0 or data["connections"] != CONNECTIONS
+    if (type(data["seconds"]) is not int or data["seconds"] <= 0
+            or type(hz) is not int or hz <= 0 or data["connections"] != CONNECTIONS
             or data["event"] != "cycles:u" or data["period"] != PERIOD
             or [(r["size"], r["batch"], r["percent"]) for r in data["rows"]] != LOW_BATCH):
         raise ValueError("unexpected low-batch profile")
@@ -117,6 +119,7 @@ def summarize(data):
         for mode in ("record", "stat", "time"):
             trial = row[mode]
             if (trial["fragmented"] or not valid_measurement(trial, case, CONNECTIONS)
+                    or trial["elapsed"] < data["seconds"]
                     or type(trial["warmup_count"]) is not int or trial["warmup_count"] < 0):
                 raise ValueError("invalid profile workload")
             counts[mode] = trial["count"] + trial["warmup_count"]
@@ -133,6 +136,8 @@ def summarize(data):
             raise ValueError("invalid worker CPU accounting")
         results.append(dict(size=size, batch=batch, percent=percent,
                             system_share=system / (user + system),
+                            # CPU accounting includes setup and teardown as well.
+                            busy_upper=timed["cpu_ns"] / (1e9 * (timed["elapsed"] + WARMUP_SECONDS)),
                             cpu_ns=timed["cpu_ns"] / counts["time"],
                             wait_ns=timed["runqueue_ns"] / counts["time"],
                             tick_cpu_ns=(user + system) * 1e9 / hz / counts["time"],

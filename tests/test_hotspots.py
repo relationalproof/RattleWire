@@ -1,9 +1,10 @@
 import json
-from unittest.mock import patch
 import unittest
+from argparse import Namespace
 from pathlib import Path
+from unittest.mock import patch
 
-from benchmarks.hotspots import CASES, cpu_ticks, histogram, sample
+from benchmarks.hotspots import CASES, LOW_BATCH, cpu_ticks, histogram, sample, summarize
 
 
 class HotspotTests(unittest.TestCase):
@@ -13,7 +14,6 @@ class HotspotTests(unittest.TestCase):
     @patch("benchmarks.hotspots.subprocess.check_output", return_value="7fc321 wire_runtime::serve#abc+0x2f")
     @patch("benchmarks.hotspots.run_pass")
     def test_zero_share_still_uses_the_mixed_generator(self, run, script):
-        from argparse import Namespace
         args = Namespace(low_batch=True)
         run.return_value = dict(count=123, warmup_count=3)
         row = sample(args, 4096, 2, 0)
@@ -34,6 +34,41 @@ class HotspotTests(unittest.TestCase):
         for broken in ([], samples[1:4], samples + ["PERF_RECORD_LOST 12"]):
             with self.assertRaises(ValueError):
                 histogram(broken)
+
+    def test_sparse_profile_uses_each_pass_own_verified_count(self):
+        data = json.loads(Path("results/low-batch.json").read_text())
+        self.assertEqual(data["placement"]["unisolated"], [])
+        self.assertEqual(data["placement"]["mode"], "require")
+        report = summarize(data)
+        self.assertEqual(len(report), len(LOW_BATCH))
+        for row, metrics in zip(data["rows"], report):
+            timed, stat = row["time"], row["stat"]
+            total = timed["count"] + timed["warmup_count"]
+            self.assertEqual(metrics["cpu_ns"], timed["cpu_ns"] / total)
+            self.assertEqual(metrics["wait_ns"], timed["runqueue_ns"] / total)
+            self.assertAlmostEqual(metrics["busy_upper"], timed["cpu_ns"] / 1e9 / (timed["elapsed"] + .35))
+            self.assertLess(abs(metrics["tick_cpu_ns"] / metrics["cpu_ns"] - 1), .005)
+            self.assertEqual(metrics["system_share"], timed["system_ticks"] /
+                             (timed["system_ticks"] + timed["user_ticks"]))
+            for counter in ("cycles", "instructions"):
+                self.assertEqual(metrics[counter], stat[counter] / (stat["count"] + stat["warmup_count"]))
+            self.assertEqual(metrics["unknown_share"], row["offsets"]["[unknown]"] / row["samples"])
+
+    def test_reject_damaged_profile(self):
+        original = Path("results/low-batch.json").read_text()
+        for field, bad in (("ticks_per_second", 0), ("seconds", 9), ("event", "cycles")):
+            with self.subTest(field=field), self.assertRaises(ValueError):
+                summarize({**json.loads(original), field: bad})
+        for mode, field, bad in ((None, "percent", 0), (None, "samples", 2), (None, "verified", 2),
+                                 ("record", "batch_percent", 25), ("stat", "instructions", 0),
+                                 ("stat", "fragmented", True), ("time", "system_ticks", -1),
+                                 ("time", "user_ticks", True), ("time", "count", 1)):
+            with self.subTest(mode=mode, field=field), self.assertRaises(ValueError):
+                data = json.loads(original)
+                row = data["rows"][2]
+                target = row if mode is None else row[mode]
+                target[field] = bad
+                summarize(data)
 
     def test_profile_matches_trace_and_reference_server(self):
         data = json.loads(Path("results/hotspots.json").read_text())
