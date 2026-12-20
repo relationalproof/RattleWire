@@ -521,7 +521,7 @@ rechecked in a separate build. Increase concurrency only if memory allows.
 
 For a focused run, select modules by their names in the mutation list.
 For example, the following command runs 33 boundary, masking and codec
-checks. Omitting `--modules` runs all 203 cases.
+checks. Omitting `--modules` runs all 205 cases.
 
 ```sh
 python3 -B check_proof.py --jobs 4 --modules limits scan framing codec decoding websocket masking

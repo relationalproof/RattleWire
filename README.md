@@ -142,6 +142,10 @@ the chosen limit (1–256, default 64) without a batching timer. It keeps
 one operation in flight per descriptor so buffers stay live through
 [partial writes](wire-runtime/c/stream.c).
 
+The [experimental completion engine](experimental/completion/) moves
+session handling and partial I/O decisions into Rattle, reusing the native
+buffer pool. A C driver still submits operations through liburing.
+
 ## Proof scope
 
 The O3 `rattlewire` and `ws_echo` builds check Rattle proofs with
@@ -232,11 +236,12 @@ per Bazel invocation. See [reproduction details](CONFORMANCE.md#reproduce).
 | [Native lifetime tests](tests/transfer/src/lifecycle.rt) | All descriptor indices, event positions, stale access, repeated retirement, key exhaustion and timeout boundaries. |
 | [Transport unit tests](tests/stream_test.c) | Partial writes, in-place replies, leftover input and invalid parser results. Requires 100% line and branch coverage of **`stream.c` only**. |
 | [Parser boundary tests](tests/wire_test.c) | Calls the exported Rattle parser with exact and undersized buffers at every binary payload length. Checks sentinels, an incomplete suffix and in-place replies. |
-| [Proof regression](check_proof.py) | 203 targeted mistakes in isolated copies must trigger their expected proof or type diagnostics. |
+| [Proof regression](check_proof.py) | 205 targeted mistakes in isolated copies must trigger their expected proof or type diagnostics. |
 | [Compatibility tests](check_conformance.py) | Tests HTTP field grammar, the header limit, 128 ordinary-route and 64 upgrade-route field combinations, 64 independently computed accept tokens, all 256 first frame bytes, a standard masking example and independent clients across three backends. |
 | [Autobahn](AUTOBAHN.md) | Optional Docker run with 246 cases on each backend. Each had 243 strict passes, three informational cases and zero failures in the archived run. [Case 3.4](AUTOBAHN.md#case-34-during-dispatcher-testing) passed 1,000 consecutive repeats per backend after the TCP drain change. |
 | [Handler integration](check_handlers.py) | Runs two applications on native epoll and both host loops. Checks state across upgrade, isolation, errors, callback traces with and without binary forwarding, callback counts across 8 MiB of ordered output to a slow reader, bounded Close waits, 128 simultaneous closes, reset and descriptor reuse. |
 | [Worker integration](check_workers.py) | Both listener strategies with 1, 4 and 16 workers, including descriptor cleanup and epoll registrations. |
+| [Completion prototype](check_completion.py) | Tests the Rattle engine with live io_uring at limits 1, 64 and 256 and checks compatibility at 64. |
 | [Host integration](check_ring.py) | C epoll and io_uring at limits 1, 64 and 256, every binary payload length from 0 through 4,096 bytes, and 256 concurrent connections. |
 
 The [shared TCP tests](check.py) exercise upgrades, split reads, coalesced

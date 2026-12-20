@@ -15,6 +15,10 @@ the default. The experimental host requires liburing and a Linux kernel
 that allows io_uring with SINGLE_ISSUER and DEFER_TASKRUN for the ring
 mode. Selecting a backend that fails to initialize stops the process.
 
+The separate [completion prototype](../experimental/completion/) runs
+the echo handler with Rattle-owned sessions and a liburing driver. Its
+completion API is experimental and outside the public server interface.
+
 ## Host an application
 
 The hosted entry point in `src/host.rt` exports a single handler type

@@ -51,7 +51,7 @@ The [single-frame decoder](CONFORMANCE.md#final-websocket-frame-decoding)
 has two-way contracts for success, incomplete input and each error code.
 A separate proof allows any suffix after the first complete frame.
 Encoding and binary forwarding carry contracts for payload and buffer
-handling. The regression suite checks 203 targeted changes against
+handling. The regression suite checks 205 targeted changes against
 specific proof and type diagnostics.
 
 [Autobahn groups 1–7](AUTOBAHN.md) cover bounded reassembly and
