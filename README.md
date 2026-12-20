@@ -298,8 +298,10 @@ read. At 118 the same worker needed two reads and two sends per batch.
 
 In a [single and low-batch profile](benchmarks/LOW_BATCH.md), Linux
 charged 86.6–88.3% of worker CPU time to system time. One closed-loop
-client core kept the worker busy for at most 61% of the test window.
-These loopback rates leave the worker's peak capacity unmeasured.
+client core kept the worker thread busy for at most 61% of the test
+window. In the [client scaling sweep](benchmarks/SATURATION.md), two
+independently pinned clients saturated the worker CPU. Softirqs took
+38–40% of that CPU even though the thread itself used about 60%.
 
 The [4 KiB follow-up](benchmarks/LOCALITY.md) measured a 3.1–4.9%
 drop in CPU time for isolated forwarding with aligned payloads.

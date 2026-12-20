@@ -8,9 +8,11 @@ gain on this metric would have to reduce system cost substantially.
 
 This calculation says little about peak throughput. The worker used
 4.33–5.05 CPU seconds over at least 8.35 seconds of load. It spent at
-most 1.1 ns per reply waiting on the run queue. The closed-loop test
-leaves time for the worker to sleep between events. The client, TCP
-and scheduling on both sides can all affect the arrival rate.
+most 1.1 ns per reply waiting on the run queue. These task counters
+alone cannot show how much time the CPU spent idle. A
+[client scaling sweep](SATURATION.md)
+also measured the logical CPU, including softirqs. With two client
+cores the worker used around 60% while its CPU had almost no idle time.
 
 ## Single and mixed writes
 
