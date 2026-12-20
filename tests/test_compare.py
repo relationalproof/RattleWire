@@ -6,7 +6,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
-from benchmarks.compare import CACHE_EVENTS, PERF_EVENTS, main, perf_counters, summarize
+from benchmarks.compare import CACHE_EVENTS, PERF_EVENTS, main, pair_order, perf_counters, report, summarize
 
 
 class ProfileTests(unittest.TestCase):
@@ -17,6 +17,26 @@ class ProfileTests(unittest.TestCase):
                  batch=64, batches=2, warmup_count=64, cycles=384, instructions=960,
                  p50_us=3, p95_us=8, p99_us=10) for version in ("before", "after")
         ])
+
+    def test_receive_syscall_controls_and_comparison(self):
+        profile = json.loads(Path("results/low-batch.json").read_text())
+        cases = [["ws_echo", 1, size, 1] for size in (64, 1024, 4096)]
+        for kind in ("control", "comparison"):
+            data = json.loads(Path(f"results/recv-{kind}.json").read_text())
+            self.assertEqual(data["sha256"]["before"], profile["sha256"])
+            after = data["sha256"]["after"]
+            self.assertEqual(after["load"], profile["sha256"]["load"])
+            self.assertEqual(after == profile["sha256"], kind == "control")
+            self.assertEqual(data["isolation"], profile["placement"])
+            self.assertEqual(data["cases"], cases)
+            self.assertEqual((data["connections"], data["seconds"], data["rounds"]), (32, 3, 6))
+            self.assertFalse(data["perf"] or data["fragment_after"] or data["fragment_both"])
+            self.assertNotIn("receive_capacities", data)
+            self.assertEqual([(r["trial"], r["case"], r["version"]) for r in data["rows"]],
+                             [(i, c, v) for i in range(1, 7) for j, c in enumerate(cases)
+                              for v in pair_order(i, j)])
+            with redirect_stdout(StringIO()):
+                report(data)
 
     def test_cpu_counters_include_warmup_but_rate_does_not(self):
         stats = summarize(self.data)[self.case, "after"]

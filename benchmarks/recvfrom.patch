@@ -1,0 +1,28 @@
+diff --git a/wire-runtime/src/lib.rt b/wire-runtime/src/lib.rt
+index bd36caf..b0642d6 100644
+--- a/wire-runtime/src/lib.rt
++++ b/wire-runtime/src/lib.rt
+@@ -62,7 +62,7 @@ impl<const N: usize> Buffers<N> {
+                         || e.kind() == io::ErrorKind::Interrupted,
+                 };
+             }
+-            Interest::Readable => match socket.read(&mut self.input[self.filled..]) {
++            Interest::Readable => match poller::receive(socket, &mut self.input[self.filled..]) {
+                 Ok(0) => return false,
+                 Ok(n) => match self.received(n) {
+                     Some(next) => next,
+diff --git a/wire-runtime/src/poller.rt b/wire-runtime/src/poller.rt
+index 4973171..b9937e0 100644
+--- a/wire-runtime/src/poller.rt
++++ b/wire-runtime/src/poller.rt
+@@ -58,3 +58,10 @@ pub fn accept(listener: &TcpListener) -> io::Result<TcpStream> {
+     // SAFETY: accept4 returned a fresh connected socket, adopted exactly once.
+     Ok(unsafe { TcpStream::from_raw_fd(raw) })
+ }
++
++// The receive buffer is bounded by the session capacity (at most 8256 bytes).
++pub fn receive(socket: &TcpStream, buf: &mut [u8]) -> io::Result<usize> {
++    let fd = socket.as_raw_fd() as u32;
++    let n = checked(linux::recvfrom_no_address(fd, buf, 0, 0))?;
++    Ok(n as usize)
++}
