@@ -9,4 +9,8 @@ gcc -std=c11 -Wall -Wextra -Werror -O1 -g -fsanitize=address,undefined \
     -fno-sanitize-recover=all -fno-omit-frame-pointer -Iwire-runtime/c \
     tests/stream_test.c wire-runtime/c/stream.c -o build/stream_sanitized
 ./build/stream_sanitized
+gcc -std=c11 -Wall -Wextra -Werror -O1 -g -fsanitize=address,undefined \
+    -fno-sanitize-recover=all -fno-omit-frame-pointer \
+    tests/completion_driver_test.c -luring -o build/completion_sanitized
+./build/completion_sanitized
 python3 -B -m unittest discover -s tests -v

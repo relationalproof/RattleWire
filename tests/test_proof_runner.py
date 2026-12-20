@@ -16,7 +16,7 @@ def failure(name, diagnostic):
 
 class ProofRunnerTests(unittest.TestCase):
     def setUp(self):
-        self.mutations = check_proof.MUTATIONS[:2]
+        self.mutations = [m for m in check_proof.MUTATIONS if m[0] == "request"][:2]
         self.diagnostics = [row[-1] for row in self.mutations]
 
     def test_mixed_targets_require_the_matching_crate_and_package(self):
