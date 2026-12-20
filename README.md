@@ -303,6 +303,11 @@ window. In the [client scaling sweep](benchmarks/SATURATION.md), two
 independently pinned clients saturated the worker CPU. Softirqs took
 38–40% of that CPU even though the thread itself used about 60%.
 
+With four pinned client processes, [io_uring at completion limit 64](benchmarks/SATURATION.md#backend-comparison-under-load)
+delivered 10.6–14.7% more replies/s than native epoll across four
+loopback workloads. Median paired p99 fell 49–52%. At limit 1,
+io_uring trailed both epoll variants in median throughput.
+
 The [4 KiB follow-up](benchmarks/LOCALITY.md) measured a 3.1–4.9%
 drop in CPU time for isolated forwarding with aligned payloads.
 Initializing descriptor slots on demand helped lower RSS by 248–252 KiB
