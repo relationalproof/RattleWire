@@ -141,7 +141,8 @@ def measure(plan, trial, size, backend, width, *, shared=False):
 
 def validate_row(row):
     if (row["fragmented"] or not valid_sample(row, 1) or row["elapsed"] < SECONDS
-            or ("shards" not in row and row["gomaxprocs"] != row["width"])
+            or type(row["width"]) is not int or not 1 <= row["width"] <= 4
+            or ("shards" not in row and row.get("gomaxprocs") != row["width"])
             or any(type(row[k]) is not int or row[k] <= 0 for k in
                    ("cpu_ns", "client_cpu_ns", "count", "warmup_count"))
             or type(row["runqueue_ns"]) is not int or row["runqueue_ns"] < 0):
@@ -170,8 +171,8 @@ def collect(stage, worker, clients, mode, out, shared=False):
         raise ValueError("select exactly four client CPUs on separate physical cores")
     binaries = {path: Path(path) for path, _ in MODES.values()}
     binaries[LOAD] = Path(LOAD)
-    data = dict(stage=stage, driver="shared" if shared else "pinned", connections=CONNECTIONS, seconds=SECONDS, placement=plan,
-                kernel=platform.release(), sha256=binary_hashes(binaries), rows=[])
+    data = dict(stage=stage, driver="shared" if shared else "pinned", connections=CONNECTIONS,
+                seconds=SECONDS, placement=plan, kernel=platform.release(), sha256=binary_hashes(binaries), rows=[])
     for case in schedule(stage):
         row = measure(plan, *case, shared=shared)
         validate_row(row)
@@ -191,7 +192,8 @@ def busy(row):
 def groups(data):
     stage, rows, plan = data["stage"], data["rows"], data["placement"]
     driver = data.get("driver", "shared")
-    if (driver not in ("shared", "pinned") or stage not in STAGES or data["connections"] != CONNECTIONS or data["seconds"] != SECONDS
+    if (driver not in ("shared", "pinned") or stage not in STAGES
+            or data["connections"] != CONNECTIONS or data["seconds"] != SECONDS
             or len(plan["selected"]) != 5 or plan["mode"] not in ("require", "observe")
             or (plan["mode"] == "require" and plan["unisolated"])
             or len(set(plan["selected"] + plan["siblings"])) != 5 + len(plan["siblings"])
@@ -280,8 +282,9 @@ def main():
     if args.report:
         data = json.loads(args.report.read_text())
     else:
+        stem = f"shared-{args.stage}" if args.shared else args.stage
         data = collect(args.stage, args.worker, args.clients, args.isolation,
-                       args.out or Path(f"build/{args.stage}.json"), args.shared)
+                       args.out or Path(f"build/{stem}.json"), args.shared)
     report(data)
 
 

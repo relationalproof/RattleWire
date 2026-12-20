@@ -4,6 +4,7 @@ import unittest
 from collections import Counter
 from itertools import permutations
 from pathlib import Path
+from statistics import median
 
 from benchmarks.saturation import (SIZES, comparisons, core_busy, core_cost, groups,
                                    merge, schedule, share, validate_row)
@@ -100,3 +101,21 @@ class ScaleArchiveTests(unittest.TestCase):
                 data = archive("scale")
                 damage(data)
                 groups(data)
+
+    def test_matched_backends_use_identical_client_and_hardware(self):
+        data = archive("backends")
+        for key in ("driver", "placement", "seconds", "kernel", "connections", "sha256"):
+            self.assertEqual(data[key], self.scale[key])
+        self.assertEqual(data["stage"], "backends")
+        matrix = groups(data)
+        self.assertEqual(len(matrix), 16)
+        pairs = list(comparisons(matrix, "backends"))
+        self.assertEqual(len(pairs), 12)
+        for size, a, b, result in pairs:
+            self.assertEqual(b, ("ring64", 4))
+            before = matrix[(size, *a)]
+            after = matrix[(size, *b)]
+            self.assertEqual(len(before), 8)
+            self.assertEqual(len(after), 8)
+            self.assertEqual(result["wins"], sum(y["rps"] > x["rps"] for x, y in zip(before, after)))
+            self.assertEqual(result["core"], median(core_cost(y) / core_cost(x) for x, y in zip(before, after)))
