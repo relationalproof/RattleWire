@@ -1,0 +1,20 @@
+use wire_runtime::window::{complete, Outcome};
+
+pub fn check() {
+    for end in [0usize, 1, 8192, 16384, 16385, usize::MAX] {
+        for start in [0usize, 1, 8191, 16383, 16384, usize::MAX] {
+            for n in [0usize, 1, 2, 8192, 16384, usize::MAX] {
+                for retry in [false, true] {
+                    let valid = start < end && end <= 16384;
+                    let again = valid && n == 0 && retry;
+                    let accepted = valid && !retry && n != 0 && n <= end - start;
+                    match complete(start, end, n, retry) {
+                        Outcome::Stop => assert!(!again && !accepted),
+                        Outcome::Resubmit => assert!(again),
+                        Outcome::Advance(next) => assert!(accepted && next == start + n),
+                    }
+                }
+            }
+        }
+    }
+}

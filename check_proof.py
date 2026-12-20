@@ -13,6 +13,8 @@ FINAL_PAD = "get_elem?-eq-get_or (set known.loop-i-2.out 27 61) 0"
 
 # File, original source, incorrect replacement, expected diagnostic.
 MUTATIONS = [
+    ("window", "if n == 0 { Outcome::Resubmit }", "if n == 1 { Outcome::Resubmit }", "clause-again"),
+    ("window", "end > 16384", "end > 16383", "clause-accepted"),
     ("request", "bytes[0] != b'/'", "bytes[0] != b'*'", "clause-exact"),
     ("request", "b <= 32", "b < 32", "chars-preserved"),
     ("request", "b == 127", "b == 126", "clause-accepted"),
@@ -261,7 +263,7 @@ TARGETS = {
 
 
 def source_package(module):
-    if module in ("transfer", "lifecycle", "proofs/Drain.antt", "proofs/Lifetime.antt"):
+    if module in ("transfer", "window", "lifecycle", "proofs/Drain.antt", "proofs/Lifetime.antt"):
         return "wire-runtime"
     return "wire-server" if module == "handoff" else "wire-core"
 

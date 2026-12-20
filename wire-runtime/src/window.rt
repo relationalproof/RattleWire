@@ -1,0 +1,43 @@
+#![dialect(Rattle)]
+
+// The completion driver offers a nonempty interval of a fixed staging
+// buffer. A retry consumes no bytes. Zero with no retry is EOF or failure.
+#[derive(Clone, Copy)]
+pub enum Outcome {
+    Stop,
+    Resubmit,
+    Advance(usize),
+}
+
+#[total]
+pub fn complete(start: usize, end: usize, n: usize, retry: bool) -> Outcome
+    ensures again {
+        result ≡ types.Resubmit ↔
+        (start < end) × (end ≤ 16384) × (retry ≡ true) × (n ≡ 0)
+    }
+    ensures accepted {
+        ((next : ℕ) × (result ≡ types.Advance next)) ↔
+        (end ≤ 16384) × (retry ≡ false) × (0 < n) × (start + n ≤ end)
+    }
+    ensures progress {
+        (next : ℕ) → result ≡ types.Advance next →
+        (start < next) × (next ≡ start + n) × (next ≤ end) × (end ≤ 16384) ×
+        (end - start ≡ n + (end - next))
+    }
+    ensures stopped {
+        result ≡ types.Stop ↔
+        (end ≤ start) ⊎ (16384 < end) ⊎
+        ((retry ≡ true) × (0 < n)) ⊎ ((retry ≡ false) × ((n ≡ 0) ⊎ (end < start + n)))
+    }
+{
+    if start >= end || end > 16384 {
+        return Outcome::Stop;
+    }
+    if retry {
+        return if n == 0 { Outcome::Resubmit } else { Outcome::Stop };
+    }
+    if n == 0 || n > end - start {
+        return Outcome::Stop;
+    }
+    Outcome::Advance(start + n)
+}

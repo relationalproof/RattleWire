@@ -3,6 +3,7 @@
 mod poller;
 pub mod lifecycle;
 pub mod transfer;
+pub mod window;
 use transfer::{Attempt, Interest, Transfer};
 
 use wire_echo as protocol;
