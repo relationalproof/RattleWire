@@ -57,3 +57,64 @@ immediate neighbors. Across the 320 trials, peak sibling activity was
 and hosted server hashes match the earlier [backend comparison](../results/saturation/backends.json).
 These results describe closed-loop traffic on one machine. They do not
 establish an optimal limit for remote clients or a different application.
+
+## Rattle completion engine
+
+In a [separate run](../results/saturation/completion.json) we alternated
+the hosted ring and the [experimental engine](../experimental/completion/)
+in six pairs per workload with 32 peers and a cap of 64 on both sides.
+The 48 trials used the same placement, hosted binary and load generator.
+The table gives median verified replies/s, followed by paired changes
+for the prototype relative to the hosted ring. CPU cost includes all
+busy time on the worker CPU, including softirqs.
+
+| Workload | Hosted ring | Prototype | Rate change | p99 change | CPU ns/reply change | Prototype rate wins |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| HTTP | 224,109 | 221,155 | −1.66% | +2.60% | +1.79% | 1/6 |
+| WS 64 B | 228,964 | 225,323 | −1.20% | +0.59% | +1.08% | 0/6 |
+| WS 1 KiB | 221,002 | 217,697 | −1.78% | +2.40% | +1.61% | 0/6 |
+| WS 4 KiB | 200,384 | 191,937 | −4.15% | +5.97% | +4.24% | 0/6 |
+
+Before timing, a separate [memory probe](metrics.py) took one process
+RSS snapshot per phase for each binary. It upgraded 512 connections,
+exchanged batches of 64 small echoes per peer, then held a 4,095-byte
+fragment on every connection and completed each message.
+
+| RSS in KiB | Start | Upgraded | After batches | Assembling | Completed |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Hosted ring | 2,504 | 14,248 | 14,308 | 16,880 | 16,880 |
+| Prototype | 2,476 | 15,604 | 15,628 | 18,188 | 18,188 |
+
+During assembly the prototype used 1,308 KiB more resident memory.
+RSS includes touched pages and allocator effects. These single snapshots
+cannot establish an allocation cost per peer.
+
+Keep the prototype experimental. It adds a receive copy and stages
+inline echoes before sending. It also changes the session representation
+and crosses a mutex-protected bridge. The larger gap at 4 KiB makes
+staging copies worth isolating in a follow-up experiment. This comparison
+does not attribute the slowdown to any one change.
+
+## Reproduce
+
+Use a Linux host with liburing, a kernel that permits io_uring and five
+reserved physical cores. Adjust the CPU list for the machine. The driver
+checks the existing [CPU placement](SCHEDULING.md). For diagnostic runs
+on shared CPUs add `--isolation observe`.
+
+```sh
+./bazelw build //:ws_echo //:ws_ring //experimental/completion:ws_completion
+./tools/build-load
+for stage in limits limits128 completion; do
+  python3 -B -m benchmarks.saturation --worker 3 --clients 1,4-6 --stage "$stage"
+done
+
+# Replay the published data and regenerate the chart without a ring.
+for stage in limits limits128 completion; do
+  python3 -B -m benchmarks.saturation --report "results/saturation/$stage.json"
+done
+python3 -B -m benchmarks.limit_plot > benchmarks/limits.svg
+```
+
+The report uses limit 64 as the denominator. The opening comparison
+uses the median of each round's rate at 64 divided by its rate at 1.

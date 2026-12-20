@@ -313,6 +313,12 @@ delivered 10.6–14.7% more replies/s than native epoll across four
 loopback workloads. Median paired p99 fell 49–52%. At limit 1,
 io_uring trailed both epoll variants in median throughput.
 
+The [completion sweep and engine comparison](benchmarks/LIMITS.md)
+found little benefit above 32 completions per iteration. With 128 peers
+and 64 B echoes, raising the cap from 64 to 128 changed paired throughput
+by −0.02%. The Rattle completion prototype ran 1.20–4.15% slower than
+the hosted ring at 64 across four 32-peer workloads.
+
 The [4 KiB follow-up](benchmarks/LOCALITY.md) measured a 3.1–4.9%
 drop in CPU time for isolated forwarding with aligned payloads.
 Initializing descriptor slots on demand helped lower RSS by 248–252 KiB

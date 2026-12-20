@@ -6,6 +6,9 @@ one to two cores increased the median paired rate by 18.8–76.9%.
 Moving from two to four gave no further gain. The server binary was
 identical throughout this sweep.
 
+The [completion limit sweep](LIMITS.md) reuses the four-client setup
+to test eight caps and compare the experimental Rattle engine.
+
 ## Client placement
 
 The [single-process control](../results/saturation/shared.json) let one
