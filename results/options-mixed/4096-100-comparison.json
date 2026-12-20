@@ -1,0 +1,742 @@
+{
+  "kernel": "7.2.5-3-omarchy",
+  "rounds": 6,
+  "seconds": 10.0,
+  "first_cpu": 3,
+  "clients": "4",
+  "connections": 32,
+  "perf": false,
+  "cache": false,
+  "fragment_after": false,
+  "fragment_both": false,
+  "streaming_memory": false,
+  "sha256": {
+    "before": {
+      "ws_echo": "67d13c9ea8ad2a0a159cb11ddaf16ee831176ee3a0038017ba1b50f1126fa557",
+      "load": "3c75d3f4fa3d66b14c80378e72e99d11c4d1e99ea94f359e774eac86fd9a8b00"
+    },
+    "after": {
+      "ws_echo": "67d13c9ea8ad2a0a159cb11ddaf16ee831176ee3a0038017ba1b50f1126fa557",
+      "load": "3c75d3f4fa3d66b14c80378e72e99d11c4d1e99ea94f359e774eac86fd9a8b00"
+    }
+  },
+  "memory_kib": {
+    "before": {
+      "connections": 512,
+      "start": {
+        "Rss": 556,
+        "Private_Dirty": 552
+      },
+      "upgraded": {
+        "Rss": 5712,
+        "Private_Dirty": 5708
+      },
+      "after_batch": {
+        "Rss": 5712,
+        "Private_Dirty": 5708
+      }
+    },
+    "after": {
+      "connections": 512,
+      "start": {
+        "Rss": 556,
+        "Private_Dirty": 552
+      },
+      "upgraded": {
+        "Rss": 5716,
+        "Private_Dirty": 5712
+      },
+      "after_batch": {
+        "Rss": 5716,
+        "Private_Dirty": 5712
+      }
+    }
+  },
+  "cases": [
+    [
+      "ws_echo",
+      1,
+      4096,
+      2,
+      100
+    ]
+  ],
+  "rows": [
+    {
+      "batch": 2,
+      "batch_p99_us": 978.513,
+      "batch_percent": 100,
+      "batches": 637261,
+      "count": 1274522,
+      "elapsed": 10.000166049,
+      "fragmented": false,
+      "p50_us": 500.723,
+      "p95_us": 934.381,
+      "p99_us": 978.513,
+      "rps": 127450.0837041051,
+      "single_p99_us": 0,
+      "singles": 0,
+      "warmup_count": 44520,
+      "launch_ns": 2643787560788,
+      "finish_ns": 2654173325327,
+      "cpu_ns": 5826553029,
+      "runqueue_ns": 1295860,
+      "sibling_ticks": {
+        "11": {
+          "user": 0,
+          "nice": 0,
+          "system": 0,
+          "irq": 0,
+          "softirq": 0,
+          "steal": 0,
+          "rest": 1039
+        },
+        "12": {
+          "user": 0,
+          "nice": 0,
+          "system": 0,
+          "irq": 0,
+          "softirq": 0,
+          "steal": 0,
+          "rest": 1038
+        }
+      },
+      "sibling_activity": {
+        "11": 0.0,
+        "12": 0.0
+      },
+      "sibling_busy": 0.0,
+      "receive_capacity": 8192,
+      "case": [
+        "ws_echo",
+        1,
+        4096,
+        2,
+        100
+      ],
+      "trial": 1,
+      "version": "before"
+    },
+    {
+      "batch": 2,
+      "batch_p99_us": 798.137,
+      "batch_percent": 100,
+      "batches": 782443,
+      "count": 1564886,
+      "elapsed": 10.000062348,
+      "fragmented": false,
+      "p50_us": 408.1,
+      "p95_us": 760.257,
+      "p99_us": 798.137,
+      "rps": 156487.6243309598,
+      "single_p99_us": 0,
+      "singles": 0,
+      "warmup_count": 54928,
+      "launch_ns": 2654175858557,
+      "finish_ns": 2664566884071,
+      "cpu_ns": 4575988857,
+      "runqueue_ns": 849582,
+      "sibling_ticks": {
+        "11": {
+          "user": 0,
+          "nice": 0,
+          "system": 0,
+          "irq": 0,
+          "softirq": 0,
+          "steal": 0,
+          "rest": 1039
+        },
+        "12": {
+          "user": 0,
+          "nice": 0,
+          "system": 0,
+          "irq": 0,
+          "softirq": 0,
+          "steal": 0,
+          "rest": 1039
+        }
+      },
+      "sibling_activity": {
+        "11": 0.0,
+        "12": 0.0
+      },
+      "sibling_busy": 0.0,
+      "receive_capacity": 8256,
+      "case": [
+        "ws_echo",
+        1,
+        4096,
+        2,
+        100
+      ],
+      "trial": 1,
+      "version": "after"
+    },
+    {
+      "batch": 2,
+      "batch_p99_us": 794.2,
+      "batch_percent": 100,
+      "batches": 786261,
+      "count": 1572522,
+      "elapsed": 10.000069194,
+      "fragmented": false,
+      "p50_us": 405.856,
+      "p95_us": 756.54,
+      "p99_us": 794.2,
+      "rps": 157251.1119166562,
+      "single_p99_us": 0,
+      "singles": 0,
+      "warmup_count": 55010,
+      "launch_ns": 2664575521935,
+      "finish_ns": 2674966331951,
+      "cpu_ns": 4596585807,
+      "runqueue_ns": 859141,
+      "sibling_ticks": {
+        "11": {
+          "user": 0,
+          "nice": 0,
+          "system": 0,
+          "irq": 0,
+          "softirq": 0,
+          "steal": 0,
+          "rest": 1039
+        },
+        "12": {
+          "user": 0,
+          "nice": 0,
+          "system": 0,
+          "irq": 0,
+          "softirq": 0,
+          "steal": 0,
+          "rest": 1039
+        }
+      },
+      "sibling_activity": {
+        "11": 0.0,
+        "12": 0.0
+      },
+      "sibling_busy": 0.0,
+      "receive_capacity": 8256,
+      "case": [
+        "ws_echo",
+        1,
+        4096,
+        2,
+        100
+      ],
+      "trial": 2,
+      "version": "after"
+    },
+    {
+      "batch": 2,
+      "batch_p99_us": 983.523,
+      "batch_percent": 100,
+      "batches": 634035,
+      "count": 1268070,
+      "elapsed": 10.000168937,
+      "fragmented": false,
+      "p50_us": 503.338,
+      "p95_us": 939.431,
+      "p99_us": 983.523,
+      "rps": 126804.85779677384,
+      "single_p99_us": 0,
+      "singles": 0,
+      "warmup_count": 44566,
+      "launch_ns": 2674968871524,
+      "finish_ns": 2685354043343,
+      "cpu_ns": 5811781248,
+      "runqueue_ns": 869198,
+      "sibling_ticks": {
+        "11": {
+          "user": 0,
+          "nice": 0,
+          "system": 0,
+          "irq": 0,
+          "softirq": 0,
+          "steal": 0,
+          "rest": 1039
+        },
+        "12": {
+          "user": 0,
+          "nice": 0,
+          "system": 0,
+          "irq": 0,
+          "softirq": 0,
+          "steal": 0,
+          "rest": 1038
+        }
+      },
+      "sibling_activity": {
+        "11": 0.0,
+        "12": 0.0
+      },
+      "sibling_busy": 0.0,
+      "receive_capacity": 8192,
+      "case": [
+        "ws_echo",
+        1,
+        4096,
+        2,
+        100
+      ],
+      "trial": 2,
+      "version": "before"
+    },
+    {
+      "batch": 2,
+      "batch_p99_us": 979.976,
+      "batch_percent": 100,
+      "batches": 636339,
+      "count": 1272678,
+      "elapsed": 10.000165633,
+      "fragmented": false,
+      "p50_us": 501.464,
+      "p95_us": 935.854,
+      "p99_us": 979.976,
+      "rps": 127265.6920601627,
+      "single_p99_us": 0,
+      "singles": 0,
+      "warmup_count": 44270,
+      "launch_ns": 2685362769021,
+      "finish_ns": 2695748287399,
+      "cpu_ns": 5813952613,
+      "runqueue_ns": 827734,
+      "sibling_ticks": {
+        "11": {
+          "user": 0,
+          "nice": 0,
+          "system": 0,
+          "irq": 0,
+          "softirq": 0,
+          "steal": 0,
+          "rest": 1038
+        },
+        "12": {
+          "user": 0,
+          "nice": 0,
+          "system": 0,
+          "irq": 0,
+          "softirq": 0,
+          "steal": 0,
+          "rest": 1039
+        }
+      },
+      "sibling_activity": {
+        "11": 0.0,
+        "12": 0.0
+      },
+      "sibling_busy": 0.0,
+      "receive_capacity": 8192,
+      "case": [
+        "ws_echo",
+        1,
+        4096,
+        2,
+        100
+      ],
+      "trial": 3,
+      "version": "before"
+    },
+    {
+      "batch": 2,
+      "batch_p99_us": 797.776,
+      "batch_percent": 100,
+      "batches": 782834,
+      "count": 1565668,
+      "elapsed": 10.000055795,
+      "fragmented": false,
+      "p50_us": 407.97,
+      "p95_us": 759.745,
+      "p99_us": 797.776,
+      "rps": 156565.92644041343,
+      "single_p99_us": 0,
+      "singles": 0,
+      "warmup_count": 55318,
+      "launch_ns": 2695750747352,
+      "finish_ns": 2706141357125,
+      "cpu_ns": 4597782731,
+      "runqueue_ns": 869277,
+      "sibling_ticks": {
+        "11": {
+          "user": 0,
+          "nice": 0,
+          "system": 0,
+          "irq": 0,
+          "softirq": 0,
+          "steal": 0,
+          "rest": 1039
+        },
+        "12": {
+          "user": 0,
+          "nice": 0,
+          "system": 0,
+          "irq": 0,
+          "softirq": 0,
+          "steal": 0,
+          "rest": 1039
+        }
+      },
+      "sibling_activity": {
+        "11": 0.0,
+        "12": 0.0
+      },
+      "sibling_busy": 0.0,
+      "receive_capacity": 8256,
+      "case": [
+        "ws_echo",
+        1,
+        4096,
+        2,
+        100
+      ],
+      "trial": 3,
+      "version": "after"
+    },
+    {
+      "batch": 2,
+      "batch_p99_us": 796.464,
+      "batch_percent": 100,
+      "batches": 784261,
+      "count": 1568522,
+      "elapsed": 10.000064935,
+      "fragmented": false,
+      "p50_us": 407.068,
+      "p95_us": 758.374,
+      "p99_us": 796.464,
+      "rps": 156851.18148685302,
+      "single_p99_us": 0,
+      "singles": 0,
+      "warmup_count": 54950,
+      "launch_ns": 2706150042960,
+      "finish_ns": 2716541556179,
+      "cpu_ns": 4578251859,
+      "runqueue_ns": 1437790,
+      "sibling_ticks": {
+        "11": {
+          "user": 0,
+          "nice": 0,
+          "system": 0,
+          "irq": 0,
+          "softirq": 0,
+          "steal": 0,
+          "rest": 1039
+        },
+        "12": {
+          "user": 0,
+          "nice": 0,
+          "system": 0,
+          "irq": 0,
+          "softirq": 0,
+          "steal": 0,
+          "rest": 1039
+        }
+      },
+      "sibling_activity": {
+        "11": 0.0,
+        "12": 0.0
+      },
+      "sibling_busy": 0.0,
+      "receive_capacity": 8256,
+      "case": [
+        "ws_echo",
+        1,
+        4096,
+        2,
+        100
+      ],
+      "trial": 4,
+      "version": "after"
+    },
+    {
+      "batch": 2,
+      "batch_p99_us": 981.238,
+      "batch_percent": 100,
+      "batches": 635456,
+      "count": 1270912,
+      "elapsed": 10.000181558,
+      "fragmented": false,
+      "p50_us": 502.376,
+      "p95_us": 937.327,
+      "p99_us": 981.238,
+      "rps": 127088.89259948375,
+      "single_p99_us": 0,
+      "singles": 0,
+      "warmup_count": 44794,
+      "launch_ns": 2716543941874,
+      "finish_ns": 2726928928820,
+      "cpu_ns": 5804300416,
+      "runqueue_ns": 815962,
+      "sibling_ticks": {
+        "11": {
+          "user": 0,
+          "nice": 0,
+          "system": 0,
+          "irq": 0,
+          "softirq": 0,
+          "steal": 0,
+          "rest": 1038
+        },
+        "12": {
+          "user": 0,
+          "nice": 0,
+          "system": 0,
+          "irq": 0,
+          "softirq": 0,
+          "steal": 0,
+          "rest": 1039
+        }
+      },
+      "sibling_activity": {
+        "11": 0.0,
+        "12": 0.0
+      },
+      "sibling_busy": 0.0,
+      "receive_capacity": 8192,
+      "case": [
+        "ws_echo",
+        1,
+        4096,
+        2,
+        100
+      ],
+      "trial": 4,
+      "version": "before"
+    },
+    {
+      "batch": 2,
+      "batch_p99_us": 977.642,
+      "batch_percent": 100,
+      "batches": 638001,
+      "count": 1276002,
+      "elapsed": 10.000167987,
+      "fragmented": false,
+      "p50_us": 500.222,
+      "p95_us": 933.279,
+      "p99_us": 977.642,
+      "rps": 127598.05651852797,
+      "single_p99_us": 0,
+      "singles": 0,
+      "warmup_count": 44802,
+      "launch_ns": 2726937693091,
+      "finish_ns": 2737322976153,
+      "cpu_ns": 5810089411,
+      "runqueue_ns": 798285,
+      "sibling_ticks": {
+        "11": {
+          "user": 0,
+          "nice": 0,
+          "system": 0,
+          "irq": 0,
+          "softirq": 0,
+          "steal": 0,
+          "rest": 1039
+        },
+        "12": {
+          "user": 0,
+          "nice": 0,
+          "system": 0,
+          "irq": 0,
+          "softirq": 0,
+          "steal": 0,
+          "rest": 1038
+        }
+      },
+      "sibling_activity": {
+        "11": 0.0,
+        "12": 0.0
+      },
+      "sibling_busy": 0.0,
+      "receive_capacity": 8192,
+      "case": [
+        "ws_echo",
+        1,
+        4096,
+        2,
+        100
+      ],
+      "trial": 5,
+      "version": "before"
+    },
+    {
+      "batch": 2,
+      "batch_p99_us": 796.594,
+      "batch_percent": 100,
+      "batches": 784031,
+      "count": 1568062,
+      "elapsed": 10.000069861,
+      "fragmented": false,
+      "p50_us": 407.209,
+      "p95_us": 758.634,
+      "p99_us": 796.594,
+      "rps": 156805.10454385914,
+      "single_p99_us": 0,
+      "singles": 0,
+      "warmup_count": 55182,
+      "launch_ns": 2737325431328,
+      "finish_ns": 2747716516018,
+      "cpu_ns": 4589705952,
+      "runqueue_ns": 899688,
+      "sibling_ticks": {
+        "11": {
+          "user": 0,
+          "nice": 0,
+          "system": 0,
+          "irq": 0,
+          "softirq": 0,
+          "steal": 0,
+          "rest": 1039
+        },
+        "12": {
+          "user": 0,
+          "nice": 0,
+          "system": 0,
+          "irq": 0,
+          "softirq": 0,
+          "steal": 0,
+          "rest": 1039
+        }
+      },
+      "sibling_activity": {
+        "11": 0.0,
+        "12": 0.0
+      },
+      "sibling_busy": 0.0,
+      "receive_capacity": 8256,
+      "case": [
+        "ws_echo",
+        1,
+        4096,
+        2,
+        100
+      ],
+      "trial": 5,
+      "version": "after"
+    },
+    {
+      "batch": 2,
+      "batch_p99_us": 793.749,
+      "batch_percent": 100,
+      "batches": 787553,
+      "count": 1575106,
+      "elapsed": 10.000061689,
+      "fragmented": false,
+      "p50_us": 405.456,
+      "p95_us": 755.288,
+      "p99_us": 793.749,
+      "rps": 157509.62833885374,
+      "single_p99_us": 0,
+      "singles": 0,
+      "warmup_count": 55094,
+      "launch_ns": 2747725359067,
+      "finish_ns": 2758116125739,
+      "cpu_ns": 4604820848,
+      "runqueue_ns": 955955,
+      "sibling_ticks": {
+        "11": {
+          "user": 0,
+          "nice": 0,
+          "system": 0,
+          "irq": 0,
+          "softirq": 0,
+          "steal": 0,
+          "rest": 1039
+        },
+        "12": {
+          "user": 0,
+          "nice": 0,
+          "system": 0,
+          "irq": 0,
+          "softirq": 0,
+          "steal": 0,
+          "rest": 1039
+        }
+      },
+      "sibling_activity": {
+        "11": 0.0,
+        "12": 0.0
+      },
+      "sibling_busy": 0.0,
+      "receive_capacity": 8256,
+      "case": [
+        "ws_echo",
+        1,
+        4096,
+        2,
+        100
+      ],
+      "trial": 6,
+      "version": "after"
+    },
+    {
+      "batch": 2,
+      "batch_p99_us": 981.599,
+      "batch_percent": 100,
+      "batches": 635088,
+      "count": 1270176,
+      "elapsed": 10.000162716,
+      "fragmented": false,
+      "p50_us": 502.446,
+      "p95_us": 937.687,
+      "p99_us": 981.599,
+      "rps": 127015.5332540491,
+      "single_p99_us": 0,
+      "singles": 0,
+      "warmup_count": 44822,
+      "launch_ns": 2758118550799,
+      "finish_ns": 2768503062684,
+      "cpu_ns": 5834306231,
+      "runqueue_ns": 836767,
+      "sibling_ticks": {
+        "11": {
+          "user": 0,
+          "nice": 0,
+          "system": 0,
+          "irq": 0,
+          "softirq": 0,
+          "steal": 0,
+          "rest": 1039
+        },
+        "12": {
+          "user": 0,
+          "nice": 0,
+          "system": 0,
+          "irq": 0,
+          "softirq": 0,
+          "steal": 0,
+          "rest": 1038
+        }
+      },
+      "sibling_activity": {
+        "11": 0.0,
+        "12": 0.0
+      },
+      "sibling_busy": 0.0,
+      "receive_capacity": 8192,
+      "case": [
+        "ws_echo",
+        1,
+        4096,
+        2,
+        100
+      ],
+      "trial": 6,
+      "version": "before"
+    }
+  ],
+  "isolation": {
+    "mode": "require",
+    "selected": [
+      3,
+      4
+    ],
+    "siblings": [
+      11,
+      12
+    ],
+    "unisolated": []
+  },
+  "receive_capacities": {
+    "before": 8192,
+    "after": 8256
+  }
+}

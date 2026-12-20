@@ -1,0 +1,61 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 602" width="960" height="602" role="img" aria-labelledby="title desc">
+<title id="title">WebSocket throughput by batched-message share</title>
+<desc id="desc">Median change in messages per second with 8,256 versus 8,192 receive bytes. The dashed reference marks a 5% gain. Values and latency changes follow in the report.</desc>
+<rect width="960" height="602" rx="12" fill="#f8fafc"/>
+<g font-family="DejaVu Sans, sans-serif" fill="#162b43">
+<text x="34" y="43" font-size="26" font-weight="700" fill="#162b43" text-anchor="start">WebSocket throughput by batched-message share</text>
+<text x="34" y="74" font-size="16" font-weight="400" fill="#425970" text-anchor="start">8,256 vs 8,192 receive bytes    /    Median paired change in messages per second</text>
+<rect x="35" y="99" width="22" height="12" rx="2" fill="#1263a5"/>
+<text x="66" y="111" font-size="16" font-weight="700" fill="#1263a5" text-anchor="start">4 KiB × 2</text>
+<rect x="193" y="99" width="22" height="12" rx="2" fill="#a44415"/>
+<text x="224" y="111" font-size="16" font-weight="700" fill="#a44415" text-anchor="start">1 KiB × 8</text>
+<text x="920" y="111" font-size="15" font-weight="400" fill="#425970" text-anchor="end">32 connections   ·   10 seconds per trial   ·   6 pairs</text>
+<text x="100" y="158" font-size="15" font-weight="700" fill="#162b43" text-anchor="end">Share</text>
+<path d="M152 170V578" stroke="#4e6279"/>
+<text x="152" y="158" font-size="15" font-weight="400" fill="#40566c" text-anchor="middle">0%</text>
+<path d="M282 170V578" stroke="#4e6279" stroke-dasharray="5 5"/>
+<text x="282" y="158" font-size="15" font-weight="700" fill="#40566c" text-anchor="middle">5% target</text>
+<path d="M412 170V578" stroke="#d4dfe8"/>
+<text x="412" y="158" font-size="15" font-weight="400" fill="#40566c" text-anchor="middle">10%</text>
+<path d="M542 170V578" stroke="#d4dfe8"/>
+<text x="542" y="158" font-size="15" font-weight="400" fill="#40566c" text-anchor="middle">15%</text>
+<path d="M672 170V578" stroke="#d4dfe8"/>
+<text x="672" y="158" font-size="15" font-weight="400" fill="#40566c" text-anchor="middle">20%</text>
+<path d="M802 170V578" stroke="#d4dfe8"/>
+<text x="802" y="158" font-size="15" font-weight="400" fill="#40566c" text-anchor="middle">25%</text>
+<text x="100" y="210" font-size="18" font-weight="700" fill="#162b43" text-anchor="end">0%</text>
+<rect x="150.02" y="185" width="1.98" height="14" rx="2" fill="#1263a5"/>
+<text x="161" y="197" font-size="15" font-weight="700" fill="#1263a5" text-anchor="start">−0.08%</text>
+<rect x="152.00" y="209" width="3.95" height="14" rx="2" fill="#a44415"/>
+<text x="165.0" y="221" font-size="15" font-weight="700" fill="#a44415" text-anchor="start">+0.15%</text>
+<path d="M34 238H926" stroke="#dee6ed"/>
+<text x="100" y="278" font-size="18" font-weight="700" fill="#162b43" text-anchor="end">10%</text>
+<rect x="152.00" y="253" width="38.79" height="14" rx="2" fill="#1263a5"/>
+<text x="199.8" y="265" font-size="15" font-weight="700" fill="#1263a5" text-anchor="start">+1.49%</text>
+<rect x="152.00" y="277" width="17.56" height="14" rx="2" fill="#a44415"/>
+<text x="178.6" y="289" font-size="15" font-weight="700" fill="#a44415" text-anchor="start">+0.68%</text>
+<path d="M34 306H926" stroke="#dee6ed"/>
+<text x="100" y="346" font-size="18" font-weight="700" fill="#162b43" text-anchor="end">25%</text>
+<rect x="152.00" y="321" width="110.23" height="14" rx="2" fill="#1263a5"/>
+<text x="292" y="333" font-size="15" font-weight="700" fill="#1263a5" text-anchor="start">+4.24%</text>
+<rect x="152.00" y="345" width="51.26" height="14" rx="2" fill="#a44415"/>
+<text x="212.3" y="357" font-size="15" font-weight="700" fill="#a44415" text-anchor="start">+1.97%</text>
+<path d="M34 374H926" stroke="#dee6ed"/>
+<text x="100" y="414" font-size="18" font-weight="700" fill="#162b43" text-anchor="end">50%</text>
+<rect x="152.00" y="389" width="241.33" height="14" rx="2" fill="#1263a5"/>
+<text x="402.3" y="401" font-size="15" font-weight="700" fill="#1263a5" text-anchor="start">+9.28%</text>
+<rect x="152.00" y="413" width="121.65" height="14" rx="2" fill="#a44415"/>
+<text x="292" y="425" font-size="15" font-weight="700" fill="#a44415" text-anchor="start">+4.68%</text>
+<path d="M34 442H926" stroke="#dee6ed"/>
+<text x="100" y="482" font-size="18" font-weight="700" fill="#162b43" text-anchor="end">75%</text>
+<rect x="152.00" y="457" width="415.58" height="14" rx="2" fill="#1263a5"/>
+<text x="576.6" y="469" font-size="15" font-weight="700" fill="#1263a5" text-anchor="start">+15.98%</text>
+<rect x="152.00" y="481" width="267.40" height="14" rx="2" fill="#a44415"/>
+<text x="428.4" y="493" font-size="15" font-weight="700" fill="#a44415" text-anchor="start">+10.28%</text>
+<path d="M34 510H926" stroke="#dee6ed"/>
+<text x="100" y="550" font-size="18" font-weight="700" fill="#162b43" text-anchor="end">100%</text>
+<rect x="152.00" y="525" width="603.74" height="14" rx="2" fill="#1263a5"/>
+<text x="764.7" y="537" font-size="15" font-weight="700" fill="#1263a5" text-anchor="start">+23.22%</text>
+<rect x="152.00" y="549" width="625.62" height="14" rx="2" fill="#a44415"/>
+<text x="786.6" y="561" font-size="15" font-weight="700" fill="#a44415" text-anchor="start">+24.06%</text>
+</g></svg>
