@@ -6,7 +6,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
-from benchmarks.compare import CACHE_EVENTS, PERF_EVENTS, main, pair_order, perf_counters, report, summarize
+from benchmarks.compare import CACHE_EVENTS, PERF_EVENTS, main, pair_order, paired_costs, perf_counters, report, summarize
 
 
 class ProfileTests(unittest.TestCase):
@@ -17,6 +17,17 @@ class ProfileTests(unittest.TestCase):
                  batch=64, batches=2, warmup_count=64, cycles=384, instructions=960,
                  p50_us=3, p95_us=8, p99_us=10) for version in ("before", "after")
         ])
+
+    def test_paired_costs_normalize_each_trial_and_match_by_round(self):
+        rows = []
+        for trial, (before, after) in enumerate(((10, 11), (100, 90), (110, 220)), 1):
+            for version, cost, warmup in (("before", before, 10), ("after", after, 30)):
+                rows.append(dict(trial=trial, version=version, count=100, warmup_count=warmup,
+                                 cpu_ns=cost * (100 + warmup), p99_us=400 - cost))
+        cpu, cheaper, latency = paired_costs(rows[::2] + rows[1::2][::-1])
+        self.assertAlmostEqual(cpu, 1.1)
+        self.assertEqual(cheaper, 1)
+        self.assertAlmostEqual(latency, 389 / 390)
 
     def test_receive_syscall_controls_and_comparison(self):
         profile = json.loads(Path("results/low-batch.json").read_text())

@@ -221,6 +221,22 @@ def summarize(data):
     return summaries
 
 
+def paired_costs(rows):
+    """Compare validated trials for one case before taking medians across time."""
+    pairs = {(r["trial"], r["version"]): r for r in rows}
+
+    def cpu(row):
+        return row["cpu_ns"] / (row["count"] + row["warmup_count"])
+
+    costs, latency = [], []
+    for (trial, version), before in pairs.items():
+        if version == "before":
+            after = pairs[trial, "after"]
+            costs.append(cpu(after) / cpu(before))
+            latency.append(after["p99_us"] / before["p99_us"])
+    return median(costs), sum(r < 1 for r in costs), median(latency)
+
+
 def report(data):
     summaries = summarize(data)
     if "receive_capacities" in data:
@@ -241,6 +257,12 @@ def report(data):
             print(version, *(f"{k}={v:.2f}" for k, v in stats.items() if k not in ("wins", "ratio")))
         changed = summaries[tuple(case), "after"]
         print(f"rate {changed['ratio'] - 1:+.1%}, faster in {changed['wins']}/{data['rounds']} rounds")
+        if "isolation" in data and "cpu_ns" in changed:
+            rows = [r for r in data["rows"] if tuple(r["case"]) == tuple(case)]
+            cpu, cheaper, latency = paired_costs(rows)
+            paired = isolation.paired_stats(rows, data["rounds"])
+            print(f"median paired rate {paired.center - 1:+.2%}, CPU/reply {cpu - 1:+.2%} "
+                  f"(lower in {cheaper}/{data['rounds']}), p99 {latency - 1:+.2%}")
     for version, snapshots in data["memory_kib"].items():
         print(version, "RSS KiB", *(f"{stage}={snapshots[stage]['Rss']}"
                                     for stage in snapshots if stage != "connections"))
