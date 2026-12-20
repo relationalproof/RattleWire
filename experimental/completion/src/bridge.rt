@@ -1,0 +1,26 @@
+#![dialect(Rust)]
+
+use std::sync::Mutex;
+use wire_runtime::completion::{Engine, Plan};
+use wire_server::Echo;
+
+#[global_allocator]
+static HEAP: std::alloc::Heap = std::alloc::Heap;
+
+// This prototype runs a single ring. No pointer into a Rattle session
+// crosses the ABI, and no borrowed driver storage survives finish().
+static ENGINE: Mutex<Option<Box<Engine<Echo>>>> = Mutex::new(None);
+
+#[unsafe(no_mangle)]
+pub extern "C" fn wire_accept(fd: usize) -> Plan {
+    let mut engine = ENGINE.lock().unwrap();
+    if engine.is_none() {
+        *engine = Some(Box::new(Engine::new()));
+    }
+    engine.as_mut().unwrap().accept(fd)
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn wire_finish(key: u64, n: usize, retry: usize, io: &mut [u8]) -> Plan {
+    ENGINE.lock().unwrap().as_mut().unwrap().finish(key, n, retry == 1, io)
+}

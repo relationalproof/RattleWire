@@ -45,16 +45,35 @@ def load_smoke(addr):
             assert 0 < row["p50_us"] <= row["p95_us"] <= row["p99_us"]
 
 
-if __name__ == "__main__":
+def drain_timeout(addr, fds, initial):
+    # Keep the sending half open after receiving FIN. The driver must
+    # wake its outstanding receive and retire the fd on its deadline.
+    with socket.create_connection(addr, timeout=3) as s:
+        upgrade(s)
+        s.sendall(frame(193, b"bad") + frame(137, b"ignored"))
+        expect(s, 136, (1002).to_bytes(2, "big"))
+        assert s.recv(1) == b""
+        assert len(list(fds.iterdir())) > len(initial)
+        deadline = time.monotonic() + 3
+        while len(list(fds.iterdir())) > len(initial) and time.monotonic() < deadline:
+            time.sleep(.01)
+        assert sorted(os.readlink(p) for p in fds.iterdir()) == initial
+    with socket.create_connection(addr, timeout=3) as fresh:
+        upgrade(fresh, frame(130, b"fresh"))
+        expect(fresh, 130, b"fresh")
+
+
+def run(binary, modes):
     for args in (["0"], ["257"], ["bad"], ["64", "1"]):
-        result = subprocess.run([BINARY, *args], capture_output=True, timeout=5)
+        result = subprocess.run([binary, *args], capture_output=True, timeout=5)
         assert result.returncode == 2 and b"usage:" in result.stderr
-    for mode in ("epoll", 1, 64, 256):
-        with server(BINARY, workers=mode) as (addr, proc):
+    for mode in modes:
+        with server(binary, workers=mode) as (addr, proc):
             fds = Path(f"/proc/{proc.pid}/fd")
             initial = sorted(os.readlink(p) for p in fds.iterdir())
             expected = "eventpoll" if mode == "epoll" else "io_uring"
             assert f"anon_inode:[{expected}]" in initial, initial
+            drain_timeout(addr, fds, initial)
             check(addr)
             burst(addr)
             all_lengths(addr)
@@ -64,4 +83,7 @@ if __name__ == "__main__":
             while len(list(fds.iterdir())) > len(initial) and time.monotonic() < deadline:
                 time.sleep(.01)
             assert sorted(os.readlink(p) for p in fds.iterdir()) == initial
-            print(BINARY, mode, "passed", flush=True)
+            print(binary, mode, "passed", flush=True)
+
+if __name__ == "__main__":
+    run(BINARY, ("epoll", 1, 64, 256))
