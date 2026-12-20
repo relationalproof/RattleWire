@@ -9,17 +9,20 @@ import time
 import unittest
 from contextlib import contextmanager
 
+from benchmarks.saturation import release, wait_for
 from check import frame, headers, receive
 
 
 @contextmanager
-def load(size, batch=1, reconnect=False, fragmented=False, duration="100ms", percent=None, worker=None):
+def load(size, batch=1, reconnect=False, fragmented=False, duration="100ms", percent=None, worker=None, shard=False):
     with socket.socket() as listener:
         listener.bind(("127.0.0.1", 0))
         listener.listen()
         listener.settimeout(5)
         cmd = ["build/load", "-port", str(listener.getsockname()[1]), "-c", "1",
                "-time", duration, "-size", str(size), "-batch", str(batch)]
+        if shard:
+            cmd.append("-shard")
         if worker is not None:
             cmd.extend(["-worker-pid", str(worker)])
         if percent is not None:
@@ -28,7 +31,8 @@ def load(size, batch=1, reconnect=False, fragmented=False, duration="100ms", per
             cmd.append("-fragmented")
         if reconnect:
             cmd.append("-reconnect")
-        with subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE) as proc:
+        with subprocess.Popen(cmd, stdin=subprocess.PIPE if shard else None,
+                              stdout=subprocess.PIPE, stderr=subprocess.PIPE) as proc:
             try:
                 yield listener, proc
             finally:
@@ -57,6 +61,32 @@ def decode(sock, size, op=130):
 
 
 class LoadTests(unittest.TestCase):
+    def test_shard_releases_latencies_only_after_done(self):
+        from select import select
+        with load(64, worker=os.getpid(), shard=True) as (listener, proc):
+            with listener.accept()[0] as sock:
+                sock.settimeout(5)
+                handshake(sock)
+                wait_for([proc], b"R")
+                self.assertFalse(select([sock], [], [], .01)[0])
+                release([proc], b"R")
+                replies = 0
+                while True:
+                    ready = select([sock, proc.stdout], [], [], 5)[0]
+                    self.assertTrue(ready)
+                    if proc.stdout in ready:
+                        break
+                    sock.sendall(frame(130, decode(sock, 64), False))
+                    replies += 1
+                wait_for([proc], b"D")
+                release([proc], b"D")
+                out, err = proc.communicate(timeout=5)
+                self.assertEqual(proc.returncode, 0, err)
+                header, raw = out.split(b"\n", 1)
+                row = json.loads(header)
+                self.assertEqual(row["count"] + row["warmup_count"], replies)
+                self.assertEqual(len(raw), 8 * row["count"])
+
     def test_optional_worker_and_client_cpu(self):
         for pid in (None, os.getpid()):
             with load(64, worker=pid) as (listener, proc):

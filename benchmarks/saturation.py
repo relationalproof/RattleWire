@@ -4,12 +4,16 @@ import json
 import os
 import platform
 import subprocess
+import sys
+import time
+from array import array
 from pathlib import Path
+from select import select
 from statistics import median
 
 from benchmarks import isolation
 from benchmarks.bench import MODES, valid_sample
-from benchmarks.metrics import binary_hashes, check_binaries, cpu_summary
+from benchmarks.metrics import add_cpu, binary_hashes, check_binaries, cpu_summary, schedstat
 from check import server
 
 SIZES = (0, 64, 1024, 4096)
@@ -31,7 +35,87 @@ def schedule(stage):
                 yield i + 1, size, *options[(i + offset) % 4]
 
 
-def measure(plan, trial, size, backend, width):
+def wait_for(clients, marker):
+    deadline = time.monotonic() + SECONDS + 15
+    for proc in clients:
+        if not select([proc.stdout], [], [], max(0, deadline - time.monotonic()))[0]:
+            raise TimeoutError("client missed load barrier")
+        if proc.stdout.read(1) != marker:
+            raise RuntimeError("client exited before load barrier")
+
+
+def release(clients, marker):
+    for proc in clients:
+        proc.stdin.write(marker)
+        proc.stdin.flush()
+
+
+def merge(outputs, duration):
+    samples, shards = [], []
+    for output in outputs:
+        header, raw = output.split(b"\n", 1)
+        shard = json.loads(header)
+        validate_row(dict(shard, width=1))
+        if len(raw) != shard["count"] * 8:
+            raise ValueError("wrong number of latency samples")
+        values = array("q", raw)
+        if sys.byteorder != "little":
+            values.byteswap()
+        if values[0] <= 0 or any(values[(len(values) * q - 1) // 100] / 1000 != shard[f"p{q}_us"]
+                                 for q in (50, 95, 99)):
+            raise ValueError("inconsistent shard latency samples")
+        samples.extend(values)
+        shards.append({k: shard[k] for k in ("count", "warmup_count", "client_cpu_ns", "elapsed")})
+    samples.sort()
+    n = len(samples)
+    # The coordinator's interval covers every client's timed requests.
+    elapsed = duration / 1e9 - WARMUP
+    return dict(batch=1, fragmented=False, batches=n, count=n, elapsed=elapsed, rps=n / elapsed,
+                warmup_count=sum(s["warmup_count"] for s in shards),
+                client_cpu_ns=sum(s["client_cpu_ns"] for s in shards), shards=shards,
+                **{f"p{q}_us": samples[(n * q - 1) // 100] / 1000 for q in (50, 95, 99)})
+
+
+def pinned(clients, pid, port, size, worker):
+    processes = []
+    try:
+        for i, cpu in enumerate(clients):
+            count = len(range(i, CONNECTIONS, len(clients)))
+            cmd = ["taskset", "-c", str(cpu), LOAD, "-worker-pid", str(pid), "-shard",
+                   "-port", str(port), "-size", str(size), "-c", str(count), "-time", f"{SECONDS}s"]
+            processes.append(subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                              env=dict(os.environ, GOMAXPROCS="1")))
+        wait_for(processes, b"R")
+        for cpu, proc in zip(clients, processes):
+            if os.sched_getaffinity(proc.pid) != {cpu}:
+                raise ValueError("wrong client affinity")
+        worker_plan = {"siblings": [worker]}
+        before = isolation.tick_snapshot(worker_plan)
+        start = schedstat(pid)
+        launch = time.monotonic_ns()
+        release(processes, b"R")
+        wait_for(processes, b"D")
+        duration = time.monotonic_ns() - launch
+        end = schedstat(pid)
+        after = isolation.tick_snapshot(worker_plan)
+        release(processes, b"D")
+        outputs = [proc.communicate(timeout=15)[0] for proc in processes]
+        if any(p.returncode for p in processes):
+            raise RuntimeError("load failed")
+        row = merge(outputs, duration)
+        add_cpu(row, start, end)
+        row["worker_ticks"] = isolation.tick_deltas(before, after)[str(worker)]
+        return row
+    finally:
+        for proc in processes:
+            if proc.poll() is None:
+                proc.kill()
+            proc.wait()
+            proc.stdin.close()
+            proc.stdout.close()
+
+
+def measure(plan, trial, size, backend, width, *, shared=False):
     worker, *clients = plan["selected"]
     mask = ",".join(map(str, clients[:width]))
     binary, option = MODES[backend]
@@ -39,13 +123,16 @@ def measure(plan, trial, size, backend, width):
         if os.sched_getaffinity(proc.pid) != {worker}:
             raise ValueError("worker placement changed")
         start = isolation.snapshot(plan)
-        cmd = ["taskset", "-c", mask, LOAD, "-worker-pid", str(proc.pid), "-port", str(addr[1]),
-               "-size", str(size), "-c", str(CONNECTIONS), "-batch", "1", "-time", f"{SECONDS}s"]
-        output = subprocess.check_output(cmd, timeout=SECONDS + 30, env=dict(os.environ, GOMAXPROCS=str(width)))
+        if shared:
+            cmd = ["taskset", "-c", mask, LOAD, "-worker-pid", str(proc.pid), "-port", str(addr[1]),
+                   "-size", str(size), "-c", str(CONNECTIONS), "-batch", "1", "-time", f"{SECONDS}s"]
+            output = subprocess.check_output(cmd, timeout=SECONDS + 30, env=dict(os.environ, GOMAXPROCS=str(width)))
+            row = json.loads(output)
+        else:
+            row = pinned(clients[:width], proc.pid, addr[1], size, worker)
         activity = isolation.sibling_activity(start, isolation.snapshot(plan))
         if os.sched_getaffinity(proc.pid) != {worker}:
             raise ValueError("worker placement changed")
-    row = json.loads(output)
     row.update(trial=trial, size=size, backend=backend, width=width,
                sibling_activity=activity, sibling_busy=max(activity.values(), default=0))
     return row
@@ -53,27 +140,39 @@ def measure(plan, trial, size, backend, width):
 
 def validate_row(row):
     if (row["fragmented"] or not valid_sample(row, 1) or row["elapsed"] < SECONDS
-            or row["gomaxprocs"] != row["width"]
+            or ("shards" not in row and row["gomaxprocs"] != row["width"])
             or any(type(row[k]) is not int or row[k] <= 0 for k in
                    ("cpu_ns", "client_cpu_ns", "count", "warmup_count"))
             or type(row["runqueue_ns"]) is not int or row["runqueue_ns"] < 0):
         raise ValueError("invalid single-message load or CPU counters")
+    if "shards" in row:
+        shards, ticks = row["shards"], row["worker_ticks"]
+        if (len(shards) != row["width"] or "gomaxprocs" in row
+                or any(not SECONDS <= s["elapsed"] <= row["elapsed"]
+                       or s["client_cpu_ns"] > (s["elapsed"] + WARMUP) * 1.01e9 for s in shards)
+                or any(any(type(s[k]) is not int or s[k] <= 0 for s in shards)
+                       or sum(s[k] for s in shards) != row[k]
+                       for k in ("count", "warmup_count", "client_cpu_ns"))):
+            raise ValueError("inconsistent client shards")
+        if (set(ticks) != {*isolation.BUSY_FIELDS, "rest"}
+                or any(type(n) is not int or n < 0 for n in ticks.values()) or not sum(ticks.values())):
+            raise ValueError("invalid worker CPU ticks")
     # Allow for scheduler clock granularity and the two barrier snapshots.
     ns = (row["elapsed"] + WARMUP) * 1e9
     if row["cpu_ns"] + row["runqueue_ns"] > ns * 1.01 or row["client_cpu_ns"] > ns * row["width"] * 1.01:
         raise ValueError("CPU usage exceeds available time")
 
 
-def collect(stage, worker, clients, mode, out):
+def collect(stage, worker, clients, mode, out, shared=False):
     plan = isolation.placement(worker, clients, mode)
     if len(plan["selected"]) != 5:
         raise ValueError("select exactly four client CPUs on separate physical cores")
     binaries = {path: Path(path) for path, _ in MODES.values()}
     binaries[LOAD] = Path(LOAD)
-    data = dict(stage=stage, connections=CONNECTIONS, seconds=SECONDS, placement=plan,
+    data = dict(stage=stage, driver="shared" if shared else "pinned", connections=CONNECTIONS, seconds=SECONDS, placement=plan,
                 kernel=platform.release(), sha256=binary_hashes(binaries), rows=[])
     for case in schedule(stage):
-        row = measure(plan, *case)
+        row = measure(plan, *case, shared=shared)
         validate_row(row)
         data["rows"].append(row)
         if plan != isolation.placement(worker, clients, mode):
@@ -90,12 +189,16 @@ def busy(row):
 
 def groups(data):
     stage, rows, plan = data["stage"], data["rows"], data["placement"]
-    if (stage not in STAGES or data["connections"] != CONNECTIONS or data["seconds"] != SECONDS
+    driver = data.get("driver", "shared")
+    if (driver not in ("shared", "pinned") or stage not in STAGES or data["connections"] != CONNECTIONS or data["seconds"] != SECONDS
             or len(plan["selected"]) != 5 or plan["mode"] not in ("require", "observe")
             or (plan["mode"] == "require" and plan["unisolated"])
             or len(set(plan["selected"] + plan["siblings"])) != 5 + len(plan["siblings"])
             or [(r["trial"], r["size"], r["backend"], r["width"]) for r in rows] != list(schedule(stage))):
         raise ValueError("wrong placement, workload or trial order")
+    if any(("shards" in r) != (driver == "pinned") or ("worker_ticks" in r) != (driver == "pinned")
+           or "sibling_activity" not in r for r in rows):
+        raise ValueError("missing or mixed client measurements")
     isolation.validate_activity(rows, plan["siblings"])
     result = {}
     for row in rows:
@@ -123,13 +226,14 @@ def main():
     parser.add_argument("--worker", type=int, default=2)
     parser.add_argument("--clients", default="3-6")
     parser.add_argument("--isolation", choices=("observe", "require"), default="require")
+    parser.add_argument("--shared", action="store_true", help="control with one client process allowed on the full mask")
     parser.add_argument("--out", type=Path)
     args = parser.parse_args()
     if args.report:
         data = json.loads(args.report.read_text())
     else:
         data = collect(args.stage, args.worker, args.clients, args.isolation,
-                       args.out or Path(f"build/{args.stage}.json"))
+                       args.out or Path(f"build/{args.stage}.json"), args.shared)
     report(data)
 
 

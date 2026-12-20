@@ -253,6 +253,17 @@ func snapshot(pid int) usage {
 	return u
 }
 
+// The coordinator releases all pinned clients together and stops CPU
+// accounting before any of them sorts or transfers latency samples.
+func barrier(marker byte) {
+	must(binary.Write(os.Stdout, binary.LittleEndian, marker))
+	var ack byte
+	must(binary.Read(os.Stdin, binary.LittleEndian, &ack))
+	if ack != marker {
+		panic("invalid load barrier")
+	}
+}
+
 func main() {
 	port := flag.Int("port", 0, "local server port")
 	conns := flag.Int("c", 32, "connections")
@@ -263,7 +274,11 @@ func main() {
 	fragmented := flag.Bool("fragmented", false, "send each WebSocket message as two equal masked fragments")
 	reconnect := flag.Bool("reconnect", false, "connect for every exchange (HTTP or WS 64 bytes)")
 	worker := flag.Int("worker-pid", 0, "measure one Linux worker thread and this client during load")
+	shard := flag.Bool("shard", false, "synchronized single-message client for benchmarks.saturation")
 	flag.Parse()
+	if *shard && (*worker <= 0 || *batch != 1 || *fragmented || *reconnect || *percent != -1) {
+		panic("shards require worker-pid and persistent single messages")
+	}
 	if *worker < 0 {
 		panic("invalid worker PID")
 	}
@@ -332,6 +347,9 @@ func main() {
 		}()
 	}
 	ready.Wait()
+	if *shard {
+		barrier('R')
+	}
 	var initial, final usage
 	if *worker != 0 {
 		initial = snapshot(*worker)
@@ -347,6 +365,9 @@ func main() {
 	elapsed := time.Since(stop.Add(-*duration)).Seconds()
 	if *worker != 0 {
 		final = snapshot(*worker)
+	}
+	if *shard {
+		barrier('D')
 	}
 	warmCount := 0
 	for _, messages := range warmup {
@@ -385,4 +406,7 @@ func main() {
 		row["batch_p99_us"] = batchP99
 	}
 	must(json.NewEncoder(os.Stdout).Encode(row))
+	if *shard {
+		must(binary.Write(os.Stdout, binary.LittleEndian, samples))
+	}
 }
