@@ -14,8 +14,10 @@ import (
 	"io"
 	"net"
 	"os"
+	"runtime"
 	"slices"
 	"sync"
+	"syscall"
 	"time"
 )
 
@@ -233,6 +235,24 @@ func p99(samples []int64) float64 {
 	return float64(samples[(len(samples)*99-1)/100]) / 1000
 }
 
+// Sample only at the two load barriers. This excludes connection setup,
+// result sorting and JSON encoding from both CPU measurements.
+type usage struct {
+	worker, wait, client int64
+}
+
+func snapshot(pid int) usage {
+	data, err := os.ReadFile(fmt.Sprintf("/proc/%d/schedstat", pid))
+	must(err)
+	var u usage
+	_, err = fmt.Sscan(string(data), &u.worker, &u.wait)
+	must(err)
+	var r syscall.Rusage
+	must(syscall.Getrusage(syscall.RUSAGE_SELF, &r))
+	u.client = r.Utime.Nano() + r.Stime.Nano()
+	return u
+}
+
 func main() {
 	port := flag.Int("port", 0, "local server port")
 	conns := flag.Int("c", 32, "connections")
@@ -242,7 +262,11 @@ func main() {
 	duration := flag.Duration("time", 1500*time.Millisecond, "measurement window")
 	fragmented := flag.Bool("fragmented", false, "send each WebSocket message as two equal masked fragments")
 	reconnect := flag.Bool("reconnect", false, "connect for every exchange (HTTP or WS 64 bytes)")
+	worker := flag.Int("worker-pid", 0, "measure one Linux worker thread and this client during load")
 	flag.Parse()
+	if *worker < 0 {
+		panic("invalid worker PID")
+	}
 	if *percent < -1 || *percent > 100 || (*percent >= 0 && (*size == 0 || *batch < 2 || *fragmented || *reconnect)) {
 		panic("mixed traffic requires 0..100 percent, batch >= 2 and persistent unfragmented WebSockets")
 	}
@@ -308,6 +332,10 @@ func main() {
 		}()
 	}
 	ready.Wait()
+	var initial, final usage
+	if *worker != 0 {
+		initial = snapshot(*worker)
+	}
 	stop = time.Now().Add(350*time.Millisecond + *duration)
 	close(start)
 	groups := make([][]int64, *conns)
@@ -317,6 +345,9 @@ func main() {
 		groups[i], singleGroups[i] = times.full, times.singles
 	}
 	elapsed := time.Since(stop.Add(-*duration)).Seconds()
+	if *worker != 0 {
+		final = snapshot(*worker)
+	}
 	warmCount := 0
 	for _, messages := range warmup {
 		warmCount += messages
@@ -340,6 +371,12 @@ func main() {
 		"fragmented": *fragmented, "batch": *batch, "batches": fullCount, "warmup_count": warmCount,
 		"count": count, "elapsed": elapsed, "rps": float64(count) / elapsed,
 		"p50_us": quantile(50), "p95_us": quantile(95), "p99_us": quantile(99),
+	}
+	if *worker != 0 {
+		row["cpu_ns"] = final.worker - initial.worker
+		row["runqueue_ns"] = final.wait - initial.wait
+		row["client_cpu_ns"] = final.client - initial.client
+		row["gomaxprocs"] = runtime.GOMAXPROCS(0)
 	}
 	if *percent >= 0 {
 		row["batch_percent"] = *percent

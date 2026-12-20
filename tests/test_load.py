@@ -2,6 +2,7 @@
 import base64
 import hashlib
 import json
+import os
 import socket
 import subprocess
 import time
@@ -12,13 +13,15 @@ from check import frame, headers, receive
 
 
 @contextmanager
-def load(size, batch=1, reconnect=False, fragmented=False, duration="100ms", percent=None):
+def load(size, batch=1, reconnect=False, fragmented=False, duration="100ms", percent=None, worker=None):
     with socket.socket() as listener:
         listener.bind(("127.0.0.1", 0))
         listener.listen()
         listener.settimeout(5)
         cmd = ["build/load", "-port", str(listener.getsockname()[1]), "-c", "1",
                "-time", duration, "-size", str(size), "-batch", str(batch)]
+        if worker is not None:
+            cmd.extend(["-worker-pid", str(worker)])
         if percent is not None:
             cmd.extend(["-batch-percent", str(percent)])
         if fragmented:
@@ -54,6 +57,23 @@ def decode(sock, size, op=130):
 
 
 class LoadTests(unittest.TestCase):
+    def test_optional_worker_and_client_cpu(self):
+        for pid in (None, os.getpid()):
+            with load(64, worker=pid) as (listener, proc):
+                with listener.accept()[0] as sock:
+                    sock.settimeout(5)
+                    handshake(sock)
+                    while sock.recv(1, socket.MSG_PEEK):
+                        sock.sendall(frame(130, decode(sock, 64), False))
+                out, err = proc.communicate(timeout=5)
+                self.assertEqual(proc.returncode, 0, err)
+                row = json.loads(out)
+                for key in ("cpu_ns", "runqueue_ns", "client_cpu_ns", "gomaxprocs"):
+                    if pid is None:
+                        self.assertNotIn(key, row)
+                    else:
+                        self.assertGreaterEqual(row[key], 0 if key == "runqueue_ns" else 1)
+
     def test_batched_message_share_and_reply_order_on_one_connection(self):
         # With 50% of messages in pairs, one of every three writes is a pair.
         for percent, widths in ((0, [1]), (50, [1, 1, 2]), (100, [2])):
