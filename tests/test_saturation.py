@@ -6,6 +6,7 @@ from itertools import permutations
 from pathlib import Path
 from statistics import median
 
+from benchmarks.limit_plot import render
 from benchmarks.saturation import (CURVES, LIMITS, SERVERS, SIZES, STAGES, comparisons, connections,
                                    core_busy, core_cost, groups,
                                    merge, schedule, share, validate_row)
@@ -131,3 +132,38 @@ class ScaleArchiveTests(unittest.TestCase):
             self.assertEqual(len(after), 8)
             self.assertEqual(result["wins"], sum(y["rps"] > x["rps"] for x, y in zip(before, after)))
             self.assertEqual(result["core"], median(core_cost(y) / core_cost(x) for x, y in zip(before, after)))
+
+
+class CompletionArchiveTests(unittest.TestCase):
+    def test_plot_matches_validated_archive(self):
+        self.assertEqual(render(Path("results/saturation")), Path("benchmarks/limits.svg").read_text())
+
+    def test_matched_limit_and_engine_trials(self):
+        reference = archive("backends")
+        for stage in ("limits", "limits128", "completion"):
+            with self.subTest(stage=stage):
+                data = archive(stage)
+                self.assertEqual(data["stage"], stage)
+                for key in ("placement", "driver", "kernel", "seconds"):
+                    self.assertEqual(data[key], reference[key])
+                for name in ("bazel-bin/ws_ring", "build/load"):
+                    self.assertEqual(data["sha256"][name], reference["sha256"][name])
+                matrix = groups(data)
+                self.assertEqual(len(data["rows"]), {"limits": 256, "limits128": 64, "completion": 48}[stage])
+                for size, a, b, result in comparisons(matrix, stage):
+                    self.assertEqual(a, ("ring64", 4))
+                    before, after = matrix[(size, *a)], matrix[(size, *b)]
+                    self.assertEqual(len(after), STAGES[stage])
+                    self.assertEqual(result["rate"], median(y["rps"] / x["rps"] for x, y in zip(before, after)))
+                    self.assertEqual(result["wins"], sum(y["rps"] > x["rps"] for x, y in zip(before, after)))
+
+    def test_reject_incomplete_or_invalid_memory_probes(self):
+        for damage in (lambda m: m.pop("ring64"),
+                       lambda m: m["completion"].pop("assembling"),
+                       lambda m: m["completion"].update(connections=32),
+                       lambda m: m["ring64"]["start"].update(Rss=0),
+                       lambda m: m["completion"]["completed"].update(Private_Dirty=-1)):
+            with self.subTest(damage=damage), self.assertRaises(ValueError):
+                data = archive("completion")
+                damage(data["memory_kib"])
+                groups(data)

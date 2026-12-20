@@ -211,6 +211,21 @@ def busy(row):
     return row["cpu_ns"] / ((row["elapsed"] + WARMUP) * 1e9)
 
 
+def validate_memory(snapshots):
+    phases = ("start", "upgraded", "after_batch", "assembling", "completed")
+    if set(snapshots) != {"ring64", "completion"}:
+        raise ValueError("missing completion memory control")
+    for snapshot in snapshots.values():
+        if set(snapshot) != {"connections", *phases} or snapshot["connections"] != 512:
+            raise ValueError("wrong memory probe workload")
+        for phase in phases:
+            values = snapshot[phase]
+            if (set(values) != {"Rss", "Private_Dirty"}
+                    or any(type(x) is not int for x in values.values())
+                    or not 0 <= values["Private_Dirty"] <= values["Rss"] or not values["Rss"]):
+                raise ValueError("invalid resident memory sample")
+
+
 def groups(data):
     stage, rows, plan = data["stage"], data["rows"], data["placement"]
     driver = data.get("driver", "shared")
@@ -224,6 +239,8 @@ def groups(data):
     if any(("shards" in r) != (driver == "pinned") or ("worker_ticks" in r) != (driver == "pinned")
            or "sibling_activity" not in r for r in rows):
         raise ValueError("missing or mixed client measurements")
+    if stage == "completion":
+        validate_memory(data.get("memory_kib", {}))
     isolation.validate_activity(rows, plan["siblings"])
     result = {}
     for row in rows:
