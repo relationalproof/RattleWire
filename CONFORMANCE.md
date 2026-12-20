@@ -479,6 +479,20 @@ observes the registration data in Linux fdinfo. It checks a cancelled
 Close wait, a new client surviving the old deadline, an actual timeout
 and a disconnect during assembly on the same numeric descriptor.
 
+## Completion progress
+
+The experimental [window contract](wire-runtime/src/window.rt) covers a
+single offered interval within a 16 KiB staging buffer. A retry is legal
+only with zero bytes on a valid interval. Positive progress consumes
+exactly the reported byte count, never passes the end and preserves the
+sum of consumed and remaining bytes. Invalid intervals, oversized results
+and zero-byte terminal outcomes stop the operation.
+
+The [boundary sweep](tests/transfer/src/window.rt) checks 432 combinations.
+Run `python3 -B check_proof.py --modules window` for the two negative
+checks. Kernel ownership and C calls remain outside this proof. See
+the [driver tests and limitations](experimental/completion/README.md).
+
 ## Compatibility matrix
 
 | Requirement or profile | Exercised behavior | Evidence |

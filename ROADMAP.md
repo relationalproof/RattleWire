@@ -40,7 +40,9 @@ host selects epoll or io_uring at launch. The same [handler tests](check_handler
 exercise backpressure, upgrade, connection reset and reuse. The benchmark
 records CPU time, memory, throughput and tail latency. The hosted binary
 remains outside the Rattle verdict. Explicit cancellation and graceful
-shutdown are still open.
+shutdown are still open. The [completion prototype](experimental/completion/)
+reuses Rattle sessions behind a liburing driver. The [upstream proposal](experimental/completion/UPSTREAM.md)
+describes the model and ownership work needed for native ring operations.
 
 ## v0.4 · Proofs and protocol compatibility
 
