@@ -18,22 +18,34 @@ from benchmarks.metrics import add_cpu, binary_hashes, check_binaries, cpu_summa
 from check import server
 
 SIZES = (0, 64, 1024, 4096)
-STAGES = {"scale": 4, "backends": 8}
+LIMITS = (1, 2, 4, 8, 16, 32, 64, 128)
+CURVES = {"limits": SIZES, "limits128": (64,)}
+STAGES = {"scale": 4, "backends": 8, **{name: len(LIMITS) for name in CURVES}}
+SERVERS = {**MODES, **{f"ring{n}": (MODES["ring64"][0], n) for n in LIMITS}}
 CONNECTIONS = 32
 SECONDS = 2
 WARMUP = .350
 LOAD = "build/load"
 
 
+def connections(stage):
+    return 128 if stage == "limits128" else CONNECTIONS
+
+
 def schedule(stage):
-    # Each option occupies every position once per block of four rounds.
-    # Each ordered pair also occurs once as immediate neighbors.
-    options = [("rattle", n) for n in range(1, 5)] if stage == "scale" else [(k, 4) for k in MODES]
+    # Balanced position and ordered neighbors in blocks of four or eight.
+    if stage in CURVES:
+        options = [(f"ring{n}", 4) for n in LIMITS]
+        order = (0, 1, 7, 2, 6, 3, 5, 4)
+    else:
+        options = [("rattle", n) for n in range(1, 5)] if stage == "scale" else [(k, 4) for k in MODES]
+        order = (0, 1, 3, 2)
+    sizes = CURVES.get(stage, SIZES)
     for i in range(STAGES[stage]):
-        for j in range(4):
-            size = SIZES[(i + j) % 4]
-            for offset in (0, 1, 3, 2):
-                yield i + 1, size, *options[(i + offset) % 4]
+        for j in range(len(sizes)):
+            size = sizes[(i + j) % len(sizes)]
+            for offset in order:
+                yield i + 1, size, *options[(i + offset) % len(options)]
 
 
 def wait_for(clients, marker):
@@ -77,11 +89,11 @@ def merge(outputs, duration):
                 **{f"p{q}_us": samples[(n * q - 1) // 100] / 1000 for q in (50, 95, 99)})
 
 
-def pinned(clients, pid, port, size, worker):
+def pinned(clients, pid, port, size, worker, peers=CONNECTIONS):
     processes = []
     try:
         for i, cpu in enumerate(clients):
-            count = len(range(i, CONNECTIONS, len(clients)))
+            count = len(range(i, peers, len(clients)))
             cmd = ["taskset", "-c", str(cpu), LOAD, "-worker-pid", str(pid), "-shard",
                    "-port", str(port), "-size", str(size), "-c", str(count), "-time", f"{SECONDS}s"]
             processes.append(subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
@@ -116,21 +128,21 @@ def pinned(clients, pid, port, size, worker):
             proc.stdout.close()
 
 
-def measure(plan, trial, size, backend, width, *, shared=False):
+def measure(plan, trial, size, backend, width, *, shared=False, peers=CONNECTIONS):
     worker, *clients = plan["selected"]
     mask = ",".join(map(str, clients[:width]))
-    binary, option = MODES[backend]
+    binary, option = SERVERS[backend]
     with server(binary, worker, option) as (addr, proc):
         if os.sched_getaffinity(proc.pid) != {worker}:
             raise ValueError("worker placement changed")
         start = isolation.snapshot(plan)
         if shared:
             cmd = ["taskset", "-c", mask, LOAD, "-worker-pid", str(proc.pid), "-port", str(addr[1]),
-                   "-size", str(size), "-c", str(CONNECTIONS), "-batch", "1", "-time", f"{SECONDS}s"]
+                   "-size", str(size), "-c", str(peers), "-batch", "1", "-time", f"{SECONDS}s"]
             output = subprocess.check_output(cmd, timeout=SECONDS + 30, env=dict(os.environ, GOMAXPROCS=str(width)))
             row = json.loads(output)
         else:
-            row = pinned(clients[:width], proc.pid, addr[1], size, worker)
+            row = pinned(clients[:width], proc.pid, addr[1], size, worker, peers)
         activity = isolation.sibling_activity(start, isolation.snapshot(plan))
         if os.sched_getaffinity(proc.pid) != {worker}:
             raise ValueError("worker placement changed")
@@ -171,10 +183,10 @@ def collect(stage, worker, clients, mode, out, shared=False):
         raise ValueError("select exactly four client CPUs on separate physical cores")
     binaries = {path: Path(path) for path, _ in MODES.values()}
     binaries[LOAD] = Path(LOAD)
-    data = dict(stage=stage, driver="shared" if shared else "pinned", connections=CONNECTIONS,
+    data = dict(stage=stage, driver="shared" if shared else "pinned", connections=connections(stage),
                 seconds=SECONDS, placement=plan, kernel=platform.release(), sha256=binary_hashes(binaries), rows=[])
     for case in schedule(stage):
-        row = measure(plan, *case, shared=shared)
+        row = measure(plan, *case, shared=shared, peers=connections(stage))
         validate_row(row)
         data["rows"].append(row)
         if plan != isolation.placement(worker, clients, mode):
@@ -193,7 +205,7 @@ def groups(data):
     stage, rows, plan = data["stage"], data["rows"], data["placement"]
     driver = data.get("driver", "shared")
     if (driver not in ("shared", "pinned") or stage not in STAGES
-            or data["connections"] != CONNECTIONS or data["seconds"] != SECONDS
+            or data["connections"] != connections(stage) or data["seconds"] != SECONDS
             or len(plan["selected"]) != 5 or plan["mode"] not in ("require", "observe")
             or (plan["mode"] == "require" and plan["unisolated"])
             or len(set(plan["selected"] + plan["siblings"])) != 5 + len(plan["siblings"])
@@ -226,11 +238,13 @@ def core_cost(row):
 
 
 def comparisons(matrix, stage):
-    if stage == "scale":
+    if stage in CURVES:
+        pairs = [(("ring64", 4), (f"ring{n}", 4)) for n in LIMITS if n != 64]
+    elif stage == "scale":
         pairs = [(("rattle", a), ("rattle", b)) for a, b in ((1, 2), (2, 3), (2, 4))]
     else:
         pairs = [((name, 4), ("ring64", 4)) for name in ("rattle", "epoll", "ring1")]
-    for size in SIZES:
+    for size in CURVES.get(stage, SIZES):
         for a, b in pairs:
             before, after = matrix[(size, *a)], matrix[(size, *b)]
             rows = [dict(r, version=v) for group, v in ((before, "before"), (after, "after")) for r in group]

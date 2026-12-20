@@ -6,7 +6,8 @@ from itertools import permutations
 from pathlib import Path
 from statistics import median
 
-from benchmarks.saturation import (SIZES, comparisons, core_busy, core_cost, groups,
+from benchmarks.saturation import (CURVES, LIMITS, SERVERS, SIZES, STAGES, comparisons, connections,
+                                   core_busy, core_cost, groups,
                                    merge, schedule, share, validate_row)
 
 
@@ -16,17 +17,28 @@ def archive(name):
 
 class SaturationTests(unittest.TestCase):
     def test_order_balances_position_and_previous_option(self):
-        for stage in ("scale", "backends"):
-            for size in SIZES:
+        for stage, rounds in STAGES.items():
+            count = 8 if stage in CURVES else 4
+            for size in CURVES.get(stage, SIZES):
                 series = [(backend, width) for trial, n, backend, width in schedule(stage) if n == size]
-                self.assertEqual(len(series), 16 if stage == "scale" else 32)
-                for i in range(0, len(series), 16):
-                    rows = [series[j:j+4] for j in range(i, i+16, 4)]
+                self.assertEqual(len(series), rounds * count)
+                for i in range(0, len(series), count * count):
+                    rows = [series[j:j+count] for j in range(i, i+count*count, count)]
                     options = set(series)
                     for column in zip(*rows):
                         self.assertEqual(set(column), options)
                     pairs = Counter(pair for row in rows for pair in zip(row, row[1:]))
                     self.assertEqual(pairs, Counter(permutations(options, 2)))
+
+    def test_ring_limits_share_the_host_and_preserve_four_clients(self):
+        self.assertEqual(LIMITS, (1, 2, 4, 8, 16, 32, 64, 128))
+        for stage, peers, sizes in (("limits", 32, SIZES), ("limits128", 128, (64,))):
+            self.assertEqual(connections(stage), peers)
+            cases = list(schedule(stage))
+            self.assertEqual(len(cases), 64 * len(sizes))
+            self.assertEqual({k[1] for k in cases}, set(sizes))
+            self.assertEqual({(SERVERS[k], width) for _, _, k, width in cases},
+                             {(("bazel-bin/ws_ring", n), 4) for n in LIMITS})
 
     def test_impossible_cpu_or_client_window(self):
         row = dict(batch=1, fragmented=False, count=100, batches=100, elapsed=2, rps=50,
