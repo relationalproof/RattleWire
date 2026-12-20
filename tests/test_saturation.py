@@ -3,8 +3,14 @@ import struct
 import unittest
 from collections import Counter
 from itertools import permutations
+from pathlib import Path
 
-from benchmarks.saturation import SIZES, merge, schedule, validate_row
+from benchmarks.saturation import (SIZES, comparisons, core_busy, core_cost, groups,
+                                   merge, schedule, share, validate_row)
+
+
+def archive(name):
+    return json.loads(Path(f"results/saturation/{name}.json").read_text())
 
 
 class SaturationTests(unittest.TestCase):
@@ -46,3 +52,51 @@ class SaturationTests(unittest.TestCase):
                         outputs[1][:-8] + struct.pack("<q", 1)):
             with self.assertRaises(ValueError):
                 merge([damaged], 2_350_000_000)
+
+class ScaleArchiveTests(unittest.TestCase):
+    def setUp(self):
+        self.scale = archive("scale")
+
+    def test_client_cpu_and_worker_ticks(self):
+        shared = archive("shared")
+        self.assertEqual(self.scale["placement"], shared["placement"])
+        self.assertEqual(self.scale["placement"]["mode"], "require")
+        self.assertEqual(self.scale["driver"], "pinned")
+        self.assertEqual(len(groups(shared)), 16)
+        self.assertNotEqual(shared["sha256"]["build/load"], self.scale["sha256"]["build/load"])
+        for name, digest in archive("calls-32")["sha256"].items():
+            self.assertEqual(self.scale["sha256"][name], digest)
+            self.assertEqual(shared["sha256"][name], digest)
+        matrix = groups(self.scale)
+        self.assertEqual(len(matrix), 16)
+        for size in SIZES:
+            rows = matrix[size, "rattle", 2]
+            for r in rows:
+                self.assertGreater(core_busy(r), .99)
+                self.assertGreater(share(r, "softirq"), .3)
+                self.assertGreater(core_cost(r), r["cpu_ns"] / (r["warmup_count"] + r["count"]))
+                self.assertGreater(r["client_cpu_ns"] / ((r["elapsed"] + .35) * 1e9), 1)
+        for _, a, b, changes in comparisons(matrix, "scale"):
+            self.assertFalse(changes["noisy"])
+            if a[1] == 1:
+                self.assertEqual(b[1], 2)
+                self.assertEqual(changes["wins"], 4)
+                self.assertGreater(changes["rate"], 1.15)
+            else:
+                self.assertLess(changes["rate"], 1.0)
+
+    def test_reject_conflicting_or_partial_archives(self):
+        for damage in (lambda d: d["rows"].pop(),
+                       lambda d: d["rows"].reverse(),
+                       lambda d: d.update(driver="shared"),
+                       lambda d: d["placement"].update(unisolated=[1]),
+                       lambda d: d["rows"][0]["worker_ticks"].update(rest=-1),
+                       lambda d: d["rows"][0].pop("sibling_activity"),
+                       lambda d: d["rows"][1]["shards"].pop(),
+                       lambda d: d["rows"][0]["shards"][0].update(elapsed=20),
+                       lambda d: d["rows"][0]["shards"][0].update(count=1),
+                       lambda d: d["rows"][0]["shards"][0].update(client_cpu_ns=1)):
+            with self.subTest(damage=damage), self.assertRaises(ValueError):
+                data = archive("scale")
+                damage(data)
+                groups(data)

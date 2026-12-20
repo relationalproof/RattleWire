@@ -13,6 +13,7 @@ from statistics import median
 
 from benchmarks import isolation
 from benchmarks.bench import MODES, valid_sample
+from benchmarks.compare import paired_costs
 from benchmarks.metrics import add_cpu, binary_hashes, check_binaries, cpu_summary, schedstat
 from check import server
 
@@ -207,15 +208,62 @@ def groups(data):
     return result
 
 
+def share(row, field):
+    ticks = row["worker_ticks"]
+    return ticks[field] / sum(ticks.values())
+
+
+def core_busy(row):
+    # /proc/stat covers the logical CPU, including softirq processing
+    # that schedstat may not charge to the worker thread.
+    return 1 - share(row, "rest")
+
+
+def core_cost(row):
+    return core_busy(row) * (row["elapsed"] + WARMUP) * 1e9 / (row["count"] + row["warmup_count"])
+
+
+def comparisons(matrix, stage):
+    if stage == "scale":
+        pairs = [(("rattle", a), ("rattle", b)) for a, b in ((1, 2), (2, 3), (2, 4))]
+    else:
+        pairs = [((name, 4), ("ring64", 4)) for name in ("rattle", "epoll", "ring1")]
+    for size in SIZES:
+        for a, b in pairs:
+            before, after = matrix[(size, *a)], matrix[(size, *b)]
+            rows = [dict(r, version=v) for group, v in ((before, "before"), (after, "after")) for r in group]
+            rates = isolation.paired_stats(rows, STAGES[stage])
+            cpu, cheaper, latency = paired_costs(rows)
+            result = dict(rate=rates.center, wins=sum(y["rps"] > x["rps"] for x, y in zip(before, after)),
+                          cpu=cpu, cheaper=cheaper, latency=latency, scatter=rates.scatter, noisy=rates.noisy())
+            if "worker_ticks" in before[0]:
+                result["core"] = median(core_cost(y) / core_cost(x) for x, y in zip(before, after))
+            yield size, a, b, result
+
+
 def report(data):
     matrix = groups(data)
-    print("bytes backend clients replies/s p99_us ns/reply worker_busy client_cores peak_wait peak_sibling")
+    pinned_driver = data.get("driver") == "pinned"
+    print(data["placement"]["mode"], data.get("driver", "shared"))
+    print("bytes backend clients replies/s p99_us ns/reply thread_busy client_cores peak_wait peak_sibling",
+          "core_busy softirq core_ns/reply" if pinned_driver else "")
     for key, rows in sorted(matrix.items()):
-        summary = cpu_summary(rows)
+        extra = []
+        if pinned_driver:
+            extra = [f'{median(map(core_busy, rows)):.1%}', f'{median(share(r, "softirq") for r in rows):.1%}',
+                     round(median(map(core_cost, rows)))]
         print(*key, round(median(r["rps"] for r in rows)), round(median(r["p99_us"] for r in rows), 1),
-              round(summary["cpu_ns"]), f'{median(map(busy, rows)):.1%}',
+              round(cpu_summary(rows)["cpu_ns"]), f'{median(map(busy, rows)):.1%}',
               f'{median(r["client_cpu_ns"] / ((r["elapsed"] + WARMUP) * 1e9) for r in rows):.2f}',
-              f'{max(map(isolation.wait_share, rows)):.2%}', f'{max(r["sibling_busy"] for r in rows):.2%}')
+              f'{max(map(isolation.wait_share, rows)):.2%}', f'{max(r["sibling_busy"] for r in rows):.2%}', *extra)
+    print("paired changes: bytes from to rate wins thread_ns/reply cheaper p99 relative_MAD",
+          "core_ns/reply" if pinned_driver else "")
+    for size, a, b, changes in comparisons(matrix, data["stage"]):
+        key = 1 if data["stage"] == "scale" else 0
+        print(size, a[key], b[key], f'{changes["rate"]-1:+.2%}', changes["wins"],
+              f'{changes["cpu"]-1:+.2%}', changes["cheaper"], f'{changes["latency"]-1:+.2%}',
+              f'{changes["scatter"]:.2%}', f'{changes["core"]-1:+.2%}' if pinned_driver else "",
+              "noisy" if changes["noisy"] else "")
 
 
 def main():
