@@ -14,14 +14,15 @@ from statistics import median
 from benchmarks import isolation
 from benchmarks.bench import MODES, valid_sample
 from benchmarks.compare import paired_costs
-from benchmarks.metrics import add_cpu, binary_hashes, check_binaries, cpu_summary, schedstat
+from benchmarks.metrics import add_cpu, binary_hashes, check_binaries, cpu_summary, memory, schedstat
 from check import server
 
 SIZES = (0, 64, 1024, 4096)
 LIMITS = (1, 2, 4, 8, 16, 32, 64, 128)
 CURVES = {"limits": SIZES, "limits128": (64,)}
-STAGES = {"scale": 4, "backends": 8, **{name: len(LIMITS) for name in CURVES}}
-SERVERS = {**MODES, **{f"ring{n}": (MODES["ring64"][0], n) for n in LIMITS}}
+STAGES = {"scale": 4, "backends": 8, "completion": 6, **{name: len(LIMITS) for name in CURVES}}
+SERVERS = {**MODES, **{f"ring{n}": (MODES["ring64"][0], n) for n in LIMITS},
+           "completion": ("bazel-bin/experimental/completion/ws_completion", 64)}
 CONNECTIONS = 32
 SECONDS = 2
 WARMUP = .350
@@ -33,8 +34,11 @@ def connections(stage):
 
 
 def schedule(stage):
-    # Balanced position and ordered neighbors in blocks of four or eight.
-    if stage in CURVES:
+    # Balance each option's position and immediate neighbors.
+    if stage == "completion":
+        options = [("ring64", 4), ("completion", 4)]
+        order = (0, 1)
+    elif stage in CURVES:
         options = [(f"ring{n}", 4) for n in LIMITS]
         order = (0, 1, 7, 2, 6, 3, 5, 4)
     else:
@@ -182,9 +186,15 @@ def collect(stage, worker, clients, mode, out, shared=False):
     if len(plan["selected"]) != 5:
         raise ValueError("select exactly four client CPUs on separate physical cores")
     binaries = {path: Path(path) for path, _ in MODES.values()}
+    if stage == "completion":
+        binaries = {SERVERS[name][0]: Path(SERVERS[name][0]) for name in ("ring64", "completion")}
     binaries[LOAD] = Path(LOAD)
     data = dict(stage=stage, driver="shared" if shared else "pinned", connections=connections(stage),
                 seconds=SECONDS, placement=plan, kernel=platform.release(), sha256=binary_hashes(binaries), rows=[])
+    if stage == "completion":
+        # Probe resident pages separately, before starting the timed pairs.
+        data["memory_kib"] = {name: memory(SERVERS[name][0], option=64, fragments=True)
+                              for name in ("ring64", "completion")}
     for case in schedule(stage):
         row = measure(plan, *case, shared=shared, peers=connections(stage))
         validate_row(row)
@@ -238,7 +248,9 @@ def core_cost(row):
 
 
 def comparisons(matrix, stage):
-    if stage in CURVES:
+    if stage == "completion":
+        pairs = [(("ring64", 4), ("completion", 4))]
+    elif stage in CURVES:
         pairs = [(("ring64", 4), (f"ring{n}", 4)) for n in LIMITS if n != 64]
     elif stage == "scale":
         pairs = [(("rattle", a), ("rattle", b)) for a, b in ((1, 2), (2, 3), (2, 4))]
@@ -259,6 +271,10 @@ def comparisons(matrix, stage):
 
 def report(data):
     matrix = groups(data)
+    if data["stage"] == "completion":
+        for name, snapshot in data["memory_kib"].items():
+            print(name, snapshot["connections"], "connections, RSS KiB",
+                  *(f"{k}={v['Rss']}" for k, v in snapshot.items() if k != "connections"))
     pinned_driver = data.get("driver") == "pinned"
     print(data["placement"]["mode"], data.get("driver", "shared"))
     print("bytes backend clients replies/s p99_us ns/reply thread_busy client_cores peak_wait peak_sibling",

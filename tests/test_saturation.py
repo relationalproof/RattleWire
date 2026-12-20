@@ -18,7 +18,7 @@ def archive(name):
 class SaturationTests(unittest.TestCase):
     def test_order_balances_position_and_previous_option(self):
         for stage, rounds in STAGES.items():
-            count = 8 if stage in CURVES else 4
+            count = 2 if stage == "completion" else 8 if stage in CURVES else 4
             for size in CURVES.get(stage, SIZES):
                 series = [(backend, width) for trial, n, backend, width in schedule(stage) if n == size]
                 self.assertEqual(len(series), rounds * count)
