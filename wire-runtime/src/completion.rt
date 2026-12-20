@@ -1,0 +1,155 @@
+// One single-shot receive or send per peer. The driver owns a stable
+// OUTPUT_SIZE-byte staging allocation while Linux can access it. Only
+// the synchronous completion callback borrows that allocation in Rattle.
+use super::{acquire, lifecycle, protocol, Attempt, HttpHandler, Mode, Session, Step,
+            WebSocketHandler, DEFAULT_RECEIVE_CAPACITY, DRAIN_LIMIT};
+use super::window::{complete, Outcome};
+
+pub const CLOSE: usize = 0;
+pub const RECEIVE: usize = 1;
+pub const SEND: usize = 2;
+pub const HALF_CLOSE: usize = 3;
+pub const STALE: usize = 4;
+
+#[repr(C)]
+pub struct Plan {
+    pub key: u64,
+    pub action: usize,
+    pub offset: usize,
+    pub length: usize,
+    pub waiting: usize,
+}
+
+fn stop(action: usize) -> Plan {
+    Plan { key: 0, action, offset: 0, length: 0, waiting: 0 }
+}
+
+struct Flight<H> {
+    session: Box<Session<H, DEFAULT_RECEIVE_CAPACITY>>,
+    sending: bool,
+    start: usize,
+    end: usize,
+}
+
+pub struct Engine<H> {
+    serial: u64,
+    slots: Vec<lifecycle::Slot<Flight<H>>>,
+    pool: Vec<Box<Session<H, DEFAULT_RECEIVE_CAPACITY>>>,
+    spare: Option<Box<protocol::Assembly>>,
+}
+
+impl<H: HttpHandler + WebSocketHandler + Default> Engine<H> {
+    pub fn new() -> Self {
+        Self { serial: 0, slots: Vec::new(), pool: Vec::new(), spare: None }
+    }
+
+    fn submit(&mut self, fd: usize, flight: Flight<H>, action: usize) -> Plan {
+        let Some(key) = lifecycle::issue(&mut self.serial, fd) else { return stop(CLOSE); };
+        let plan = Plan {
+            key, action, offset: flight.start, length: flight.end - flight.start,
+            waiting: flight.session.buffers.waiting() as usize,
+        };
+        if self.slots[fd].insert(key, flight).is_some() {
+            return stop(STALE);
+        }
+        plan
+    }
+
+    pub fn accept(&mut self, fd: usize) -> Plan {
+        if !lifecycle::extend_slots(&mut self.slots, fd) {
+            return stop(CLOSE);
+        }
+        let flight = Flight {
+            session: acquire(&mut self.pool), sending: false, start: 0, end: DEFAULT_RECEIVE_CAPACITY,
+        };
+        self.submit(fd, flight, RECEIVE)
+    }
+
+    fn retire(&mut self, mut flight: Flight<H>) -> Plan {
+        if self.pool.len() < 32 && flight.session.buffers.tx.capacity() <= protocol::OUTPUT_SIZE {
+            drop(flight.session.detach());
+            self.pool.push(flight.session);
+        }
+        stop(CLOSE)
+    }
+
+    // The driver reports EOF, timeout and terminal errors as (0, false).
+    // A matching completion must have released the entire staging buffer.
+    pub fn finish(&mut self, key: u64, n: usize, retry: bool, io: &mut [u8]) -> Plan {
+        let fd = lifecycle::index(key);
+        let Some(slot) = self.slots.get_mut(fd) else { return stop(STALE); };
+        let Some(mut flight) = slot.remove(key) else { return stop(STALE); };
+        if io.len() != protocol::OUTPUT_SIZE {
+            return self.retire(flight);
+        }
+        let next = match complete(flight.start, flight.end, n, retry) {
+            Outcome::Stop => return self.retire(flight),
+            Outcome::Resubmit => {
+                let action = if flight.sending { SEND } else { RECEIVE };
+                return self.submit(fd, flight, action);
+            }
+            Outcome::Advance(next) => next,
+        };
+        let Session { peer, buffers: b } = &mut *flight.session;
+        let mut step = if flight.sending {
+            // Advance the shared protocol cursor only on a positive send CQE.
+            if b.tx.write(&b.input, io, |_| Attempt::Wrote(n)).is_none() {
+                return self.retire(flight);
+            }
+            if next < flight.end {
+                flight.start = next;
+                return self.submit(fd, flight, SEND);
+            }
+            b.tx.next(b.mode)
+        } else if b.drain_tcp {
+            b.filled += n;
+            if b.filled == DRAIN_LIMIT {
+                return self.retire(flight);
+            }
+            Step::Read
+        } else {
+            b.input[b.filled..b.filled + n].copy_from_slice(&io[..n]);
+            let Some(step) = b.received(n) else { return self.retire(flight); };
+            step
+        };
+
+        if matches!(step, Step::Request | Step::Frame | Step::PeerClose) {
+            let open = matches!(b.mode, Mode::Open);
+            let mut out = protocol::Output::new(io);
+            let (used, inline, more) = protocol::dispatch(
+                peer.as_mut().unwrap(), &mut self.spare, &mut b.mode,
+                &mut b.input[..b.filled], &mut out,
+            );
+            let length = out.length();
+            let Some(next) = b.queued(open, used, inline, length, more) else {
+                return self.retire(flight);
+            };
+            step = next;
+            if matches!(step, Step::Write) {
+                // An inline echo lives in the input. Stage it once, then
+                // keep the same bytes across every retry and short send.
+                flight.end = if let Some(start) = inline {
+                    io[..used - start].copy_from_slice(&b.input[start..used]);
+                    used - start
+                } else {
+                    length
+                };
+                flight.sending = true;
+                flight.start = 0;
+                return self.submit(fd, flight, SEND);
+            }
+        }
+        let action = match step {
+            Step::Disconnect if b.drain_tcp => {
+                b.filled = 0;
+                HALF_CLOSE
+            }
+            Step::Read if b.filled < b.input.len() => RECEIVE,
+            _ => return self.retire(flight),
+        };
+        flight.sending = false;
+        flight.start = 0;
+        flight.end = b.input.len() - b.filled;
+        self.submit(fd, flight, action)
+    }
+}

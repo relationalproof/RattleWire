@@ -3,7 +3,7 @@ load("@rattle//bazel:rules.bzl", "rattle_library")
 # Pure Rattle epoll implementation behind Server::run.
 rattle_library(
     name = "wire_runtime",
-    visibility = ["//tests/transfer:__pkg__", "//wire-server:__pkg__"],
+    visibility = ["//experimental/completion:__pkg__", "//tests/transfer:__pkg__", "//wire-server:__pkg__"],
     deps = ["//wire-core:wire_core", "//wire-server:wire_echo", "@rattle//library/std"],
 )
 

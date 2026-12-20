@@ -1,0 +1,60 @@
+#![dialect(Rust)]
+
+use wire_runtime::completion::{Engine, Plan, CLOSE, RECEIVE, SEND, STALE};
+use wire_server::Echo;
+
+fn deliver(engine: &mut Engine<Echo>, plan: Plan, bytes: &[u8], io: &mut [u8]) -> Plan {
+    assert!(plan.action == RECEIVE && plan.offset == 0 && bytes.len() <= plan.length);
+    io[..bytes.len()].copy_from_slice(bytes);
+    engine.finish(plan.key, bytes.len(), false, io)
+}
+
+fn main() {
+    let mut engine: Engine<Echo> = Engine::new();
+    let mut io = [0u8; 16384];
+    assert!(engine.accept(4096).action == CLOSE);
+    assert!(engine.finish(0, 0, false, &mut io).action == STALE);
+    let request = b"GET /health HTTP/1.1\r\nHost: localhost\r\n\r\n";
+    let response = b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok";
+    let mut previous = 0;
+    for split in 1..response.len() {
+        let recv = engine.accept(17);
+        assert!(recv.key > previous && recv.key % 4096 == 17);
+        assert!(engine.accept(17).action == STALE);
+        assert!(engine.finish(previous, 1, false, &mut io).action == STALE);
+        let first = deliver(&mut engine, recv, &request[..5], &mut io);
+        assert!(first.length == 8192 - 5);
+        let key = first.key;
+        let send = deliver(&mut engine, first, &request[5..], &mut io);
+        assert!(send.action == SEND && send.length == response.len());
+        assert!(&io[..send.length] == &response[..]);
+        assert!(engine.finish(key, 0, false, &mut io).action == STALE);
+        let partial = engine.finish(send.key, split, false, &mut io);
+        assert!(partial.action == SEND && partial.offset == split && partial.length == response.len() - split);
+        let again = engine.finish(partial.key, 0, true, &mut io);
+        assert!(again.key > partial.key && again.offset == split && again.length == partial.length);
+        assert!(engine.finish(partial.key, 1, false, &mut io).action == STALE);
+        let next = engine.finish(again.key, again.length, false, &mut io);
+        assert!(next.action == RECEIVE && next.length == 8192);
+        previous = next.key;
+        assert!(engine.finish(previous, 0, false, &mut io).action == CLOSE);
+    }
+    let start = engine.accept(17);
+    let handshake = b"GET /ws HTTP/1.1\r\nHost: localhost\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\r\n";
+    let header = deliver(&mut engine, start, handshake, &mut io);
+    assert!(header.action == SEND && header.length == 129);
+    let recv = engine.finish(header.key, header.length, false, &mut io);
+    let send = deliver(&mut engine, recv, b"\x82\x83\x01\x02\x03\x04\x60\x60\x60", &mut io);
+    assert!(send.action == SEND && send.length == 5 && &io[..5] == b"\x82\x03abc");
+    let short = engine.finish(send.key, 2, false, &mut io);
+    assert!(short.action == SEND && short.offset == 2 && short.length == 3);
+    assert!(engine.finish(short.key, 4, false, &mut io).action == CLOSE);
+    let recycled = engine.accept(17);
+    let send = deliver(&mut engine, recycled, request, &mut io);
+    assert!(send.action == SEND && &io[..send.length] == &response[..]);
+    assert!(engine.finish(send.key, 1, true, &mut io).action == CLOSE);
+    let invalid = engine.accept(17);
+    assert!(engine.finish(invalid.key, 8193, false, &mut io).action == CLOSE);
+    let truncated = engine.accept(17);
+    assert!(engine.finish(truncated.key, 1, false, &mut io[..8]).action == CLOSE);
+}

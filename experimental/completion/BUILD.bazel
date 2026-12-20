@@ -1,0 +1,11 @@
+load("@rattle//bazel:rules.bzl", "rattle_binary")
+
+DEPS = ["//wire-runtime:wire_runtime", "//wire-server:wire_server", "@rattle//library/std"]
+
+rattle_binary(
+    name = "checks",
+    root = "src/checks.rt",
+    fallback = False,
+    o3 = True,
+    deps = DEPS,
+)
