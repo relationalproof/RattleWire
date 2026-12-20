@@ -92,3 +92,74 @@ sha256sum bazel-bin/ws_echo build/load
 nm -S bazel-bin/ws_echo | grep 'wire_runtime::serve#'
 objdump -d -Mintel --start-address=0x136aa --stop-address=0x1371c bazel-bin/ws_echo
 ```
+
+## Testing a socket-specific receive call
+
+The baseline uses `TcpStream::read`. The candidate uses the Rattle
+Linux wrapper `recvfrom_no_address` with zero flags on normal readable
+events. The post-FIN drain, buffering, parser, send path and event
+policy stay the same. Both versions still make a receive system call.
+This experiment tests whether switching the call is enough to help
+single-message workloads.
+
+We ran an [A/A control](../results/recv-control.json) followed by the
+[A/B comparison](../results/recv-comparison.json) on the same reserved
+cores, without perf. Each stage alternates order over six pairs per
+payload, with three seconds per trial and the same 32-connection
+client. Each change is the median of the six within-pair ratios minus
+one. CPU per reply includes verified warmup messages.
+
+| Single payload | A/A rate | A/B rate | Candidate wins | CPU/reply | p99 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 64 B | +0.03% | −0.04% | 3/6 | −0.81% | +0.01% |
+| 1 KiB | −0.24% | −0.15% | 2/6 | −0.16% | +0.21% |
+| 4 KiB | +0.25% | +0.05% | 3/6 | −0.92% | −0.10% |
+
+**Keep the existing read path.** All cases passed the scheduling and
+scatter checks. None showed a clear throughput gain. The candidate used
+less CPU in all six 64 B and all six 4 KiB pairs, but only three of six
+1 KiB pairs. The 4 KiB control also used less CPU in all six pairs,
+with a smaller median change of −0.09%.
+
+Absolute rates moved during the comparison. In the third 1 KiB pair
+the baseline reached 153,194 replies/s after the candidate measured
+144,584. That pair lost 5.62%, while the other five stayed within 1%.
+Dividing the two overall rate medians gives −2.06% for 1 KiB. The
+within-pair median is less sensitive to this shift. These runs used
+one host and one client core. A follow-up should vary client CPU
+capacity on reserved cores and check worker utilization before
+drawing conclusions about a saturated server.
+
+### Repeat the comparison
+
+Use a clean checkout with the same Rattle toolchain. The
+[experimental patch](recvfrom.patch) applies to the runtime at
+`7533d0a`. The commands build it in a separate worktree. Keep the
+same client and leave the receive capacity at its default.
+
+```sh
+./bazelw build //:ws_echo
+./tools/build-load
+export RATTLE_ROOT=$(realpath ../../rattle/rattle)
+git worktree add --detach build/recv-src 7533d0a
+git -C build/recv-src apply ../../benchmarks/recvfrom.patch
+build/recv-src/bazelw build //:ws_echo
+python3 -B check.py build/recv-src/bazel-bin/ws_echo
+
+export GOMAXPROCS=1
+compare_receive() {
+  python3 -B compare.py --isolation require --first-cpu 3 --clients 4 \
+    --connections 32 --rounds 6 --seconds 3 \
+    --case 64 1 --case 1024 1 --case 4096 1 \
+    --baseline bazel-bin --candidate "$1" --out "build/recv-$2.json"
+}
+compare_receive bazel-bin control && compare_receive build/recv-src/bazel-bin comparison
+
+# Remove only this experiment from the separate checkout.
+git -C build/recv-src apply -R ../../benchmarks/recvfrom.patch
+git worktree remove build/recv-src
+
+# Replay both archived runs.
+python3 -B compare.py --report results/recv-control.json
+python3 -B compare.py --report results/recv-comparison.json
+```
