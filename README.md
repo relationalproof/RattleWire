@@ -90,6 +90,11 @@ server with Ctrl+C.
 Both native commands, `rattlewire` and `ws_echo`, use 8,192 input bytes
 per session by default. For workloads that often send two 4 KiB or eight
 1 KiB WebSocket messages together, try 8,256 bytes in the same build.
+In a [mixed-write sweep](benchmarks/MIXED.md), the first tested
+shares to sustain at least 5% higher throughput with the latency
+checks were 50% of messages in 4 KiB pairs and 75% in 1 KiB groups
+of eight. The shares count messages across both single and batched
+writes.
 
 ```sh
 bazel-bin/rattlewire 4 round-robin --receive-capacity 8256

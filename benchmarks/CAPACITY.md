@@ -6,6 +6,10 @@ for a second read. We compiled the native server with 8,192, 8,208 and
 8,256 input bytes per session. Only the size of the input array varies.
 Each worker still shares 16 KiB of output scratch across connections.
 
+See the [mixed-write sweep](MIXED.md) for throughput, worker CPU
+cost and separate p99 measurements as the fraction of messages
+sent in full batches increases from 0% to 100%.
+
 ## One executable
 
 The native CLI and Server API now support 8,192 and 8,256 bytes in the
