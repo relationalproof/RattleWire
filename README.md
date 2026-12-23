@@ -436,3 +436,7 @@ python3 -B bench.py
 python3 -B bench.py --case 64 32 --seconds 2 --rounds 8 --out build/confirm.json
 python3 -B count_calls.py
 ```
+
+## License
+
+RattleWire is licensed under the [Apache License, Version 2.0](LICENSE).
